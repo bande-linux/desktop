@@ -18,6 +18,12 @@ impl World {
             .collect()
     }
 
+    pub fn someone_writes(&mut self, place: usize, path: &str) {
+        self.aim = Some(path.to_owned());
+        self.write_over(place);
+        self.aim = None;
+    }
+
     /// Does something to one item.
     pub fn someone_is_at(&mut self, place: usize, path: &str) {
         if bande_sync_own(path) || place == SERVER && self.faults.server_hidden {

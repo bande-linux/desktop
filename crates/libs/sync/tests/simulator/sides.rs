@@ -59,7 +59,12 @@ impl Read for SimRead<'_> {
         };
         if self.at >= content.len() {
             self.disk.step(|world| {
-                world.interfere_with_read(self.disk.actor, self.inode, 200);
+                let again = world.twice.take().is_some_and(|inode| inode == self.inode);
+                if again {
+                    world.write_again(self.disk.actor, self.inode);
+                } else {
+                    world.interfere_with_read(self.disk.actor, self.inode, 200);
+                }
             });
             return Ok(0);
         }
@@ -183,6 +188,7 @@ impl Disk for SimDisk {
 
     fn look(&self, path: &str) -> Result<Option<Here>> {
         self.step(|world| {
+            world.write_twice(self.actor, path);
             let tree = &world.disks[self.actor];
             Ok(tree.entry(path).map(|entry| here(world, self.actor, entry)))
         })

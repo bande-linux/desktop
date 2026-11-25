@@ -108,6 +108,7 @@ pub struct World {
     pub crash_soon: [bool; 2],
     pub forgetful: bool,
     refused_full: bool,
+    pub twice: Option<u64>,
     pub aim: Option<String>,
     pub same_length: Option<usize>,
     pub removed: HashMap<String, Vec<Content>>,
@@ -337,6 +338,7 @@ impl World {
             crash_soon: [false; 2],
             forgetful: false,
             refused_full: false,
+            twice: None,
             aim: None,
             same_length: None,
             removed: HashMap::new(),
@@ -665,13 +667,30 @@ impl World {
         })
     }
 
+    /// Somebody writes to a file, and again as soon as it was read.
+    pub fn write_twice(&mut self, actor: usize, path: &str) {
+        if self.faults.on && !within(path, OWN) && self.random.chance(40) {
+            self.twice = self.disks[actor].inode(path);
+            if self.twice.is_some() {
+                self.someone_writes(actor, path);
+            }
+        }
+    }
+
+    fn path_of(&self, actor: usize, inode: u64) -> Option<String> {
+        let names = &self.disks[actor].names;
+        let found = names.iter().find(|(_, entry)| **entry == Entry::File(inode));
+        found.map(|(path, _)| path.clone())
+    }
+
+    pub fn write_again(&mut self, actor: usize, inode: u64) {
+        if let Some(path) = self.path_of(actor, inode) {
+            self.someone_writes(actor, &path);
+        }
+    }
+
     pub fn interfere_with_read(&mut self, actor: usize, inode: u64, often: u64) {
-        let path = self.disks[actor]
-            .names
-            .iter()
-            .find(|(_, entry)| **entry == Entry::File(inode))
-            .map(|(path, _)| path.clone());
-        if let Some(path) = path {
+        if let Some(path) = self.path_of(actor, inode) {
             self.interfere(actor, &[&path], often);
         }
     }

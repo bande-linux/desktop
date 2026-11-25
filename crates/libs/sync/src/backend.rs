@@ -75,7 +75,11 @@ impl Capabilities {
         exec && if self.conditions {
             one.tag.is_some() && one.tag == other.tag
         } else {
-            one.size == other.size && one.modified == other.modified
+            let id = match (&one.id, &other.id) {
+                (Some(one), Some(other)) => one == other,
+                _ => true,
+            };
+            id && one.size == other.size && one.modified == other.modified
         }
     }
 

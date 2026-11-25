@@ -138,7 +138,7 @@ fn real_folders_are_kept_the_same() {
     assert_eq!(
         refusal(
             &here.join("sub"),
-            &[here.clone()],
+            std::slice::from_ref(&here),
             &Trash::isolated(root.join("t"), 1000)
         ),
         Some(Refusal::Within(here.canonicalize().unwrap()))

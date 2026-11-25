@@ -91,7 +91,7 @@ impl Watch {
                 Some(path.to_str()?.to_owned())
             })
             .collect::<BTreeSet<_>>();
-        (!settled.is_empty()).then(|| Look {
+        (!settled.is_empty()).then_some(Look {
             here: Some(settled),
             skip_there: true,
             reread: 0,

@@ -2,8 +2,8 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 use bande_sync::{
-    Backend, Capabilities, Condition, Disk, Fault, Here, Meta, Result, Staged, Stamp, There,
-    Version,
+    Backend, Capabilities, Condition, Disk, Fault, Here, Listed, Meta, Result, Staged, Stamp,
+    There, Version,
 };
 
 use super::tree::{Content, Entry, File};
@@ -161,11 +161,11 @@ impl Disk for SimDisk {
             .with(|world| world.next % 64 != 0 || !world.faults.on)
     }
 
-    fn list(&self, folder: &str) -> Result<(Vec<(String, Here)>, Vec<String>)> {
+    fn list(&self, folder: &str) -> Result<Listed> {
         self.step(|world| {
             if world.faults.other_root[self.actor] {
                 return match folder {
-                    "" => Ok((Vec::new(), Vec::new())),
+                    "" => Ok(Listed::default()),
                     _ => Err(Fault::Missing),
                 };
             }
@@ -187,7 +187,10 @@ impl Disk for SimDisk {
                 let missed = items.remove(missed);
                 world.note(|| format!("{} misses {} in {folder}", self.actor, missed.0));
             }
-            Ok((items, Vec::new()))
+            Ok(Listed {
+                items,
+                unnameable: Vec::new(),
+            })
         })
     }
 

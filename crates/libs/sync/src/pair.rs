@@ -5,7 +5,7 @@ use std::io::Read;
 use crate::backend::{Backend, Meta};
 use crate::brake::{self, Brake};
 use crate::compare::{Action, Node, Plan, Side, compare, within};
-use crate::disk::Disk;
+use crate::disk::{Disk, Listed};
 use crate::model::{
     Agreed, DAY, Digest, Fault, Hashing, Here, OWN, Record, Result, SECOND, Stamp, There, Version,
     ancestors, digest_of, is_within, join, name, parent,
@@ -259,7 +259,7 @@ impl<D: Disk, B: Backend> Pair<D, B> {
         let mut folders = vec![String::new()];
         while let Some(folder) = folders.pop() {
             let items = match self.disk.list(&folder) {
-                Ok((items, _)) => items,
+                Ok(listed) => listed.items,
                 Err(fault) if folder.is_empty() => return Err(fault),
                 Err(fault) => {
                     stopping(fault)?;
@@ -683,7 +683,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             .into_iter()
             .map(|stage| stage.name)
             .collect::<BTreeSet<_>>();
-        for (name, _) in self.disk.list(OWN)?.0 {
+        for (name, _) in self.disk.list(OWN)?.items {
             if name != "id" && !staged.contains(&name) {
                 match self.disk.trash(&format!("{OWN}/{name}")) {
                     Ok(_) => {}
@@ -813,7 +813,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             {
                 continue;
             }
-            let (items, unnameable) = match self.disk.list(&folder) {
+            let Listed { items, unnameable } = match self.disk.list(&folder) {
                 Ok(items) => items,
                 Err(fault) if folder.is_empty() || fault.stops() => return Err(fault),
                 Err(fault) => {

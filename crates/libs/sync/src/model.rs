@@ -109,8 +109,7 @@ pub enum Here {
     Other,
 }
 
-/// What identifies a version of a file on the server. `id` follows the file through renames and is
-/// not part of the version.
+/// What identifies a version of a file on the server. `id` follows the file through renames.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Version {
     pub size: u64,

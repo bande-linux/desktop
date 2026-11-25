@@ -15,7 +15,7 @@ use rustix::io::Errno;
 use rustix::time::{ClockId, clock_gettime};
 
 use crate::backend::{Backend, Capabilities, Condition, Meta};
-use crate::disk::{Disk, Staged};
+use crate::disk::{Disk, Listed, Staged};
 use crate::model::{Fault, Here, OWN, Result, SECOND, Stamp, There, Version, name, parent};
 use crate::watch::Watch;
 
@@ -31,6 +31,9 @@ const NETWORKED: [i64; 9] = [
     0x0102_1997,
     0x7375_7245,
 ];
+
+/// What is in a folder, and the names that are not text.
+type Stats = (Vec<(String, Stat)>, Vec<String>);
 
 /// A folder, reached only through itself: no link, mount or `..` leads out of it.
 struct Tree {
@@ -118,8 +121,7 @@ impl Tree {
         }
     }
 
-    /// What is in a folder, and the names that are not text.
-    fn list(&self, path: &str) -> Result<(Vec<(String, Stat)>, Vec<String>)> {
+    fn list(&self, path: &str) -> Result<Stats> {
         let folder = self.folder(path)?;
         let mut items = Vec::new();
         let mut unnameable = Vec::new();
@@ -351,7 +353,7 @@ impl Disk for Folder {
         self.exchanges.get()
     }
 
-    fn list(&self, folder: &str) -> Result<(Vec<(String, Here)>, Vec<String>)> {
+    fn list(&self, folder: &str) -> Result<Listed> {
         if let Some(watch) = &self.watch {
             watch.add(&self.path.join(folder));
         }
@@ -361,7 +363,7 @@ impl Disk for Folder {
             .into_iter()
             .map(|(name, stat)| (name, tree.here(&stat)))
             .collect();
-        Ok((items, unnameable))
+        Ok(Listed { items, unnameable })
     }
 
     fn look(&self, path: &str) -> Result<Option<Here>> {
@@ -623,7 +625,7 @@ pub fn refusal(path: &Path, synced: &[PathBuf], trash: &Trash) -> Option<Refusal
         return Some(Refusal::Unreachable);
     };
     match fstatfs(&folder.root) {
-        Ok(stats) if NETWORKED.contains(&i64::from(stats.f_type)) => {
+        Ok(stats) if NETWORKED.contains(&stats.f_type) => {
             return Some(Refusal::Networked);
         }
         Ok(_) => {}

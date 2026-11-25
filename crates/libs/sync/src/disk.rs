@@ -2,6 +2,14 @@ use std::io::{Read, Write};
 
 use crate::model::{Here, Result};
 
+/// What is in a folder.
+#[derive(Debug, Default)]
+pub struct Listed {
+    pub items: Vec<(String, Here)>,
+    /// The names that are not text.
+    pub unnameable: Vec<String>,
+}
+
 /// What a folder on this computer is asked for, one system call's worth at a time, so that the
 /// rules built on it can be tried with anything happening in between. Paths are relative to the
 /// folder; nothing is followed out of it.
@@ -16,8 +24,7 @@ pub trait Disk {
     fn open(&self) -> Result<u64>;
     /// Whether two files can be exchanged.
     fn exchanges(&self) -> bool;
-    /// What is in a folder, and the names that are not text.
-    fn list(&self, folder: &str) -> Result<(Vec<(String, Here)>, Vec<String>)>;
+    fn list(&self, folder: &str) -> Result<Listed>;
     fn look(&self, path: &str) -> Result<Option<Here>>;
     fn read(&self, path: &str) -> Result<Box<dyn Read + '_>>;
     /// A new file that must not exist.

@@ -15,7 +15,7 @@ mod watch;
 
 pub use backend::{Backend, Capabilities, Condition, Meta};
 pub use brake::Brake;
-pub use disk::{Disk, Staged};
+pub use disk::{Disk, Listed, Staged};
 pub use folder::{Folder, FolderBackend, Refusal, refusal};
 pub use model::{Digest, Fault, Here, OWN, Result, Stamp, There, Version};
 pub use names::{label, left_out};

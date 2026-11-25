@@ -42,6 +42,8 @@ pub struct Run<'a, D: Disk, B: Backend> {
     seen_there: HashMap<String, Version>,
     there_at: i64,
     again: bool,
+    stuck_here: BTreeSet<(String, Held)>,
+    stuck_there: Vec<String>,
     pub report: Report,
 }
 
@@ -68,6 +70,8 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             seen_there: HashMap::new(),
             there_at: 0,
             again: false,
+            stuck_here: BTreeSet::new(),
+            stuck_there: Vec::new(),
             report: Report::default(),
         })
     }
@@ -86,15 +90,17 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
 
     fn all(&mut self, look: &Look, stopped: &dyn Fn() -> Result<Option<Stop>>) -> Result<()> {
         self.forget_left_out()?;
-        for path in self.server.recover()? {
+        let recovered = self.server.recover()?;
+        for path in recovered.removed {
             self.forget(&path)?;
         }
+        self.stuck_there = recovered.stuck;
         self.recover_here()?;
         self.server.prune()?;
         self.reread(look.reread)?;
         for pass in 0..PASSES {
             self.again = false;
-            self.report.held.clear();
+            self.report.held.clone_from(&self.stuck_here);
             let whole = Look::default();
             let look = if pass == 0 { look } else { &whole };
             self.list_here(look.here.as_ref())?;
@@ -109,7 +115,15 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 &self.there,
                 self.server.capabilities.ignores_case,
             );
-            let allowed = self.store.allowed()?;
+            let mut allowed = self.store.allowed()?;
+            if look.here.is_none() && !look.skip_there {
+                for path in allowed.clone() {
+                    if self.here.is_agreed(&path) && self.there.is_agreed(&path) {
+                        self.store.disallow(&path)?;
+                        allowed.remove(&path);
+                    }
+                }
+            }
             if let Some(brake) = brake::check(
                 &self.planned(&plan, &allowed),
                 self.store,
@@ -128,9 +142,17 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             let mut blocked = BTreeSet::new();
             for (path, action) in plan.actions {
                 if ancestors(&path).any(|above| blocked.contains(above)) {
-                    self.again = true;
                     continue;
                 }
+                let gives_way = match action {
+                    Action::RemoveHere | Action::RemoveFolderHere => {
+                        self.there.items.contains_key(&path)
+                    }
+                    Action::RemoveThere | Action::RemoveFolderThere => {
+                        self.here.items.contains_key(&path)
+                    }
+                    _ => false,
+                };
                 let makes = matches!(action, Action::MakeHere | Action::MakeThere | Action::Aside);
                 let counted = !allowed.contains(&path);
                 let before = self.records.contains_key(&path);
@@ -142,6 +164,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                         blocked.insert(path.clone());
                     }
                 }
+                self.again |= gives_way && !self.records.contains_key(&path);
                 if makes && !before && !self.records.contains_key(&path) {
                     blocked.insert(path);
                 }
@@ -244,7 +267,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                     Ok(()) => {}
                     Err(fault) => {
                         stopping(fault)?;
-                        self.report.held.insert((stage.path.clone(), Held::Busy));
+                        self.stuck_here.insert((stage.path.clone(), Held::Busy));
                         continue;
                     }
                 }
@@ -257,7 +280,14 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             self.store.unstage(&stage.name)?;
         }
         for (path, digest) in self.store.trashing()? {
-            if let Some(trashed) = self.disk.last_trashed(&path)? {
+            let is_in_place = match self.read_here(&path) {
+                Ok(seen) => seen.digest == digest,
+                Err(fault) => {
+                    stopping(fault)?;
+                    false
+                }
+            };
+            if !is_in_place && let Some(trashed) = self.disk.last_trashed(&path)? {
                 match self.end_trashing(&path, &digest, &trashed) {
                     Ok(true) => self.forget(&path)?,
                     Ok(false) => {}
@@ -355,14 +385,20 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         }
         self.report.conflicts += 1;
         self.again = true;
-        if let Some(there) = there
-            && let Ok(seen) = self.read_here(&copy)
-        {
-            let at = self.disk.now();
-            self.store
-                .add_conflict(shown, &copy, &seen.digest, there, at)?;
+        let Some(there) = there else {
+            return Ok(());
+        };
+        match self.read_here(&copy) {
+            Ok(seen) => {
+                let at = self.disk.now();
+                self.store
+                    .add_conflict(shown, &copy, &seen.digest, there, at)
+            }
+            Err(fault) => {
+                tracing::warn!("cannot list the conflict copy {copy}: {fault}");
+                stopping(fault)
+            }
         }
-        Ok(())
     }
 
     fn reread(&mut self, count: usize) -> Result<()> {
@@ -526,12 +562,13 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 continue;
             };
             let mut start = Vec::new();
-            let read = self
-                .disk
-                .read(&join(folder, base))
-                .and_then(|file| Ok(file.take(16).read_to_end(&mut start)?));
+            let read = self.disk.read(&join(folder, base)).and_then(|file| {
+                Ok(file
+                    .take(names::DATABASE.len() as u64)
+                    .read_to_end(&mut start)?)
+            });
             match read {
-                Ok(_) if !names::is_database(&start) => {}
+                Ok(_) if start != names::DATABASE => {}
                 Ok(_) => {
                     in_use.insert(base.to_owned());
                     in_use.insert((*name).to_owned());
@@ -625,6 +662,9 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.there = Side::default();
         self.seen_there.clear();
         self.there_at = self.server.look_at_clock()?;
+        for path in self.stuck_there.clone() {
+            self.leave_there(path, Held::Failed);
+        }
         if skip {
             let records = self.records.clone();
             for (path, record) in records {
@@ -663,19 +703,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             if folder.is_empty() && !items.iter().any(|(name, _)| name == OWN) {
                 return Err(Fault::Away);
             }
-            let names = items
-                .iter()
-                .map(|(name, _)| name.as_str())
-                .collect::<BTreeSet<_>>();
-            let mut in_use = BTreeSet::new();
-            for name in &names {
-                if let Some(base) = names::companion_of(name).filter(|base| names.contains(base))
-                    && !self.records.contains_key(&join(&folder, name))
-                    && !self.here.items.contains_key(&join(&folder, name))
-                {
-                    in_use.extend([(*name).to_owned(), base.to_owned()]);
-                }
-            }
+            let in_use = self.in_use_there(&folder, &items)?;
             for (name, item) in items {
                 let path = join(&folder, &name);
                 if !is_usable(&name) || self.settings.leaves_out(&path) {
@@ -696,6 +724,35 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             }
         }
         Ok(())
+    }
+
+    fn in_use_there(&self, folder: &str, items: &[(String, There)]) -> Result<BTreeSet<String>> {
+        let names = items
+            .iter()
+            .filter(|(_, item)| matches!(item, There::File(_)))
+            .map(|(name, _)| name.as_str())
+            .collect::<BTreeSet<_>>();
+        let mut in_use = BTreeSet::new();
+        for name in &names {
+            let Some(base) = names::companion_of(name).filter(|base| names.contains(base)) else {
+                continue;
+            };
+            let path = join(folder, name);
+            if self.records.contains_key(&path) || self.here.items.contains_key(&path) {
+                continue;
+            }
+            let is_database = match self.server.is_database(&join(folder, base)) {
+                Ok(is_database) => is_database,
+                Err(fault) => {
+                    stopping(fault)?;
+                    true
+                }
+            };
+            if is_database {
+                in_use.extend([(*name).to_owned(), base.to_owned()]);
+            }
+        }
+        Ok(in_use)
     }
 
     fn leave_there(&mut self, path: String, why: Held) {

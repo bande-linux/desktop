@@ -53,6 +53,10 @@ pub struct Plan {
 }
 
 impl Side {
+    pub fn is_agreed(&self, path: &str) -> bool {
+        self.state(path) == State::Agreed
+    }
+
     fn state(&self, path: &str) -> State {
         let unknown = self.unknown.contains(path)
             || ancestors(path).any(|above| self.unknown.contains(above));

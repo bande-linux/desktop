@@ -19,6 +19,7 @@ use crate::disk::{Disk, Listed, Staged};
 use crate::model::{Fault, Here, OWN, Result, SECOND, Stamp, There, Version, name, parent};
 use crate::watch::Watch;
 
+const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
 const F_SETSIG: libc::c_int = 10;
 const NETWORKED: [i64; 9] = [
     0x6969,
@@ -258,7 +259,7 @@ fn copy_attributes(from: &File, to: &File) -> Result<()> {
         Err(error) => return Err(error.into()),
     };
     for name in names[..length].split(|byte| *byte == 0) {
-        if !name.starts_with(b"user.") {
+        if !name.starts_with(b"user.") && name != ACCESS_LIST {
             continue;
         }
         let mut value = vec![0; 64 * 1024];
@@ -270,6 +271,13 @@ fn copy_attributes(from: &File, to: &File) -> Result<()> {
         fsetxattr(to, name, &value[..length], XattrFlags::empty())?;
     }
     Ok(())
+}
+
+fn flush_done(folder: &OwnedFd) -> Result<()> {
+    fsync(folder).map_err(|error| {
+        tracing::warn!("cannot flush a folder: {error}");
+        Fault::Away
+    })
 }
 
 /// The synced folder on this computer.
@@ -564,26 +572,30 @@ impl Backend for FolderBackend {
 
     fn rename(&self, from: &str, to: &str, replace: bool) -> Result<()> {
         let tree = self.tree()?;
-        if !replace {
-            return tree.rename(from, to, RenameFlags::NOREPLACE);
+        let source = tree.parent(from)?;
+        let target = tree.parent(to)?;
+        if replace {
+            renameat(&source, name(from), &target, name(to))?;
+        } else {
+            tree.rename(from, to, RenameFlags::NOREPLACE)?;
         }
-        Ok(renameat(
-            tree.parent(from)?,
-            name(from),
-            tree.parent(to)?,
-            name(to),
-        )?)
+        if parent(from) != parent(to) {
+            flush_done(&source)?;
+        }
+        flush_done(&target)
     }
 
     fn link(&self, from: &str, to: &str) -> Result<()> {
         let tree = self.tree()?;
-        Ok(linkat(
+        let target = tree.parent(to)?;
+        linkat(
             tree.parent(from)?,
             name(from),
-            tree.parent(to)?,
+            &target,
             name(to),
             AtFlags::empty(),
-        )?)
+        )?;
+        flush_done(&target)
     }
 
     fn remove(&self, path: &str) -> Result<()> {
@@ -591,11 +603,17 @@ impl Backend for FolderBackend {
     }
 
     fn remove_folder(&self, path: &str) -> Result<()> {
-        self.tree()?.remove_folder(path)
+        let tree = self.tree()?;
+        let folder = tree.parent(path)?;
+        tree.remove_folder(path)?;
+        flush_done(&folder)
     }
 
     fn make_folder(&self, path: &str) -> Result<()> {
-        self.tree()?.make_folder(path, 0o777)
+        let tree = self.tree()?;
+        let folder = tree.parent(path)?;
+        tree.make_folder(path, 0o777)?;
+        flush_done(&folder)
     }
 
     fn holds(&self, name: &str) -> bool {

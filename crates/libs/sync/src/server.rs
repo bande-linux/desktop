@@ -1,10 +1,10 @@
 use std::cell::{Cell, RefCell};
-use std::io::Read;
+use std::io::{self, Read, Write};
 
 use crate::backend::{Backend, Capabilities, Condition, Meta};
 use crate::model::{
     Agreed, DAY, Digest, Fault, Hashing, OWN, Result, SECOND, There, Version, ancestors, is_within,
-    join, name, own, parent,
+    join, name, own, parent, stopping,
 };
 use crate::names;
 use crate::store::{Store, Taking};
@@ -25,6 +25,29 @@ pub struct Turn {
 struct Held {
     token: String,
     renewed: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct Recovered {
+    pub removed: Vec<String>,
+    pub stuck: Vec<String>,
+}
+
+struct Start(Vec<u8>);
+
+impl Write for Start {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = bytes.len().min(names::DATABASE.len() - self.0.len());
+        if count == 0 && !bytes.is_empty() {
+            return Err(io::Error::other("the start is enough"));
+        }
+        self.0.extend_from_slice(&bytes[..count]);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 struct Kept {
@@ -166,7 +189,7 @@ impl<'a, B: Backend> Server<'a, B> {
                     };
                     let began = (self.uptime)();
                     self.backend
-                        .write(&path, &mut std::io::empty(), meta, Condition::New)?;
+                        .write(&path, &mut io::empty(), meta, Condition::New)?;
                     if self.lock_names(&lock)?.as_deref() != Some(std::slice::from_ref(&token)) {
                         return Err(Fault::Locked);
                     }
@@ -232,6 +255,19 @@ impl<'a, B: Backend> Server<'a, B> {
     }
 
     fn hold(&self) -> Result<()> {
+        let now = (self.uptime)();
+        let is_late = self
+            .held
+            .borrow()
+            .as_ref()
+            .is_some_and(|mine| now - mine.renewed > STALE_LOCK / 2);
+        if is_late {
+            self.release()?;
+        }
+        self.keep_hold()
+    }
+
+    fn keep_hold(&self) -> Result<()> {
         if self.capabilities.conditions {
             return Ok(());
         }
@@ -274,12 +310,16 @@ impl<'a, B: Backend> Server<'a, B> {
     }
 
     pub fn release(&self) -> Result<()> {
-        match self.held.borrow_mut().take() {
-            Some(mine) => match self.break_lock(&[mine.token]) {
-                Ok(()) | Err(Fault::Locked) => Ok(()),
-                Err(fault) => Err(fault),
-            },
-            None => Ok(()),
+        let Some(mine) = self.held.borrow_mut().take() else {
+            return Ok(());
+        };
+        let names = [mine.token];
+        if self.lock_names(&lock())?.as_deref() != Some(&names) {
+            return Ok(());
+        }
+        match self.break_lock(&names) {
+            Ok(()) | Err(Fault::Locked) => Ok(()),
+            Err(fault) => Err(fault),
         }
     }
 
@@ -320,6 +360,15 @@ impl<'a, B: Backend> Server<'a, B> {
         let mut sink = Hashing::new(std::io::sink());
         let version = self.backend.read(path, &mut sink)?;
         Ok((sink.finish().1, version))
+    }
+
+    pub fn is_database(&self, path: &str) -> Result<bool> {
+        let mut start = Start(Vec::new());
+        let read = self.backend.read(path, &mut start);
+        if start.0.len() == names::DATABASE.len() {
+            return Ok(start.0 == names::DATABASE);
+        }
+        read.map(|_| false)
     }
 
     fn is_known(&self, path: &str, agreed: &Agreed) -> Result<bool> {
@@ -468,41 +517,19 @@ impl<'a, B: Backend> Server<'a, B> {
         self.end_taking(&taking, known)
     }
 
-    pub fn recover(&self) -> Result<Vec<String>> {
-        let mut removed = Vec::new();
+    pub fn recover(&self) -> Result<Recovered> {
+        let mut recovered = Recovered::default();
         let mut over = Vec::new();
         for taking in self.store.taking()? {
-            let item = match self.backend.stat(&taking.name) {
-                Ok(item) => item,
-                Err(Fault::Missing) => None,
-                Err(fault) => return Err(fault),
-            };
-            let Some(item) = item else {
-                let now = self.now.get();
-                match taking.missed {
-                    Some(missed) if now - missed > LATE => over.push(taking.name),
-                    Some(_) => {}
-                    None => self.store.take(&Taking {
-                        missed: Some(now),
-                        ..taking
-                    })?,
+            let path = taking.path.clone();
+            match self.recover_taking(taking, &mut over) {
+                Ok(true) => recovered.removed.push(path),
+                Ok(false) => {}
+                Err(fault) => {
+                    tracing::warn!("cannot finish what was done to {path}: {fault}");
+                    stopping(fault)?;
+                    recovered.stuck.push(path);
                 }
-                continue;
-            };
-            self.hold()?;
-            let known = match (taking.digest, item) {
-                (Some(digest), There::File(_)) => self.digest(&taking.name)?.0 == digest,
-                (None, There::Folder) => self.backend.list(&taking.name)?.is_empty(),
-                _ => false,
-            };
-            let replacing = is_within(&taking.name, &format!("{OWN}/replaced"));
-            if replacing && !known && self.is_still_there(&taking.name, &taking.path)? {
-                self.store.taken(&taking.name)?;
-                continue;
-            }
-            let file = taking.digest.is_some();
-            if self.end_taking(&taking, known)? && file && !replacing {
-                removed.push(taking.path);
             }
         }
         if !over.is_empty() && read_id(self.backend)? == self.store.text("id")? {
@@ -512,7 +539,40 @@ impl<'a, B: Backend> Server<'a, B> {
             self.clear_temporaries()?;
             self.store.set_text("uploading", "0")?;
         }
-        Ok(removed)
+        Ok(recovered)
+    }
+
+    fn recover_taking(&self, taking: Taking, over: &mut Vec<String>) -> Result<bool> {
+        let item = match self.backend.stat(&taking.name) {
+            Ok(item) => item,
+            Err(Fault::Missing) => None,
+            Err(fault) => return Err(fault),
+        };
+        let Some(item) = item else {
+            let now = self.now.get();
+            match taking.missed {
+                Some(missed) if now - missed > LATE => over.push(taking.name),
+                Some(_) => {}
+                None => self.store.take(&Taking {
+                    missed: Some(now),
+                    ..taking
+                })?,
+            }
+            return Ok(false);
+        };
+        self.hold()?;
+        let known = match (taking.digest, item) {
+            (Some(digest), There::File(_)) => self.digest(&taking.name)?.0 == digest,
+            (None, There::Folder) => self.backend.list(&taking.name)?.is_empty(),
+            _ => false,
+        };
+        let replacing = is_within(&taking.name, &format!("{OWN}/replaced"));
+        if replacing && !known && self.is_still_there(&taking.name, &taking.path)? {
+            self.store.taken(&taking.name)?;
+            return Ok(false);
+        }
+        let file = taking.digest.is_some();
+        Ok(self.end_taking(&taking, known)? && file && !replacing)
     }
 
     fn own_names(&self, folder: &str) -> Result<Vec<(i64, String, There)>> {
@@ -594,6 +654,14 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
+    fn try_drop(&self, kept: &Kept) -> Result<bool> {
+        self.drop_kept(kept).or_else(|fault| {
+            tracing::warn!("cannot remove {}: {fault}", kept.name);
+            stopping(fault)?;
+            Ok(false)
+        })
+    }
+
     pub fn prune(&self) -> Result<()> {
         let now = self.now.get();
         let pruned = self.store.text("pruned")?;
@@ -603,7 +671,7 @@ impl<'a, B: Backend> Server<'a, B> {
         }
         for kept in self.kept()? {
             if now - kept.since > KEPT {
-                self.drop_kept(&kept)?;
+                self.try_drop(&kept)?;
             }
         }
         self.store.prune()?;
@@ -612,7 +680,7 @@ impl<'a, B: Backend> Server<'a, B> {
 
     pub fn make_room(&self) -> Result<bool> {
         for kept in self.kept()? {
-            if matches!(kept.item, There::File(_)) && self.drop_kept(&kept)? {
+            if matches!(kept.item, There::File(_)) && self.try_drop(&kept)? {
                 return Ok(true);
             }
         }
@@ -686,7 +754,12 @@ impl<'a, B: Backend> Server<'a, B> {
                 make_folders(self.backend)?;
                 return Err(Fault::Changed);
             }
-            Err(fault) => return Err(fault),
+            Err(fault) => {
+                if !fault.stops() {
+                    self.remove_temporary(&temporary)?;
+                }
+                return Err(fault);
+            }
         }
         let (_, sent, size) = source.finish();
         let version = match self.backend.stat(&temporary)? {
@@ -757,7 +830,7 @@ impl<'a, B: Backend> Server<'a, B> {
         if !self.is_known(kept, agreed)? {
             return Err(Fault::Changed);
         }
-        self.hold()?;
+        self.keep_hold()?;
         self.backend.rename(temporary, path, true)?;
         let known = self.is_known(kept, agreed)?;
         if !known {
@@ -781,6 +854,9 @@ impl<'a, B: Backend> Server<'a, B> {
 
     pub fn set_aside_unseen(&self, path: &str) -> Result<()> {
         self.hold()?;
+        if !matches!(self.look(path)?, Some(There::File(_))) {
+            return Ok(());
+        }
         let name = self.own_name("deleted", path)?;
         self.retry_without_folders(|| self.backend.rename(path, &name, false))?;
         let taking = Taking {

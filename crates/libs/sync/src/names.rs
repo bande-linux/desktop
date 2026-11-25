@@ -22,6 +22,16 @@ pub fn left_out(name: &str) -> bool {
         || name.starts_with(".fuse_hidden")
         || name.starts_with(".goutputstream-")
         || is_swap(&lower)
+        || is_trash(name)
+}
+
+fn is_trash(name: &str) -> bool {
+    name.strip_prefix(".Trash").is_some_and(|rest| {
+        rest.is_empty()
+            || rest.strip_prefix('-').is_some_and(|user| {
+                !user.is_empty() && user.bytes().all(|byte| byte.is_ascii_digit())
+            })
+    })
 }
 
 fn is_swap(lower: &str) -> bool {
@@ -40,9 +50,7 @@ pub fn companion_of(name: &str) -> Option<&str> {
         .filter(|base| !base.is_empty())
 }
 
-pub fn is_database(start: &[u8]) -> bool {
-    start == b"SQLite format 3\0"
-}
+pub const DATABASE: &[u8; 16] = b"SQLite format 3\0";
 
 /// Who made a conflict copy and when, as its name says it.
 pub fn label(computer: &str, at: i64) -> String {

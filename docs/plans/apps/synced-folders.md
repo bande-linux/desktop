@@ -110,8 +110,8 @@ by the last sync.**
   next run. A full disk, a quota or one unacceptable file holds that file, not the pair.
 - **Names** the other side cannot hold are left out and listed, never renamed silently. Links,
   sockets and devices are left out; times and, over SFTP, the executable bit are kept.
-- **Left out always**: partial downloads, lock and swap files, `.bande-sync`, and what the person
-  left out. SQLite files with a `-wal` or `-journal` beside them wait until it is gone. A folder
+- **Left out always**: partial downloads, lock and swap files, `.bande-sync`, a disk's own Trash, and
+  what the person left out. SQLite files with a `-wal` or `-journal` beside them wait until it is gone. A folder
   with `.git` gets one sentence at set-up recommending it be left out. Set-up refuses pairs inside
   pairs, network and FUSE folders, Trash and the mount of the same server; a pair does not cross
   mounts.

@@ -365,10 +365,7 @@ impl<D: Disk, B: Backend> Pair<D, B> {
             for path in &brake.paths {
                 let moved = match (brake.kind, brake.side) {
                     (Event::Deleted, _) => Ok(()),
-                    (_, Place::There) => self
-                        .disk
-                        .trash(path)
-                        .and_then(|_| self.disk.flush(parent(path))),
+                    (_, Place::There) => self.trash_file(path),
                     (_, Place::Here) => server.set_aside_unseen(path),
                 };
                 match moved {
@@ -380,6 +377,14 @@ impl<D: Disk, B: Backend> Pair<D, B> {
         };
         let ended = put_back();
         ended.and(server.release())
+    }
+
+    fn trash_file(&self, path: &str) -> Result<()> {
+        if !matches!(self.disk.look(path)?, Some(Here::File { .. })) {
+            return Ok(());
+        }
+        self.disk.trash(path)?;
+        self.disk.flush(parent(path))
     }
 
     pub fn conflicts(&self) -> Result<Vec<Conflict>> {

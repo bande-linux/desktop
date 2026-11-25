@@ -484,6 +484,10 @@ impl Store {
         self.change("INSERT OR IGNORE INTO allowed(path) VALUES(?1)", [path])
     }
 
+    pub fn disallow(&self, path: &str) -> Result<()> {
+        self.change("DELETE FROM allowed WHERE path = ?1", [path])
+    }
+
     pub fn allowed(&self) -> Result<BTreeSet<String>> {
         let mut statement = self.connection.prepare_cached("SELECT path FROM allowed")?;
         let rows = statement.query_map([], |row| row.get(0))?;

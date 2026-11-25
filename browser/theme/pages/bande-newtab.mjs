@@ -39,6 +39,10 @@ function store(pref, value) {
   Services.prefs.setStringPref(pref, JSON.stringify(value));
 }
 
+function pinnedExcept(site) {
+  return stored(PINNED).filter(entry => siteOf(entry?.url) != site);
+}
+
 function siteOf(url) {
   const parsed = URL.parse(url);
   return parsed && /^https?:$/.test(parsed.protocol) ? parsed.host.replace(/^www\./, "") : null;
@@ -137,17 +141,24 @@ function tile(entry) {
     openMenu(entry, more, more.matches(":dir(rtl)") ? right : left, bottom + 2);
   });
   const item = document.createElement("li");
+  item.dataset.site = entry.site;
   item.append(link, more);
   item.addEventListener("contextmenu", event => {
     event.preventDefault();
+    if (event.button == 2) {
+      const { clientX, clientY } = event;
+      const openOnRelease = () => openMenu(entry, more, clientX, clientY);
+      window.addEventListener("pointerup", openOnRelease, { once: true });
+      return;
+    }
     const { left, right, bottom } = link.getBoundingClientRect();
-    const fromKeyboard = event.button != 2;
-    openMenu(entry, more, fromKeyboard ? (link.matches(":dir(rtl)") ? right : left) : event.clientX, fromKeyboard ? bottom : event.clientY);
+    openMenu(entry, more, link.matches(":dir(rtl)") ? right : left, bottom);
   });
   return item;
 }
 
 function openMenu(entry, button, x, y) {
+  menuButton?.setAttribute("aria-expanded", "false");
   menuSite = entry;
   menuButton = button;
   document.l10n.setAttributes(
@@ -173,7 +184,7 @@ function act(action, entry) {
       break;
     case "pin": {
       const { site, url, title, name } = entry;
-      const rest = stored(PINNED).filter(other => siteOf(other?.url) != site);
+      const rest = pinnedExcept(site);
       store(PINNED, entry.pinned ? rest : [...rest, { url, title, name }]);
       show(site);
       break;
@@ -185,12 +196,16 @@ function act(action, entry) {
 }
 
 function remove(entry) {
-  const before = [PINNED, REMOVED].map(pref => [pref, stored(pref)]);
+  const pinned = stored(PINNED);
+  const pinnedAt = pinned.findIndex(other => siteOf(other?.url) == entry.site);
   const index = [...list.children].findIndex(item => item.contains(document.activeElement));
-  store(PINNED, stored(PINNED).filter(other => siteOf(other?.url) != entry.site));
+  store(PINNED, pinnedExcept(entry.site));
   store(REMOVED, [...new Set([...stored(REMOVED), entry.site])]);
   announce("bande-newtab-removed", nameOf(entry.site, entry.name), () => {
-    before.forEach(([pref, value]) => store(pref, value));
+    store(REMOVED, stored(REMOVED).filter(site => site != entry.site));
+    if (pinnedAt >= 0) {
+      store(PINNED, pinnedExcept(entry.site).toSpliced(pinnedAt, 0, pinned[pinnedAt]));
+    }
     show(entry.site);
   });
   show(null, Math.max(0, index));
@@ -203,8 +218,12 @@ function announce(id, name, restore) {
     quiet();
     restore();
   };
+  quietLater();
+}
+
+function quietLater() {
   clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => undo.matches(":focus") || quiet(), UNDO_MS);
+  undoTimer = setTimeout(() => (undo.matches(":focus") ? quietLater() : quiet()), UNDO_MS);
 }
 
 function quiet() {
@@ -216,6 +235,9 @@ function quiet() {
 
 async function show(focusSite = null, focusIndex = null) {
   const sites = await shownSites();
+  if (focusSite === null && focusIndex === null && document.hasFocus()) {
+    focusSite = document.activeElement?.closest("#sites li")?.dataset.site ?? null;
+  }
   list.replaceChildren(...sites.map(tile));
   list.hidden = !sites.length;
   const at = focusSite ? sites.findIndex(({ site }) => site == focusSite) : focusIndex;

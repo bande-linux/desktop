@@ -200,11 +200,11 @@ impl Tree {
         }
     }
 
-    fn make_folder(&self, path: &str) -> Result<()> {
+    fn make_folder(&self, path: &str, mode: u32) -> Result<()> {
         Ok(mkdirat(
             self.parent(path)?,
             name(path),
-            Mode::from_raw_mode(0o777),
+            Mode::from_raw_mode(mode),
         )?)
     }
 }
@@ -423,7 +423,8 @@ impl Disk for Folder {
     }
 
     fn make_folder(&self, path: &str) -> Result<()> {
-        self.tree()?.make_folder(path)
+        let mode = if path == OWN { 0o700 } else { 0o777 };
+        self.tree()?.make_folder(path, mode)
     }
 
     fn flush(&self, path: &str) -> Result<()> {
@@ -598,7 +599,7 @@ impl Backend for FolderBackend {
     }
 
     fn make_folder(&self, path: &str) -> Result<()> {
-        self.tree()?.make_folder(path)
+        self.tree()?.make_folder(path, 0o777)
     }
 
     fn holds(&self, name: &str) -> bool {

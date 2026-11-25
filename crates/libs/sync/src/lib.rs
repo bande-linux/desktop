@@ -9,6 +9,7 @@ mod folder;
 mod model;
 mod names;
 mod pair;
+mod run;
 mod server;
 mod store;
 mod watch;

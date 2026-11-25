@@ -156,6 +156,16 @@ impl Record {
     }
 }
 
+/// Passes on what stops the pair.
+pub fn stopping(fault: Fault) -> Result<()> {
+    if fault.stops() { Err(fault) } else { Ok(()) }
+}
+
+/// Whether a server's name for an item can be one here.
+pub fn is_usable(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0'])
+}
+
 pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(parent, _)| parent)
 }

@@ -314,7 +314,7 @@ pub fn compare(
 
     let mut names = HashMap::new();
     if there_ignores_case {
-        for path in there.items.keys() {
+        for path in there.items.keys().chain(&there.unknown) {
             names.insert(path.to_lowercase(), path.clone());
         }
     }

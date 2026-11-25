@@ -167,6 +167,7 @@ impl World {
         }
         let old = self.tree(place).files[&inode].content.clone();
         self.free(&old);
+        self.name_made(&path);
         self.same_length = self.aim.as_ref().map(|_| old.len());
         let content = self.new_content();
         self.touched(place, inode, Some(content));
@@ -187,6 +188,7 @@ impl World {
             return;
         };
         self.free(&old);
+        self.name_made(&path);
         if let Some(inode) = self.tree(place).inode(&path)
             && let Some(file) = self.tree(place).files.get_mut(&inode)
         {
@@ -213,6 +215,7 @@ impl World {
         self.person_at(place, &[&path], "begin writing");
         if self.random.chance(5000) {
             self.free(&old);
+            self.name_made(&path);
             let shown = self.random.below(old.len() + 1);
             self.inode_changed(place, inode, Some(old[..shown].into()));
         }
@@ -239,6 +242,7 @@ impl World {
             .map(|(path, _)| path.clone());
         let shown = path.clone().unwrap_or_default();
         self.person_at(place, &[&shown], "end writing");
+        self.name_made(&shown);
         let gone = !self.disks[place].alive().any(|alive| alive == inode);
         let in_trash = self.disks[place]
             .trash

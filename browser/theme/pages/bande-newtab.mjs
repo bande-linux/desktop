@@ -53,8 +53,8 @@ async function visitedSites() {
   const db = await PlacesUtils.promiseDBConnection();
   const rows = await db.executeCached(
     `SELECT url, title, site_name, visit_count FROM moz_places
-     WHERE hidden = 0 AND visit_count > 0 AND frecency > 0 AND url LIKE :web
-     ORDER BY frecency DESC LIMIT :most`,
+     WHERE hidden = 0 AND visit_count > 0 AND frecency <> 0 AND url LIKE :web
+     ORDER BY frecency DESC, visit_count DESC LIMIT :most`,
     { web: "http%", most: PLACES_READ }
   );
   const sites = new Map();

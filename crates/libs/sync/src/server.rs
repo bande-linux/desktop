@@ -1,5 +1,3 @@
-//! What is done on the server, and how nothing unseen is lost by it.
-
 use std::cell::{Cell, RefCell};
 use std::io::Read;
 
@@ -18,8 +16,6 @@ const STALE_LOCK: i64 = 180 * SECOND;
 const RENEW: i64 = 20 * SECOND;
 const ID_LENGTH: usize = 32;
 
-/// Computers take turns on a server without conditions. This is what is known about the turn
-/// between runs: another's lock and since when it has looked like that.
 #[derive(Debug, Default)]
 pub struct Turn {
     seen: Option<(Vec<String>, i64)>,
@@ -31,7 +27,6 @@ struct Held {
     renewed: i64,
 }
 
-/// Something put away in the server's own folder, until it is old.
 struct Kept {
     since: i64,
     name: String,
@@ -69,7 +64,6 @@ pub fn read_id(backend: &impl Backend) -> Result<Option<String>> {
     }
 }
 
-/// Makes the server's own folder and id, or takes the id that is there.
 pub fn set_up(backend: &impl Backend, id: &str) -> Result<String> {
     make_folders(backend)?;
     if let Some(known) = read_id(backend)? {
@@ -134,7 +128,6 @@ impl<'a, B: Backend> Server<'a, B> {
         })
     }
 
-    /// The server's clock, asked for again.
     pub fn look_at_clock(&self) -> Result<i64> {
         self.now.set(self.backend.now()?);
         Ok(self.now.get())
@@ -206,7 +199,6 @@ impl<'a, B: Backend> Server<'a, B> {
         Err(Fault::Locked)
     }
 
-    /// Takes the lock away if it looks as it is expected to, and puts it back if not.
     fn break_lock(&self, expected: &[String]) -> Result<()> {
         let aside = self.own_name("new", "lock")?;
         match self.backend.rename(&lock(), &aside, false) {
@@ -239,7 +231,6 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
-    /// Makes sure that it is this computer's turn, where there are turns.
     fn hold(&self) -> Result<()> {
         if self.capabilities.conditions {
             return Ok(());
@@ -282,7 +273,6 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(())
     }
 
-    /// Gives up the turn, if it was this computer's.
     pub fn release(&self) -> Result<()> {
         match self.held.borrow_mut().take() {
             Some(mine) => match self.break_lock(&[mine.token]) {
@@ -303,7 +293,6 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
-    /// What is there under exactly this name.
     pub fn look(&self, path: &str) -> Result<Option<There>> {
         let item = self.backend.stat(path)?;
         if item.is_none() || !self.capabilities.ignores_case {
@@ -333,8 +322,6 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok((sink.finish().1, version))
     }
 
-    /// Whether the file at `path` has the content that was agreed on, read again if its version
-    /// does not say so.
     fn is_known(&self, path: &str, agreed: &Agreed) -> Result<bool> {
         let version = match self.backend.stat(path)? {
             Some(There::File(version)) => version,
@@ -380,7 +367,6 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(())
     }
 
-    /// Gives what was taken away its name again, or a free one near it.
     fn put_back(&self, name: &str, path: &str) -> Result<()> {
         let mut tried = self.rename_to_free(name, path);
         if matches!(tried, Err(Fault::Missing)) && self.backend.stat(name)?.is_some() {
@@ -416,8 +402,6 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
-    /// Ends what was taken from its place: it goes on if it is what was agreed on, and back if
-    /// not. Says whether it went on.
     fn end_taking(&self, taking: &Taking, known: bool) -> Result<bool> {
         let mut done = known;
         match (&taking.target, taking.digest) {
@@ -484,8 +468,6 @@ impl<'a, B: Backend> Server<'a, B> {
         self.end_taking(&taking, known)
     }
 
-    /// Takes up what was cut off, before anything else is looked at. Gives the paths whose agreed
-    /// content is found to have been removed.
     pub fn recover(&self) -> Result<Vec<String>> {
         let mut removed = Vec::new();
         let mut over = Vec::new();
@@ -586,8 +568,6 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(kept)
     }
 
-    /// Removes what is no longer to be kept, or gives it a name in view if it is not what it was
-    /// taken for. Says whether it made room.
     fn drop_kept(&self, kept: &Kept) -> Result<bool> {
         if let Some(digest) = kept.digest
             && matches!(kept.item, There::File(_))
@@ -614,7 +594,6 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
-    /// Removes what this computer put away there more than 30 days ago.
     pub fn prune(&self) -> Result<()> {
         let now = self.now.get();
         let pruned = self.store.text("pruned")?;
@@ -631,7 +610,6 @@ impl<'a, B: Backend> Server<'a, B> {
         self.store.set_text("pruned", &now.to_string())
     }
 
-    /// Removes the earliest file this computer put away there, if there is one.
     pub fn make_room(&self) -> Result<bool> {
         for kept in self.kept()? {
             if matches!(kept.item, There::File(_)) && self.drop_kept(&kept)? {
@@ -641,8 +619,6 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(false)
     }
 
-    /// Puts a file there, in place of the agreed version or of nothing. Gives what was sent and
-    /// the version it got, when that is known. `Changed` when something else is there.
     pub fn put(
         &self,
         path: &str,
@@ -790,24 +766,19 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(known)
     }
 
-    /// Whether what was kept is still under its name too.
     fn is_still_there(&self, kept: &str, path: &str) -> Result<bool> {
         Ok(matches!(self.backend.stat(path)?, Some(There::File(_)))
             && self.digest(path)?.0 == self.digest(kept)?.0)
     }
 
-    /// Moves the agreed version to the server's deleted folder. `false` when something else was
-    /// there, which stays.
     pub fn remove(&self, path: &str, agreed: &Agreed) -> Result<bool> {
         self.take_away(path, Some(agreed), "deleted", None)
     }
 
-    /// The same, for one that is to be replaced by something older.
     pub fn set_aside(&self, path: &str, agreed: &Agreed) -> Result<bool> {
         self.take_away(path, Some(agreed), "replaced", None)
     }
 
-    /// Moves whatever is there to the server's deleted folder.
     pub fn set_aside_unseen(&self, path: &str) -> Result<()> {
         self.hold()?;
         let name = self.own_name("deleted", path)?;
@@ -822,7 +793,6 @@ impl<'a, B: Backend> Server<'a, B> {
         self.keep(&taking)
     }
 
-    /// `false` when it was not empty, and stays.
     pub fn remove_folder(&self, path: &str) -> Result<bool> {
         if !self.capabilities.refuses_full_folders {
             return match self.take_away(path, None, "deleted", None) {
@@ -837,7 +807,6 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
-    /// `false` when it could not be moved as it was agreed on, and stays.
     pub fn rename(&self, from: &str, to: &str, agreed: &Agreed) -> Result<bool> {
         if from.to_lowercase() == to.to_lowercase() {
             return self.take_away(from, Some(agreed), "deleted", Some(to));

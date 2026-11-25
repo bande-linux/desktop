@@ -27,6 +27,8 @@ use sides::{SimBackend, SimDisk};
 use tree::{Entry, Tree};
 use world::{Crash, DAY, Go, Numbers, SECOND, SERVER, Shared, Status, World};
 
+const STEPS: u64 = 8_000;
+
 type SimPair = Pair<SimDisk, SimBackend>;
 type Ended = (SimPair, Result<Report>);
 
@@ -101,7 +103,6 @@ impl Computer {
         )
     }
 
-    /// The files here whose content is said to be agreed on.
     fn agreed(&self) -> BTreeSet<(u64, [u8; 32])> {
         let mut statement = self
             .keeper
@@ -577,7 +578,6 @@ impl Simulation {
         self.check();
     }
 
-    /// What is in view and not held back, with what is elsewhere because it is held back.
     fn view(&self, place: usize) -> BTreeMap<String, Option<(String, bool)>> {
         let held = self
             .computers
@@ -717,23 +717,20 @@ fn simulate(seed: u64, steps: u64, trace: bool) -> Numbers {
     }
 }
 
-/// Seeds that once found something, and how far to run them.
-const FOUND: [(u64, u64); 0] = [];
+const FOUND: [u64; 22] = [
+    303133, 306672, 309403, 310301, 310415, 700099, 700148, 700154, 700210, 700244, 700294, 700365,
+    700387, 700392, 700448, 700509, 700522, 700575, 700589, 700596, 702410, 705068,
+];
 
 #[test]
 fn nothing_is_lost_and_all_sides_come_to_agree() {
-    for (seed, steps) in FOUND {
-        simulate(seed, steps, false);
-    }
-    for seed in 0..12 {
-        simulate(seed, 4_000, false);
+    for seed in FOUND.into_iter().chain(0..4) {
+        simulate(seed, STEPS, false);
     }
 }
 
-/// `RUST_SYNC_SEED` runs one seed and tells what happened; `RUST_SYNC_FROM` and `RUST_SYNC_SEEDS`
-/// choose the seeds, `RUST_SYNC_STEPS` how far each goes.
 #[test]
-#[ignore = "takes long"]
+#[ignore = "takes long; RUST_SYNC_SEED tells what one seed does, RUST_SYNC_FROM, _SEEDS and _STEPS choose others"]
 fn nothing_is_lost_in_the_long_run() {
     let number = |name: &str, otherwise| {
         std::env::var(name)
@@ -741,7 +738,7 @@ fn nothing_is_lost_in_the_long_run() {
             .and_then(|value| value.parse().ok())
             .unwrap_or(otherwise)
     };
-    let steps = number("RUST_SYNC_STEPS", 10_000);
+    let steps = number("RUST_SYNC_STEPS", STEPS);
     if let Ok(seed) = std::env::var("RUST_SYNC_SEED") {
         let numbers = simulate(seed.parse().unwrap(), steps, true);
         eprintln!("{numbers:?}");

@@ -32,10 +32,8 @@ const NETWORKED: [i64; 9] = [
     0x7375_7245,
 ];
 
-/// What is in a folder, and the names that are not text.
 type Stats = (Vec<(String, Stat)>, Vec<String>);
 
-/// A folder, reached only through itself: no link, mount or `..` leads out of it.
 struct Tree {
     root: OwnedFd,
     device: u64,
@@ -220,8 +218,6 @@ fn version(stat: &Stat) -> Version {
     }
 }
 
-/// Asks for a read lease, which is refused while any program can write to the file, and gives it
-/// back at once.
 fn written_to(file: &File) -> Result<Option<bool>> {
     let fd = file.as_raw_fd();
     // SAFETY: the descriptor is open for as long as `file` lives. A lease broken before it is

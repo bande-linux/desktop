@@ -22,7 +22,6 @@ impl Random {
         from + (self.next() % (to - from).max(1) as u64) as i64
     }
 
-    /// True `count` times in ten thousand.
     pub fn chance(&mut self, count: u64) -> bool {
         self.next() % 10_000 < count
     }

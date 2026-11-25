@@ -9,7 +9,6 @@ pub type Content = Arc<[u8]>;
 pub enum Entry {
     Folder,
     File(u64),
-    /// A link, or a mounted file system.
     Other,
 }
 
@@ -21,13 +20,10 @@ pub struct File {
     pub exec: bool,
     pub tag: u64,
     pub id: u64,
-    /// When the content got here.
     pub step: u64,
     pub writers: usize,
     pub flushed: bool,
-    /// Has it ever been in view, rather than only on its way?
     pub placed: bool,
-    /// Is the content from a computer of this pair?
     pub by_engine: bool,
     pub orphaned_by_person: bool,
 }
@@ -37,7 +33,6 @@ pub struct Tree {
     pub names: BTreeMap<String, Entry>,
     pub files: HashMap<u64, File>,
     pub trash: Vec<(u64, u64, String)>,
-    /// What is behind a link or a mount.
     pub hidden: Vec<(String, Vec<(String, Entry)>)>,
     pub ignores_case: bool,
 }
@@ -58,7 +53,6 @@ pub fn within(path: &str, folder: &str) -> bool {
 }
 
 impl Tree {
-    /// The stored spelling of a path, where case is ignored.
     pub fn real(&self, path: &str) -> String {
         if !self.ignores_case || self.names.contains_key(path) {
             return path.to_owned();
@@ -134,7 +128,6 @@ impl Tree {
             .collect()
     }
 
-    /// Takes a name and what is under it out.
     pub fn take_out(&mut self, path: &str) -> Vec<(String, Entry)> {
         let path = self.real(path);
         let taken = self.subtree(&path);
@@ -172,7 +165,6 @@ impl Tree {
         Ok(())
     }
 
-    /// The files that have some name, in view or not.
     pub fn alive(&self) -> impl Iterator<Item = u64> + '_ {
         let named = self.names.values().filter_map(|entry| match entry {
             Entry::File(inode) => Some(*inode),
@@ -191,7 +183,6 @@ impl Tree {
             .chain(self.trash.iter().map(|(_, inode, _)| *inode))
     }
 
-    /// What is on its way to the server, or from it, does not count.
     pub fn holds(&self, content: &Content) -> bool {
         let on_its_way = format!("{}/new", bande_sync::OWN);
         let named = self

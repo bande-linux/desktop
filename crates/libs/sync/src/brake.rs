@@ -1,6 +1,3 @@
-//! Stops a sync that would undo much of either side, so that the person can say whether it was
-//! meant.
-
 use crate::model::{Result, SECOND};
 use crate::store::{Event, Place, Store};
 
@@ -24,7 +21,6 @@ fn too_much(kind: Event, count: usize, total: usize) -> bool {
     }
 }
 
-/// `total` is how many files are left to do it to.
 pub fn check(
     planned: &[(Place, Event, String)],
     store: &Store,

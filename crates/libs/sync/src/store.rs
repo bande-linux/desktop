@@ -1,5 +1,3 @@
-//! What both sides last agreed on, and what was under way.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -9,7 +7,6 @@ use crate::model::{Agreed, Digest, Record, Result, Stamp, Version};
 
 const SCHEMA_VERSION: i32 = 1;
 
-/// How many earlier versions of a file are known again.
 const PAST: i64 = 50;
 const PAST_GONE: i64 = 100_000;
 

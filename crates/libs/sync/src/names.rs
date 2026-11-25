@@ -33,7 +33,6 @@ fn is_swap(lower: &str) -> bool {
         && bytes[bytes.len() - 1].is_ascii_lowercase()
 }
 
-/// The database a name is a companion of, if it is one's.
 pub fn companion_of(name: &str) -> Option<&str> {
     ["-wal", "-journal", "-shm"]
         .iter()
@@ -99,8 +98,6 @@ pub fn conflict_path(path: &str, label: &str, number: u32) -> String {
     join(parent(path), &format!("{stem}{suffix}"))
 }
 
-/// The name something gets in the server's folder of deleted or replaced items, and the parts it
-/// is read by: whose it is, and since when.
 pub fn kept_name(computer: &str, at: i64, number: i64, path: &str) -> String {
     let start = format!("{computer}-{}-{number}-", at / crate::model::SECOND);
     let rest = cut(name(path), LONGEST.saturating_sub(start.len()));

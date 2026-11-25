@@ -1,6 +1,3 @@
-//! The pure comparison: what is here, what is there and what both last agreed on, to what is to be
-//! done. Nothing in it touches a file, a server or a clock.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Bound;
 
@@ -10,11 +7,8 @@ use crate::model::{Digest, Record, ancestors, is_within, parent};
 pub enum Node {
     Folder,
     File {
-        /// Is it the version both sides agreed on?
         agreed: bool,
-        /// Known for what is here.
         digest: Option<Digest>,
-        /// Equal for one file under two names, where that is known.
         id: Option<String>,
     },
 }
@@ -22,7 +16,6 @@ pub enum Node {
 #[derive(Debug, Default)]
 pub struct Side {
     pub items: BTreeMap<String, Node>,
-    /// Nothing is said about these and what is under them.
     pub unknown: BTreeSet<String>,
 }
 
@@ -37,35 +30,25 @@ enum State {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Both sides have the folder.
     Agree,
-    /// Neither side is what was agreed on any more.
     Forget,
     MakeHere,
     MakeThere,
-    /// The file here goes there, replacing the agreed version or nothing.
     Upload,
-    /// The file there is fetched; what is done with it depends on its content.
     Take,
     RemoveHere,
     RemoveThere,
     RemoveFolderHere,
     RemoveFolderThere,
-    /// Renames here, or there, to this path.
     MoveHere(String),
     MoveThere(String),
-    /// A file and a folder have one name: what is here gets another.
     Aside,
 }
 
 #[derive(Debug, Default)]
 pub struct Plan {
-    /// In the order they are to be done in.
     pub actions: Vec<(String, Action)>,
-    /// The server holds the name already, in another case: the one that is wanted and the one
-    /// that is there.
     pub taken: Vec<(String, String)>,
-    /// Something can only be decided when this is done.
     pub again: bool,
 }
 

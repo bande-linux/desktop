@@ -1,5 +1,3 @@
-//! One pass after another, until both sides are the same or nothing more can be done now.
-
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
@@ -74,7 +72,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         })
     }
 
-    /// Does what can be done now. `stopped` says whether both folders are still this pair's.
     pub fn until_done(
         &mut self,
         look: &Look,
@@ -215,7 +212,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         left.iter().try_for_each(|path| self.forget(path))
     }
 
-    /// The file's version and content, if no program is at it.
     fn read_here(&self, path: &str) -> Result<Seen> {
         let at = self.disk.now();
         let before = self.disk.look(path)?;
@@ -290,7 +286,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         Ok(())
     }
 
-    /// If what was fetched is in its place here, both sides had it.
     fn note_placed(&mut self, stage: &Stage) -> Result<()> {
         let Some(fetched) = stage.fetched else {
             return Ok(());
@@ -314,7 +309,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         )
     }
 
-    /// What is under the engine's own name is either what was fetched or what it displaced.
     fn end_stage(&mut self, stage: &Stage, staged: &str) -> Result<()> {
         let Some(fetched) = stage.fetched else {
             return self.disk.remove_file(staged);
@@ -335,7 +329,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.keep_here(staged, &stage.path, &stage.path, Some(&fetched))
     }
 
-    /// Gives a file or folder here the name of a conflict copy of `path`.
     fn keep_here(
         &mut self,
         from: &str,
@@ -466,7 +459,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.here.unknown.insert(path);
     }
 
-    /// A folder that is not looked at is as it was agreed on. `false` if that cannot be said.
     fn carry_here(&mut self, folder: &str, folders: &mut Vec<String>) -> bool {
         if !folder.is_empty() && self.records.get(folder) != Some(&Record::Folder) {
             return false;
@@ -764,7 +756,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         Ok(())
     }
 
-    /// How the file's time here compares to the one that was agreed on.
     fn time_here(&self, path: &str) -> Option<Ordering> {
         let agreed = self.file(path)?.stamp?;
         let seen = self.seen_here.get(path)?;
@@ -951,7 +942,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.moved(from, to, moved)
     }
 
-    /// A listing made while names change can miss one.
     fn gone_here(&self, path: &str) -> Result<()> {
         match self.disk.look(path)? {
             None | Some(Here::Folder) => Ok(()),
@@ -979,7 +969,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.forget(path)
     }
 
-    /// Moves a file to Trash, and back if it was not what was seen.
     fn trash_here(&mut self, path: &str, digest: &Digest) -> Result<bool> {
         self.store.trash(path, digest)?;
         let trashed = match self.disk.trash(path) {
@@ -1111,7 +1100,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.settled(path, agreed)
     }
 
-    /// Fetches what is there under the engine's own name here.
     fn fetch(&self, path: &str, stage: &mut Stage, staged: &str) -> Result<Version> {
         let file = self.disk.create(staged)?;
         let mut sink = Hashing::new(file);

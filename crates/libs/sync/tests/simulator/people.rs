@@ -36,7 +36,6 @@ impl World {
         self.aim = None;
     }
 
-    /// Does something to one item.
     pub fn someone_is_at(&mut self, place: usize, path: &str) {
         if bande_sync_own(path) || place == SERVER && self.faults.server_hidden {
             return;
@@ -157,7 +156,6 @@ impl World {
         debug_assert!(added.is_ok());
     }
 
-    /// Writes over a file in its place.
     fn write_over(&mut self, place: usize) {
         let Some((path, inode)) = self.some_file(place) else {
             return;
@@ -548,7 +546,6 @@ impl World {
         }
     }
 
-    /// Puts an earlier state of a whole side in place of what is there.
     pub fn restore_backup(&mut self, place: usize, backup: &super::tree::Tree) {
         if place == SERVER && self.faults.server_hidden {
             return;
@@ -650,7 +647,6 @@ impl World {
         }
     }
 
-    /// What is in view again after it was removed has to stay in view only if nobody says so.
     pub fn put_back(&mut self, path: &str, place: usize) {
         let content = self
             .tree(place)

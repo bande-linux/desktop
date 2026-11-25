@@ -16,11 +16,8 @@ pub struct Crash;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Someone made it and nobody replaced or removed it: it must be in view in the end.
     Live,
-    /// Someone removed it: it must be somewhere.
     Removed,
-    /// Someone replaced it, or it was lost by what is not the engine's doing.
     Free,
 }
 
@@ -34,7 +31,6 @@ pub struct Known {
 
 pub struct Kind {
     pub capabilities: Capabilities,
-    /// Writes to their own name show a part before the whole.
     pub atomic_put: bool,
     pub answers: bool,
     pub tags: bool,
@@ -112,7 +108,6 @@ pub struct World {
     refused_full: bool,
     pub twice: Option<u64>,
     pub twice_there: Option<String>,
-    /// How long the other computer goes on alone.
     pub pause: [usize; 2],
     pub aim: Option<String>,
     pub same_length: Option<usize>,
@@ -160,7 +155,6 @@ impl Shared {
         act(&mut lock(&self.baton).world)
     }
 
-    /// One thing the engine on this computer asks for, when its turn comes.
     pub fn step<T>(&self, actor: usize, act: impl FnOnce(&mut World) -> T) -> T {
         let mut baton = lock(&self.baton);
         loop {
@@ -201,7 +195,6 @@ impl Shared {
         }
     }
 
-    /// Lets one engine go on, until it waits for its turn again or has ended.
     pub fn grant_if_running(&self, actor: usize, go: Go) {
         let mut baton = lock(&self.baton);
         if baton.ended[actor] {
@@ -431,7 +424,6 @@ impl World {
         self.server.holds(content) || self.disks.iter().any(|disk| disk.holds(content))
     }
 
-    /// New content nobody had.
     pub fn new_content(&mut self) -> Content {
         let number = self.number();
         let length = match self.same_length.take() {
@@ -487,7 +479,6 @@ impl World {
         }
     }
 
-    /// The person replaced what this name had.
     pub fn name_made(&mut self, path: &str) {
         let key = path.to_lowercase();
         for content in self.removed.remove(&key).unwrap_or_default() {
@@ -517,7 +508,6 @@ impl World {
         }
     }
 
-    /// The engine took a content's place away: it must still be somewhere.
     fn engine_destroyed(&mut self, content: &Content, by: Option<&Content>, how: &str) {
         let status = self.known.get(content).map(|known| known.status);
         let replaced = status == Some(Status::Removed)
@@ -554,9 +544,6 @@ impl World {
         }
     }
 
-    // What is on a computer's disk.
-
-    /// Before anything is changed on a disk.
     pub fn disk_changes(&mut self, actor: usize, paths: &[&str]) {
         if self.power_cuts {
             let before = self.disks[actor].clone();
@@ -583,7 +570,6 @@ impl World {
         }
     }
 
-    /// The power goes: a tail of what was not flushed is gone.
     pub fn power_cut(&mut self, actor: usize, agreed: &BTreeSet<(u64, [u8; 32])>) {
         self.numbers.power_cuts += 1;
         let count = self.pending[actor].len();
@@ -661,8 +647,6 @@ impl World {
         self.disk_changes(actor, paths);
     }
 
-    /// Somebody else is at the very same item just before.
-    /// The engine may be cut off soon after it changed something.
     fn changed(&mut self, actor: usize) {
         self.changes += 1;
         if self.faults.on && self.random.chance(60) {
@@ -715,7 +699,6 @@ impl World {
         }
     }
 
-    /// Somebody writes to a file, and again as soon as it was read.
     pub fn write_twice(&mut self, actor: usize, path: &str) {
         if self.faults.on && !within(path, OWN) && self.random.chance(40) {
             self.twice = self.disks[actor].inode(path);
@@ -845,8 +828,6 @@ impl World {
         Ok(())
     }
 
-    // What is on the server.
-
     fn lose_answer(&mut self) -> Option<bool> {
         if self.faults.on && self.random.chance(100) {
             self.numbers.lost_answers += 1;
@@ -948,7 +929,6 @@ impl World {
         inode
     }
 
-    /// The first half of a write: what can be refused, and what shows of it.
     pub fn put_begins(
         &mut self,
         actor: usize,

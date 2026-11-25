@@ -80,7 +80,7 @@ by the last sync.**
   put back if it is not the known one; the new one then takes the free name. That leaves no gap (a
   copy would) but the name is gone for a moment. A new file is put in place with a rename that
   refuses an existing name.
-- **What may be no edit** (its time goes backwards, both sides once agreed on that content, or it is
+- **What may be no edit** (its time is not newer, both sides once agreed on that content, or it is
   empty: a restored backup, or what a power cut left) replaces a version only after that one went to
   Trash here or to `replaced` there, since nothing else would hold it.
 - **Versions.** The version recorded is the one in the write's own answer. Without it the file is

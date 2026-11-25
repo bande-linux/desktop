@@ -157,8 +157,7 @@ impl Disk for SimDisk {
     }
 
     fn exchanges(&self) -> bool {
-        self.shared
-            .with(|world| world.next % 64 != 0 || !world.faults.on)
+        self.shared.with(|world| world.exchanges)
     }
 
     fn list(&self, folder: &str) -> Result<Listed> {
@@ -295,7 +294,7 @@ impl Disk for SimDisk {
     fn written_to(&self, path: &str) -> Result<Option<bool>> {
         self.step(|world| {
             let file = world.disks[self.actor].file(path).ok_or(Fault::Missing)?;
-            Ok(Some(file.writers > 0))
+            Ok(world.leases.then_some(file.writers > 0))
         })
     }
 
@@ -326,7 +325,8 @@ impl Disk for SimDisk {
             let tree = &world.disks[self.actor];
             let inode = tree.trash.iter().find(|(token, ..)| token == trashed);
             let file = inode.and_then(|(_, inode, _)| tree.files.get(inode));
-            Ok(Some(file.ok_or(Fault::Missing)?.writers > 0))
+            let writers = file.ok_or(Fault::Missing)?.writers;
+            Ok(world.leases.then_some(writers > 0))
         })
     }
 

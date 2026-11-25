@@ -373,6 +373,7 @@ impl<'a, B: Backend> Server<'a, B> {
         for above in ancestors(path) {
             match self.backend.make_folder(above) {
                 Ok(()) | Err(Fault::Exists) => {}
+                Err(Fault::Missing) => return Ok(()),
                 Err(fault) => return Err(fault),
             }
         }

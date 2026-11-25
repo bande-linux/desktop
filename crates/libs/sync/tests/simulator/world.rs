@@ -105,6 +105,8 @@ pub struct World {
     pub numbers: Numbers,
     pub changes: u64,
     grain: i64,
+    pub leases: bool,
+    pub exchanges: bool,
     pub crash_soon: [bool; 2],
     pub forgetful: bool,
     refused_full: bool,
@@ -276,6 +278,7 @@ fn pick_kind(random: &mut Random) -> Kind {
             kind.capabilities.refuses_full_folders = false;
             kind.capabilities.exec = false;
             kind.sets_time = false;
+            kind.tags = random.chance(5000);
         }
         _ => {
             kind.capabilities.conditions = true;
@@ -329,6 +332,8 @@ impl World {
         } else {
             SECOND
         };
+        let leases = random.chance(8500);
+        let exchanges = random.chance(8500);
         Self {
             power_cuts: random.chance(3000),
             random,
@@ -344,6 +349,8 @@ impl World {
             numbers: Numbers::default(),
             changes: 0,
             grain,
+            leases,
+            exchanges,
             crash_soon: [false; 2],
             forgetful: false,
             refused_full: false,
@@ -798,7 +805,9 @@ impl World {
         self.disks[actor].take_out(path);
         self.disks[actor].sweep();
         let by = self.displaced.remove(&(actor, path.to_owned()));
-        let newer = by.as_ref().is_some_and(|(_, time, _)| *time >= modified);
+        let newer = by
+            .as_ref()
+            .is_some_and(|(_, time, _)| *time / SECOND >= modified / SECOND);
         let told = by.as_ref().is_some_and(|(.., told)| *told);
         let by = by.map(|(content, ..)| content);
         let removed = self
@@ -1107,10 +1116,7 @@ impl World {
         self.server.names.insert(to_real, Entry::File(inode));
         if let Some(displaced) = displaced {
             let kept = self.kept.get(&(actor, to.to_owned())).copied();
-            if kept.is_some_and(|kept| displaced.step > kept)
-                && !displaced.by_engine
-                && !self.exists(&displaced.content)
-            {
+            if kept.is_some_and(|kept| displaced.step > kept) && !displaced.by_engine {
                 self.numbers.gaps += 1;
                 self.note(|| format!("  in the gap: {to}"));
                 self.free(&displaced.content);

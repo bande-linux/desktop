@@ -529,7 +529,7 @@ impl World {
             }
             98 => self.database(place),
             _ => {
-                if self.kind.tags && self.random.chance(1000) {
+                if self.kind.tags && self.random.chance(5000) {
                     self.note(|| "all tags change".to_owned());
                     let mut inodes = self.server.files.keys().copied().collect::<Vec<_>>();
                     inodes.sort_unstable();

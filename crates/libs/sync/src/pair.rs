@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 
@@ -729,7 +730,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             if seen.digest == fetched {
                 return self.disk.remove_file(staged);
             }
-            if Some(seen.digest) == stage.displaced && !stage.older {
+            if Some(seen.digest) == stage.displaced {
                 self.disk.flush(parent(&stage.path))?;
                 self.disk.flush(OWN)?;
                 self.note_placed(stage)?;
@@ -1168,18 +1169,16 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         Ok(())
     }
 
-    fn reverts_here(&self, path: &str) -> bool {
-        self.seen_here.get(path).is_some_and(|seen| {
-            self.file(path)
-                .and_then(|agreed| agreed.stamp)
-                .is_none_or(|stamp| seen.stamp.modified < stamp.modified)
-        })
+    /// How the file's time here compares to the one that was agreed on.
+    fn time_here(&self, path: &str) -> Option<Ordering> {
+        let agreed = self.file(path)?.stamp?;
+        let seen = self.seen_here.get(path)?;
+        Some(seen.stamp.modified.cmp(&agreed.modified))
     }
 
-    fn reverts_there(&self, path: &str, version: &Version) -> bool {
-        self.file(path)
-            .and_then(|agreed| agreed.version.as_ref())
-            .is_none_or(|known| version.modified < known.modified)
+    fn time_there(&self, path: &str, version: &Version) -> Option<Ordering> {
+        let agreed = self.file(path)?.version.as_ref()?;
+        Some(version.modified.cmp(&agreed.modified))
     }
 
     fn planned(&self, plan: &Plan, allowed: &BTreeSet<String>) -> Vec<(Place, Event, String)> {
@@ -1196,7 +1195,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
                 Action::RemoveThere => planned.push((Place::There, Event::Deleted, path.clone())),
                 Action::Upload if self.there.items.contains_key(path) => {
                     planned.push((Place::There, Event::Replaced, path.clone()));
-                    if agreed.stamp.is_some() && self.reverts_here(path) {
+                    if self.time_here(path) == Some(Ordering::Less) {
                         planned.push((Place::There, Event::Reverted, path.clone()));
                     }
                 }
@@ -1453,12 +1452,13 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             None => None,
         };
         self.flush_file(path)?;
-        let reverts = replaces.is_some()
+        let time = self.time_here(path);
+        let doubtful = replaces.is_some()
             && (seen.stamp.size == 0
-                || self.reverts_here(path)
+                || time != Some(Ordering::Greater)
                 || self.store.is_old(&seen.digest)?);
         if let Some(agreed) = &replaces
-            && reverts
+            && doubtful
             && self.server.capabilities.conditions
         {
             if !self.server.set_aside(path, agreed)? {
@@ -1475,7 +1475,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         }
         if replaces.is_some() {
             self.happened(Place::There, Event::Replaced, counted)?;
-            if reverts {
+            if time == Some(Ordering::Less) {
                 self.happened(Place::There, Event::Reverted, counted)?;
             }
         }
@@ -1537,7 +1537,6 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             path: path.to_owned(),
             fetched: None,
             displaced: None,
-            older: false,
         };
         let staged = format!("{OWN}/{}", stage.name);
         self.store.stage(&stage)?;
@@ -1656,13 +1655,14 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         match seen {
             None => self.place(staged, path)?,
             Some(seen) if same_here || seen.digest == fetched => {
-                let older = same_here
+                let time = self.time_there(path, &version);
+                let doubtful = seen.digest != fetched
                     && (version.size == 0
-                        || self.reverts_there(path, &version)
+                        || time != Some(Ordering::Greater)
                         || self.store.is_old(&fetched)?);
-                self.replace(stage, staged, path, &seen, older)?;
+                self.replace(stage, staged, path, &seen, doubtful)?;
                 self.happened(Place::Here, Event::Replaced, counted)?;
-                if older && record.is_some_and(|record| record.version.is_some()) {
+                if time == Some(Ordering::Less) {
                     self.happened(Place::Here, Event::Reverted, counted)?;
                 }
             }
@@ -1718,10 +1718,10 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         staged: &str,
         path: &str,
         seen: &Seen,
-        older: bool,
+        doubtful: bool,
     ) -> Result<()> {
         let watched = self.disk.written_to(path)? == Some(false);
-        if older || !watched || !self.disk.exchanges() {
+        if doubtful || !watched || !self.disk.exchanges() {
             if !self.trash_here(path, &seen.digest)? {
                 return Err(Fault::Changed);
             }

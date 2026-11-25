@@ -26,8 +26,7 @@ CREATE INDEX past_digest ON past(digest);
 CREATE INDEX records_digest ON records(digest);
 CREATE TABLE intended(path TEXT, digest BLOB, PRIMARY KEY(path, digest)) WITHOUT ROWID;
 CREATE TABLE staged(
-    name TEXT PRIMARY KEY, path TEXT NOT NULL, fetched BLOB, displaced BLOB,
-    older INTEGER NOT NULL DEFAULT 0
+    name TEXT PRIMARY KEY, path TEXT NOT NULL, fetched BLOB, displaced BLOB
 ) WITHOUT ROWID;
 CREATE TABLE taking(
     name TEXT PRIMARY KEY, path TEXT NOT NULL, target TEXT, digest BLOB, missed INTEGER
@@ -55,8 +54,6 @@ pub struct Stage {
     pub fetched: Option<Digest>,
     /// What it replaces, if what it replaces was seen.
     pub displaced: Option<Digest>,
-    /// Is it older than what it replaces?
-    pub older: bool,
 }
 
 /// Something taken from its place on the server, to be put elsewhere or kept as deleted.
@@ -331,29 +328,22 @@ impl Store {
 
     pub fn stage(&self, stage: &Stage) -> Result<()> {
         self.change(
-            "INSERT OR REPLACE INTO staged(name, path, fetched, displaced, older)
-             VALUES(?1, ?2, ?3, ?4, ?5)",
-            params![
-                stage.name,
-                stage.path,
-                stage.fetched,
-                stage.displaced,
-                stage.older
-            ],
+            "INSERT OR REPLACE INTO staged(name, path, fetched, displaced)
+             VALUES(?1, ?2, ?3, ?4)",
+            params![stage.name, stage.path, stage.fetched, stage.displaced],
         )
     }
 
     pub fn staged(&self) -> Result<Vec<Stage>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT name, path, fetched, displaced, older FROM staged")?;
+            .prepare_cached("SELECT name, path, fetched, displaced FROM staged")?;
         let rows = statement.query_map([], |row| {
             Ok(Stage {
                 name: row.get(0)?,
                 path: row.get(1)?,
                 fetched: row.get(2)?,
                 displaced: row.get(3)?,
-                older: row.get(4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

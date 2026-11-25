@@ -1,12 +1,10 @@
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::rc::Rc;
 
 use bande_address_book::store::{Account, AccountKind, Found, LOCAL_ACCOUNT, Library};
 use bande_address_book::sync::copied;
-use bande_address_book::vcard::{
-    Address, Birthday, Card, Contact, Kind, Photo, display_name, sort_key,
-};
+use bande_address_book::vcard::{Birthday, Card, Contact, Kind, Photo, display_name, sort_key};
 use bande_datetime::DateFormats as Formats;
 use bande_dav::offer::Offer;
 use bande_fs::{natural_order, same_letter};
@@ -18,6 +16,10 @@ use bande_toolkit::ui::{
 use bande_toolkit::{Appearance, HeaderInsets, Image, Palette, SHEET_INSET, TextSystem};
 
 use crate::editor::{self, Editor, Signal, label_name};
+use crate::groups::{
+    address_text, book_groups, categories, duplicates, group_cards, groups_of, href_of, set_groups,
+};
+use crate::intents::Held;
 use crate::setup::{Done, Setup};
 use crate::widgets::{Avatar, LetterIndex, Panes, TOOLBAR_HEIGHT};
 use crate::worker::Job;
@@ -191,73 +193,6 @@ fn birthday_text(formats: &Formats, birthday: Birthday) -> String {
         .and_then(|date| date.to_zoned(jiff::tz::TimeZone::UTC).ok())
         .map(|zoned| formats.date(&zoned, birthday.year.is_some()))
         .unwrap_or_default()
-}
-
-fn address_text(address: &Address) -> String {
-    let city = [address.code.trim(), address.locality.trim()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    [
-        address.street.trim(),
-        city.as_str(),
-        address.region.trim(),
-        address.country.trim(),
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n")
-}
-
-fn normalised(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-/// The groups of the contact with `uid` in `book`: the group cards that list it, and its
-/// `CATEGORIES`.
-fn groups_of(library: &Library, book: usize, contact: &Contact, uid: &str) -> Vec<String> {
-    let mut groups: BTreeSet<String> = contact.categories.iter().cloned().collect();
-    if let Some(book) = library.books.get(book) {
-        for card in book.cards.iter().filter_map(|stored| stored.shown()) {
-            if card.kind() == Kind::Group && card.members().iter().any(|member| member == uid) {
-                groups.insert(display_name(&card.details()));
-            }
-        }
-    }
-    in_order(groups)
-}
-
-fn in_order(names: BTreeSet<String>) -> Vec<String> {
-    let mut names: Vec<String> = names.into_iter().filter(|name| !name.is_empty()).collect();
-    names.sort_by(|a, b| natural_order(a, b));
-    names
-}
-
-/// The names of the group cards in `book`, and the `CATEGORIES` of its contacts.
-fn named_groups(library: &Library, book: usize) -> (BTreeSet<String>, BTreeSet<String>) {
-    let mut cards = BTreeSet::new();
-    let mut categories = BTreeSet::new();
-    if let Some(book) = library.books.get(book) {
-        for card in book.cards.iter().filter_map(|stored| stored.shown()) {
-            match card.kind() {
-                Kind::Group => {
-                    cards.insert(display_name(&card.details()));
-                }
-                _ => categories.extend(card.details().categories),
-            }
-        }
-    }
-    (cards, categories)
-}
-
-fn book_groups(library: &Library, book: usize) -> Vec<String> {
-    let (cards, categories) = named_groups(library, book);
-    in_order(cards.union(&categories).cloned().collect())
 }
 
 impl ContactsView {
@@ -525,11 +460,13 @@ impl ContactsView {
         }
         [
             display_name(contact),
+            contact.nickname.clone(),
             contact.organisation.clone(),
             contact.title.clone(),
             contact.note.clone(),
         ]
         .into_iter()
+        .chain(contact.related.iter().cloned())
         .chain(contact.emails.iter().map(|email| email.value.clone()))
         .chain(contact.phones.iter().map(|phone| phone.value.clone()))
         .any(|text| text.to_lowercase().contains(&needle))
@@ -807,6 +744,14 @@ impl ContactsView {
                 boxed(Label::new(&address_text(address))),
             ));
         }
+        for (label, text) in [
+            (tr!("nickname"), contact.nickname.clone()),
+            (tr!("related people"), contact.related.join(", ")),
+        ] {
+            if !text.is_empty() {
+                lines.push(FormLine::Row(label, boxed(Label::new(&text))));
+            }
+        }
         if let Some(birthday) = contact.birthday {
             lines.push(FormLine::Row(
                 tr!("birthday"),
@@ -861,7 +806,7 @@ impl ContactsView {
             ALL.clone_into(&mut self.scope);
         }
         self.rebuild_list();
-        self.duplicates = self.duplicates().len();
+        self.duplicates = duplicates(&self.library).len();
         let rows: Vec<Row> = self
             .shown
             .iter()
@@ -916,18 +861,23 @@ impl ContactsView {
     }
 
     pub fn select_uid(&mut self, uid: &str) {
+        let key = self
+            .library
+            .contacts()
+            .into_iter()
+            .find(|(_, card)| card.uid() == uid)
+            .and_then(|(found, _)| key_of(&self.library, &found));
+        self.show_all(key);
+    }
+
+    fn show_all(&mut self, selected: Option<String>) {
         self.scope = ALL.to_owned();
         self.query.clear();
         if let Some(search) = self.ui.widget_as::<SearchField>(self.search) {
             search.clear();
         }
-        self.rebuild_list();
-        if let Some(shown) = self.shown.iter().find(|shown| {
-            self.library
-                .card(&shown.found)
-                .is_some_and(|card| card.uid() == uid)
-        }) {
-            self.selected = Some(shown.key.clone());
+        if selected.is_some() {
+            self.selected = selected;
         }
         self.refresh();
     }
@@ -1095,7 +1045,7 @@ impl ContactsView {
     }
 
     fn href_of(&self, book: usize, card: usize) -> Option<String> {
-        Some(self.library.books.get(book)?.cards.get(card)?.href.clone())
+        href_of(&self.library, book, card)
     }
 
     fn sync_if_remote(&mut self, book: usize) {
@@ -1109,20 +1059,6 @@ impl ContactsView {
         }
     }
 
-    fn group_cards(&self, book: usize) -> Vec<(usize, Card)> {
-        self.library.books[book]
-            .cards
-            .iter()
-            .enumerate()
-            .filter_map(|(index, stored)| {
-                stored
-                    .shown()
-                    .filter(|card| card.kind() == Kind::Group)
-                    .map(|card| (index, card.clone()))
-            })
-            .collect()
-    }
-
     /// Puts `uid` in the place of the `gone` contacts in the group cards that list them.
     fn replace_members(
         &mut self,
@@ -1131,7 +1067,7 @@ impl ContactsView {
         uid: &str,
         steps: &mut Vec<Step>,
     ) {
-        for (index, mut card) in self.group_cards(book) {
+        for (index, mut card) in group_cards(&self.library, book) {
             let mut members = card.members();
             let listed = members.len();
             members.retain(|member| !gone.contains(member));
@@ -1150,41 +1086,13 @@ impl ContactsView {
     }
 
     fn set_groups(&mut self, book: usize, uid: &str, groups: &[String], steps: &mut Vec<Step>) {
-        if !self.library.books[book].uses_group_cards() {
-            return;
-        }
-        let names = book_groups(&self.library, book);
-        for (index, mut card) in self.group_cards(book) {
-            let name = display_name(&card.details());
-            let mut members = card.members();
-            let wanted = groups.contains(&name);
-            let has = members.iter().any(|member| member == uid);
-            if wanted == has {
-                continue;
-            }
-            match wanted {
-                true => members.push(uid.to_owned()),
-                false => members.retain(|member| member != uid),
-            }
-            card.set_members(&members);
-            if let Some(href) = self.href_of(book, index) {
-                steps.push(self.step_for(book, &href));
-            }
-            self.library.put_card(book, card);
-        }
-        for group in groups.iter().filter(|group| !names.contains(group)) {
-            let mut card = Card::new_group(&bande_dav::new_uid(), group);
-            card.set_members(&[uid.to_owned()]);
-            if let Some(index) = self.library.put_card(book, card)
-                && let Some(href) = self.href_of(book, index)
-            {
-                steps.push(Step {
-                    book: self.library.books[book].info.id.clone(),
-                    href,
-                    before: None,
-                });
-            }
-        }
+        let id = self.library.books[book].info.id.clone();
+        let changed = set_groups(&mut self.library, book, uid, groups);
+        steps.extend(changed.into_iter().map(|(href, before)| Step {
+            book: id.clone(),
+            href,
+            before,
+        }));
     }
 
     fn save_editor(&mut self) {
@@ -1201,14 +1109,7 @@ impl ContactsView {
             .book_index(&editor.book)
             .filter(|book| self.writable(*book))
             .unwrap_or_else(|| self.default_book());
-        contact.categories = editor.groups.clone();
-        if self.library.books[book].uses_group_cards() {
-            let (cards, categories) = named_groups(&self.library, book);
-            contact.categories.retain(|group| {
-                editor.base.categories.contains(group)
-                    || (categories.contains(group) && !cards.contains(group))
-            });
-        }
+        contact.categories = categories(&self.library, book, &editor.base, &editor.groups);
         let mut steps = Vec::new();
         let existing = editor
             .key
@@ -1254,7 +1155,11 @@ impl ContactsView {
             return;
         };
         let step = self.step_for(found.book, &href);
-        if self.library.remove_card(&found).is_some() {
+        if self.writable(found.book) {
+            if let Err(error) = self.library.trash_cards(std::slice::from_ref(&found)) {
+                tracing::warn!("cannot keep the deleted contact: {error}");
+                self.library.remove_card(&found);
+            }
             if self.editor.as_ref().and_then(|editor| editor.key.as_ref()) == self.selected.as_ref()
             {
                 self.editor = None;
@@ -1319,66 +1224,8 @@ impl ContactsView {
         self.refresh();
     }
 
-    /// The contacts of each writable book that look like one person: the same name, or an
-    /// address in common.
-    fn duplicates(&self) -> Vec<Vec<Found>> {
-        let mut sets: Vec<Vec<Found>> = Vec::new();
-        for book in 0..self.library.books.len() {
-            if !self.writable(book) {
-                continue;
-            }
-            let people: Vec<(Found, Contact)> = self
-                .library
-                .contacts()
-                .into_iter()
-                .filter(|(found, card)| found.book == book && card.kind() == Kind::Individual)
-                .map(|(found, card)| (found, card.details()))
-                .collect();
-            let mut parent: Vec<usize> = (0..people.len()).collect();
-            fn root(parent: &mut [usize], mut at: usize) -> usize {
-                while parent[at] != at {
-                    parent[at] = parent[parent[at]];
-                    at = parent[at];
-                }
-                at
-            }
-            let mut seen: HashMap<String, usize> = HashMap::new();
-            for (index, (_, contact)) in people.iter().enumerate() {
-                let name = normalised(&display_name(contact));
-                let keys = std::iter::once(format!("name:{name}"))
-                    .filter(|_| !name.is_empty())
-                    .chain(
-                        contact
-                            .emails
-                            .iter()
-                            .map(|email| format!("email:{}", email.value.to_lowercase())),
-                    );
-                for key in keys {
-                    match seen.get(&key) {
-                        Some(&other) => {
-                            let (a, b) = (root(&mut parent, index), root(&mut parent, other));
-                            parent[a] = b;
-                        }
-                        None => {
-                            seen.insert(key, index);
-                        }
-                    }
-                }
-            }
-            let mut groups: HashMap<usize, Vec<Found>> = HashMap::new();
-            for (index, (found, _)) in people.iter().enumerate() {
-                groups
-                    .entry(root(&mut parent, index))
-                    .or_default()
-                    .push(found.clone());
-            }
-            sets.extend(groups.into_values().filter(|set| set.len() > 1));
-        }
-        sets
-    }
-
     fn ask_merge(&mut self) {
-        let sets = self.duplicates();
+        let sets = duplicates(&self.library);
         if sets.is_empty() {
             return;
         }
@@ -1411,8 +1258,7 @@ impl ContactsView {
     fn merge(&mut self) {
         let mut steps = Vec::new();
         let mut books = BTreeSet::new();
-        let sets: Vec<Vec<String>> = self
-            .duplicates()
+        let sets: Vec<Vec<String>> = duplicates(&self.library)
             .iter()
             .map(|set| {
                 set.iter()
@@ -1465,6 +1311,81 @@ impl ContactsView {
         }
         self.selected = None;
         self.refresh();
+    }
+
+    /// Changes contacts for another program, as a step Undo takes back; `false` and nothing is done
+    /// when one of them is being edited.
+    pub fn change_for_program(&mut self, held: &[Held], work: impl FnOnce(&mut Library)) -> bool {
+        let edited = self
+            .editor
+            .as_ref()
+            .and_then(|editor| found_by(&self.library, editor.key.as_ref()?));
+        let is_edited = |held: &Held| {
+            edited.as_ref().is_some_and(|found| {
+                self.library.books[found.book].info.id == held.book
+                    && self
+                        .library
+                        .card(found)
+                        .is_some_and(|card| card.uid() == held.uid)
+            })
+        };
+        if held.iter().any(is_edited) {
+            return false;
+        }
+        let before: Vec<_> = held.iter().map(|held| self.known(held)).collect();
+        work(&mut self.library);
+        let mut steps = Vec::new();
+        for (held, before) in held.iter().zip(before) {
+            let after = self.known(held);
+            if after == before {
+                continue;
+            }
+            let data = before.as_ref().map(|(_, data)| data.clone());
+            if let Some((href, _)) = before.or(after) {
+                steps.push(Step {
+                    book: held.book.clone(),
+                    href,
+                    before: data,
+                });
+            }
+        }
+        self.record(steps);
+        let books: BTreeSet<usize> = held
+            .iter()
+            .filter_map(|held| self.library.book_index(&held.book))
+            .collect();
+        for book in books {
+            self.sync_if_remote(book);
+        }
+        self.refresh();
+        true
+    }
+
+    fn known(&self, held: &Held) -> Option<(String, String)> {
+        let book = self
+            .library
+            .books
+            .get(self.library.book_index(&held.book)?)?;
+        let stored = &book.cards[book.find(&held.uid)?];
+        Some((stored.href.clone(), stored.data.clone()))
+    }
+
+    /// The book and UID of the selected contact.
+    pub fn selected(&self) -> Option<Held> {
+        let found = found_by(&self.library, self.selected.as_ref()?)?;
+        Some(Held {
+            book: self.library.books[found.book].info.id.clone(),
+            uid: self.library.card(&found)?.uid().to_owned(),
+        })
+    }
+
+    /// Shows one contact.
+    pub fn select_held(&mut self, held: &Held) {
+        let key = self.library.book_index(&held.book).and_then(|book| {
+            let card = self.library.books[book].find(&held.uid)?;
+            key_of(&self.library, &Found { book, card })
+        });
+        self.show_all(key);
     }
 
     /// Offers to import the cards of an opened or dropped file.

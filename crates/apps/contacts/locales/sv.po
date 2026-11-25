@@ -40,6 +40,9 @@ msgstr "Förnamn"
 msgid "Last name"
 msgstr "Efternamn"
 
+msgid "Nickname"
+msgstr "Smeknamn"
+
 msgid "Organization"
 msgstr "Organisation"
 
@@ -97,6 +100,9 @@ msgstr "År"
 msgid "Birthday"
 msgstr "Födelsedag"
 
+msgid "Related people"
+msgstr "Närstående"
+
 msgid "Groups"
 msgstr "Grupper"
 
@@ -121,8 +127,102 @@ msgstr "Klar"
 msgid "Contact"
 msgstr "Kontakt"
 
+msgid "Address Book"
+msgstr "Adressbok"
+
+msgid "Group"
+msgstr "Grupp"
+
+msgid "Find Contacts"
+msgstr "Sök kontakter"
+
+msgid "Get Contacts"
+msgstr "Hämta kontakter"
+
+msgid "Find Address Books"
+msgstr "Sök adressböcker"
+
+msgid "Find Groups"
+msgstr "Sök grupper"
+
+msgid "Create Contact"
+msgstr "Skapa kontakt"
+
+msgid "Change Contact"
+msgstr "Ändra kontakt"
+
+msgid "Remove Contacts"
+msgstr "Ta bort kontakter"
+
+msgid "Bring Back Contacts"
+msgstr "Återställ kontakter"
+
+msgid "Show in Contacts"
+msgstr "Visa i Kontakter"
+
+msgid "open {contact}"
+msgstr "öppna {contact}"
+
+msgid "The earlier contact cannot be read"
+msgstr "Den tidigare kontakten kan inte läsas"
+
+msgid "The address book “{book}” cannot be changed"
+msgstr "Adressboken ”{book}” kan inte ändras"
+
+msgid "No Name"
+msgstr "Inget namn"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "New contact: {name}"
+msgstr "Ny kontakt: {name}"
+
+msgid "Change “{name}”"
+msgstr "Ändra ”{name}”"
+
+msgid "Change “{name}” back"
+msgstr "Ändra tillbaka ”{name}”"
+
 msgid "Contacts"
 msgstr "Mall"
+
+msgid "Remove “{name}”"
+msgstr "Ta bort ”{name}”"
+
+msgid "Remove {count} contact"
+msgid_plural "Remove {count} contacts"
+msgstr[0] "Ta bort {count} kontakt"
+msgstr[1] "Ta bort {count} kontakter"
+
+msgid "Bring back “{name}”"
+msgstr "Återställ ”{name}”"
+
+msgid "Bring back {count} contact"
+msgid_plural "Bring back {count} contacts"
+msgstr[0] "Återställ {count} kontakt"
+msgstr[1] "Återställ {count} kontakter"
+
+msgid "Show {name} in Contacts"
+msgstr "Visa {name} i Kontakter"
+
+msgid "There is no such contact"
+msgstr "Det finns ingen sådan kontakt"
+
+msgid "There is no such address book"
+msgstr "Det finns ingen sådan adressbok"
+
+msgid "There is no such group"
+msgstr "Det finns ingen sådan grupp"
+
+msgid "The contact was changed by something else"
+msgstr "Kontakten har ändrats av något annat"
+
+msgid "On This Computer"
+msgstr "På den här datorn"
+
+msgid "Contacts is closing"
+msgstr "Kontakter håller på att stängas"
 
 msgid "The picture is too large."
 msgstr "Bilden är för stor."
@@ -164,6 +264,9 @@ msgstr "Fotot kunde inte användas"
 
 msgid "The contacts could not be exported"
 msgstr "Kontakterna kunde inte exporteras"
+
+msgid "The contact is being edited"
+msgstr "Kontakten redigeras just nu"
 
 msgid "New Contact"
 msgstr "Ny kontakt"
@@ -303,20 +406,11 @@ msgstr "Ta bort konto…"
 msgid "Search"
 msgstr "Sök"
 
-msgid "Name"
-msgstr "Namn"
-
 msgid "Edit"
 msgstr "Redigera"
 
 msgid "Delete"
 msgstr "Radera"
-
-msgid "On This Computer"
-msgstr "På den här datorn"
-
-msgid "No Name"
-msgstr "Inget namn"
 
 msgid "All Contacts"
 msgstr "Alla kontakter"
@@ -350,6 +444,12 @@ msgstr "Välj en kontakt i listan, eller skriv ett namn för att hitta en."
 
 msgid "New Message"
 msgstr "Nytt meddelande"
+
+msgid "nickname"
+msgstr "smeknamn"
+
+msgid "related people"
+msgstr "närstående"
 
 msgid "birthday"
 msgstr "födelsedag"

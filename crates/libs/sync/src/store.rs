@@ -1,0 +1,441 @@
+//! What both sides last agreed on, and what was under way.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use crate::model::{Agreed, Digest, Record, Result, Stamp, Version};
+
+const SCHEMA_VERSION: i32 = 1;
+
+/// How many earlier versions of a file are known again.
+const PAST: i64 = 50;
+
+const SCHEMA: &str = "
+CREATE TABLE meta(key TEXT PRIMARY KEY, value) WITHOUT ROWID;
+CREATE TABLE records(
+    path TEXT PRIMARY KEY, digest BLOB, exec INTEGER,
+    inode INTEGER, size INTEGER, modified INTEGER, changed INTEGER, here_at INTEGER,
+    there_size INTEGER, there_modified INTEGER, tag TEXT, there_exec INTEGER, id TEXT,
+    there_at INTEGER, read_at INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE past(id INTEGER PRIMARY KEY, path TEXT, digest BLOB, UNIQUE(path, digest));
+CREATE TABLE intended(path TEXT, digest BLOB, PRIMARY KEY(path, digest)) WITHOUT ROWID;
+CREATE TABLE staged(
+    name TEXT PRIMARY KEY, path TEXT NOT NULL, fetched BLOB, displaced BLOB,
+    older INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE taking(
+    name TEXT PRIMARY KEY, path TEXT NOT NULL, target TEXT, digest BLOB, at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE conflicts(
+    id INTEGER PRIMARY KEY, path TEXT NOT NULL, copy TEXT NOT NULL,
+    here BLOB NOT NULL, there BLOB NOT NULL, at INTEGER NOT NULL
+);
+CREATE TABLE events(at INTEGER NOT NULL, side INTEGER NOT NULL, kind INTEGER NOT NULL);
+CREATE TABLE allowed(path TEXT PRIMARY KEY) WITHOUT ROWID;
+";
+
+pub struct Store {
+    connection: Connection,
+}
+
+/// A file on its way into the folder here, under the engine's own name.
+#[derive(Debug, Clone)]
+pub struct Stage {
+    pub name: String,
+    pub path: String,
+    /// What was fetched, once all of it was.
+    pub fetched: Option<Digest>,
+    /// What it replaces, if what it replaces was seen.
+    pub displaced: Option<Digest>,
+    /// Is it older than what it replaces?
+    pub older: bool,
+}
+
+/// Something taken from its place on the server, to be put elsewhere or kept as deleted.
+#[derive(Debug, Clone)]
+pub struct Taking {
+    pub name: String,
+    pub path: String,
+    pub target: Option<String>,
+    /// `None` for a folder.
+    pub digest: Option<Digest>,
+    /// The server's clock then.
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conflict {
+    pub id: i64,
+    pub path: String,
+    pub copy: String,
+    pub here: Digest,
+    pub there: Digest,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Place {
+    Here,
+    There,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Event {
+    Deleted,
+    Replaced,
+    Reverted,
+}
+
+fn record(row: &Row<'_>) -> rusqlite::Result<(String, Record)> {
+    let path = row.get(0)?;
+    let Some(digest) = row.get::<_, Option<Digest>>(1)? else {
+        return Ok((path, Record::Folder));
+    };
+    let stamp = match row.get::<_, Option<i64>>(3)? {
+        Some(inode) => Some(Stamp {
+            inode: inode.cast_unsigned(),
+            size: row.get::<_, i64>(4)?.cast_unsigned(),
+            modified: row.get(5)?,
+            changed: row.get(6)?,
+        }),
+        None => None,
+    };
+    let version = match row.get::<_, Option<i64>>(8)? {
+        Some(size) => Some(Version {
+            size: size.cast_unsigned(),
+            modified: row.get(9)?,
+            tag: row.get(10)?,
+            exec: row.get(11)?,
+            id: row.get(12)?,
+        }),
+        None => None,
+    };
+    Ok((
+        path,
+        Record::File(Agreed {
+            digest,
+            exec: row.get(2)?,
+            stamp,
+            here_at: row.get(7)?,
+            version,
+            there_at: row.get(13)?,
+        }),
+    ))
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::on(Connection::open(path)?)
+    }
+
+    pub fn on(connection: Connection) -> Result<Self> {
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        let version: i32 =
+            connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == 0 {
+            connection.execute_batch(&format!(
+                "BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+            ))?;
+        }
+        Ok(Self { connection })
+    }
+
+    fn change(&self, sql: &str, values: impl rusqlite::Params) -> Result<()> {
+        self.connection.prepare_cached(sql)?.execute(values)?;
+        Ok(())
+    }
+
+    /// Does everything or nothing.
+    pub fn together<T>(&self, change: impl FnOnce() -> Result<T>) -> Result<T> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let value = change()?;
+        transaction.commit()?;
+        Ok(value)
+    }
+
+    pub fn text(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
+            .query_row([key], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn set_text(&self, key: &str, value: &str) -> Result<()> {
+        self.change(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)",
+            [key, value],
+        )
+    }
+
+    /// A number never given out before by this database.
+    pub fn next_number(&self) -> Result<i64> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "INSERT INTO meta(key, value) VALUES('number', 1)
+                 ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value",
+            )?
+            .query_row([], |row| row.get(0))?)
+    }
+
+    pub fn records(&self) -> Result<BTreeMap<String, Record>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT path, digest, exec, inode, size, modified, changed, here_at, there_size,
+                there_modified, tag, there_exec, id, there_at FROM records",
+        )?;
+        let rows = statement.query_map([], record)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn agree(&self, path: &str, record: &Record) -> Result<()> {
+        let file = record.file();
+        let earlier = self
+            .connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO past(path, digest)
+                 SELECT path, digest FROM records WHERE path = ?1 AND digest <> ?2",
+            )?
+            .execute(params![path, file.map(|file| file.digest)])?;
+        if earlier > 0 {
+            self.change(
+                "DELETE FROM past WHERE path = ?1 AND id NOT IN
+                    (SELECT id FROM past WHERE path = ?1 ORDER BY id DESC LIMIT ?2)",
+                params![path, PAST],
+            )?;
+        }
+        let stamp = file.and_then(|file| file.stamp);
+        let version = file.and_then(|file| file.version.as_ref());
+        self.change(
+            "INSERT INTO records(path, digest, exec, inode, size, modified, changed, here_at,
+                there_size, there_modified, tag, there_exec, id, there_at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT(path) DO UPDATE SET digest = ?2, exec = ?3, inode = ?4, size = ?5,
+                modified = ?6, changed = ?7, here_at = ?8, there_size = ?9, there_modified = ?10,
+                tag = ?11, there_exec = ?12, id = ?13, there_at = ?14",
+            params![
+                path,
+                file.map(|file| file.digest),
+                file.map(|file| file.exec),
+                stamp.map(|stamp| stamp.inode.cast_signed()),
+                stamp.map(|stamp| stamp.size.cast_signed()),
+                stamp.map(|stamp| stamp.modified),
+                stamp.map(|stamp| stamp.changed),
+                file.map(|file| file.here_at),
+                version.map(|version| version.size.cast_signed()),
+                version.map(|version| version.modified),
+                version.and_then(|version| version.tag.as_ref()),
+                version.and_then(|version| version.exec),
+                version.and_then(|version| version.id.as_ref()),
+                file.map(|file| file.there_at),
+            ],
+        )
+    }
+
+    /// Both sides are seen to have this: what was under way to get there is over.
+    pub fn settled(&self, path: &str, record: &Record) -> Result<()> {
+        self.together(|| {
+            self.agree(path, record)?;
+            self.change("DELETE FROM intended WHERE path = ?1", [path])?;
+            self.change("DELETE FROM allowed WHERE path = ?1", [path])
+        })
+    }
+
+    pub fn moved(&self, from: &str, to: &str, record: &Record) -> Result<()> {
+        self.together(|| {
+            self.agree(to, record)?;
+            self.change(
+                "UPDATE OR REPLACE past SET path = ?2 WHERE path = ?1",
+                [from, to],
+            )?;
+            self.change("DELETE FROM records WHERE path = ?1", [from])?;
+            self.change("DELETE FROM intended WHERE path = ?1", [to])?;
+            self.change("DELETE FROM allowed WHERE path = ?1", [from])
+        })
+    }
+
+    /// Whether both sides once agreed on this content.
+    pub fn is_past(&self, path: &str, digest: &Digest) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT 1 FROM past WHERE path = ?1 AND digest = ?2")?
+            .exists(params![path, digest])?)
+    }
+
+    pub fn forget(&self, path: &str) -> Result<()> {
+        self.together(|| {
+            self.change("DELETE FROM past WHERE path = ?1", [path])?;
+            self.change("DELETE FROM records WHERE path = ?1", [path])?;
+            self.change("DELETE FROM allowed WHERE path = ?1", [path])
+        })
+    }
+
+    /// The files whose content on the server was last read longest ago.
+    pub fn read_longest_ago(&self, before: i64, count: usize) -> Result<Vec<String>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT path FROM records WHERE digest IS NOT NULL AND read_at < ?1
+             ORDER BY read_at LIMIT ?2",
+        )?;
+        let rows = statement.query_map(
+            params![before, i64::try_from(count).unwrap_or(i64::MAX)],
+            |row| row.get(0),
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn was_read(&self, path: &str, at: i64) -> Result<()> {
+        self.change(
+            "UPDATE records SET read_at = ?2 WHERE path = ?1",
+            params![path, at],
+        )
+    }
+
+    pub fn intend(&self, path: &str, digest: &Digest) -> Result<()> {
+        self.change(
+            "INSERT OR IGNORE INTO intended(path, digest) VALUES(?1, ?2)",
+            params![path, digest],
+        )
+    }
+
+    pub fn intended(&self, path: &str) -> Result<BTreeSet<Digest>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT digest FROM intended WHERE path = ?1")?;
+        let rows = statement.query_map([path], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn stage(&self, stage: &Stage) -> Result<()> {
+        self.change(
+            "INSERT OR REPLACE INTO staged(name, path, fetched, displaced, older)
+             VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![
+                stage.name,
+                stage.path,
+                stage.fetched,
+                stage.displaced,
+                stage.older
+            ],
+        )
+    }
+
+    pub fn staged(&self) -> Result<Vec<Stage>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT name, path, fetched, displaced, older FROM staged")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Stage {
+                name: row.get(0)?,
+                path: row.get(1)?,
+                fetched: row.get(2)?,
+                displaced: row.get(3)?,
+                older: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn unstage(&self, name: &str) -> Result<()> {
+        self.change("DELETE FROM staged WHERE name = ?1", [name])
+    }
+
+    pub fn take(&self, taking: &Taking) -> Result<()> {
+        self.change(
+            "INSERT OR REPLACE INTO taking(name, path, target, digest, at)
+             VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![
+                taking.name,
+                taking.path,
+                taking.target,
+                taking.digest,
+                taking.at
+            ],
+        )
+    }
+
+    pub fn taking(&self) -> Result<Vec<Taking>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT name, path, target, digest, at FROM taking")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Taking {
+                name: row.get(0)?,
+                path: row.get(1)?,
+                target: row.get(2)?,
+                digest: row.get(3)?,
+                at: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn taken(&self, name: &str) -> Result<()> {
+        self.change("DELETE FROM taking WHERE name = ?1", [name])
+    }
+
+    pub fn add_conflict(
+        &self,
+        path: &str,
+        copy: &str,
+        here: &Digest,
+        there: &Digest,
+        at: i64,
+    ) -> Result<()> {
+        self.change(
+            "INSERT INTO conflicts(path, copy, here, there, at) VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![path, copy, here, there, at],
+        )
+    }
+
+    pub fn conflicts(&self) -> Result<Vec<Conflict>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT id, path, copy, here, there, at FROM conflicts ORDER BY at")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Conflict {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                copy: row.get(2)?,
+                here: row.get(3)?,
+                there: row.get(4)?,
+                at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn end_conflict(&self, id: i64) -> Result<()> {
+        self.change("DELETE FROM conflicts WHERE id = ?1", [id])
+    }
+
+    pub fn happened(&self, at: i64, side: Place, kind: Event) -> Result<()> {
+        self.change(
+            "INSERT INTO events(at, side, kind) VALUES(?1, ?2, ?3)",
+            params![at, side as i64, kind as i64],
+        )
+    }
+
+    /// How often it happened after `since`; earlier events are forgotten.
+    pub fn count_since(&self, since: i64, side: Place, kind: Event) -> Result<usize> {
+        self.change("DELETE FROM events WHERE at < ?1", [since])?;
+        let count: i64 = self
+            .connection
+            .prepare_cached("SELECT count(*) FROM events WHERE side = ?1 AND kind = ?2")?
+            .query_row(params![side as i64, kind as i64], |row| row.get(0))?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    pub fn allow(&self, path: &str) -> Result<()> {
+        self.change("INSERT OR IGNORE INTO allowed(path) VALUES(?1)", [path])
+    }
+
+    pub fn allowed(&self) -> Result<BTreeSet<String>> {
+        let mut statement = self.connection.prepare_cached("SELECT path FROM allowed")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}

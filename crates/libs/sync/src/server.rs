@@ -1,0 +1,752 @@
+//! What is done on the server, and how nothing unseen is lost by it.
+
+use std::cell::{Cell, RefCell};
+use std::io::Read;
+
+use crate::backend::{Backend, Capabilities, Condition, Meta};
+use crate::model::{
+    Agreed, DAY, Digest, Fault, Hashing, OWN, Result, SECOND, There, Version, ancestors, join, name, own, parent,
+};
+use crate::names;
+use crate::store::{Store, Taking};
+
+const FOLDERS: [&str; 3] = ["new", "replaced", "deleted"];
+const KEPT: i64 = 30 * DAY;
+const LATE: i64 = 3600 * SECOND;
+const STALE_LOCK: i64 = 180 * SECOND;
+const RENEW: i64 = 20 * SECOND;
+const ID_LENGTH: usize = 32;
+
+/// Computers take turns on a server without conditions. This is what is known about the turn
+/// between runs: another's lock and since when it has looked like that.
+#[derive(Debug, Default)]
+pub struct Turn {
+    seen: Option<(Vec<String>, i64)>,
+}
+
+#[derive(Debug)]
+struct Held {
+    token: String,
+    renewed: i64,
+}
+
+pub struct Server<'a, B: Backend> {
+    pub backend: &'a B,
+    pub capabilities: Capabilities,
+    store: &'a Store,
+    computer: &'a str,
+    label: &'a str,
+    uptime: &'a dyn Fn() -> i64,
+    turn: &'a RefCell<Turn>,
+    held: RefCell<Option<Held>>,
+    now: Cell<i64>,
+}
+
+
+fn lock() -> String {
+    format!("{OWN}/lock")
+}
+
+pub fn read_id(backend: &impl Backend) -> Result<Option<String>> {
+    let mut id = Vec::new();
+    match backend.read(&format!("{OWN}/id"), &mut id) {
+        Ok(_) => {}
+        Err(Fault::Missing) => return Ok(None),
+        Err(fault) => return Err(fault),
+    }
+    match String::from_utf8(id) {
+        Ok(id) if id.len() == ID_LENGTH => Ok(Some(id)),
+        _ => Err(Fault::Away),
+    }
+}
+
+/// Makes the server's own folder and id, or takes the id that is there.
+pub fn set_up(backend: &impl Backend, id: &str) -> Result<String> {
+    make_folders(backend)?;
+    if let Some(known) = read_id(backend)? {
+        return Ok(known);
+    }
+    let path = format!("{OWN}/id");
+    let meta = Meta {
+        size: id.len() as u64,
+        modified: backend.now()?,
+        exec: false,
+    };
+    let made = if backend.capabilities().conditions {
+        backend
+            .write(&path, &mut id.as_bytes(), meta, Condition::New)
+            .map(drop)
+    } else {
+        let temporary = own("new", &format!("id-{id}"));
+        match backend.write(&temporary, &mut id.as_bytes(), meta, Condition::New) {
+            Ok(_) | Err(Fault::Exists) => {}
+            Err(fault) => return Err(fault),
+        }
+        backend.rename(&temporary, &path, false)
+    };
+    match made {
+        Ok(()) | Err(Fault::Exists) => {}
+        Err(fault) => return Err(fault),
+    }
+    read_id(backend)?.ok_or(Fault::Away)
+}
+
+fn make_folders(backend: &impl Backend) -> Result<()> {
+    let folders = std::iter::once(OWN.to_owned()).chain(FOLDERS.map(|name| format!("{OWN}/{name}")));
+    for folder in folders {
+        match backend.make_folder(&folder) {
+            Ok(()) | Err(Fault::Exists) => {}
+            Err(fault) => return Err(fault),
+        }
+    }
+    Ok(())
+}
+
+impl<'a, B: Backend> Server<'a, B> {
+    pub fn new(
+        backend: &'a B,
+        store: &'a Store,
+        computer: &'a str,
+        label: &'a str,
+        uptime: &'a dyn Fn() -> i64,
+        turn: &'a RefCell<Turn>,
+    ) -> Result<Self> {
+        Ok(Self {
+            capabilities: backend.capabilities(),
+            now: Cell::new(backend.now()?),
+            backend,
+            store,
+            computer,
+            label,
+            uptime,
+            turn,
+            held: RefCell::new(None),
+        })
+    }
+
+    /// The server's clock, asked for again.
+    pub fn look_at_clock(&self) -> Result<i64> {
+        self.now.set(self.backend.now()?);
+        Ok(self.now.get())
+    }
+
+    fn own_name(&self, folder: &str, path: &str) -> Result<String> {
+        let number = self.store.next_number()?;
+        let name = names::kept_name(self.computer, self.now.get(), number, path);
+        Ok(own(folder, &name))
+    }
+
+    fn lock_names(&self, folder: &str) -> Result<Option<Vec<String>>> {
+        match self.backend.list(folder) {
+            Ok(items) => {
+                let mut names = items.into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+                names.sort();
+                Ok(Some(names))
+            }
+            Err(Fault::Missing) => Ok(None),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    fn take_lock(&self) -> Result<Held> {
+        let lock = lock();
+        for _ in 0..3 {
+            match self.backend.make_folder(&lock) {
+                Ok(()) => {
+                    let number = self.store.next_number()?;
+                    let token = format!("{}-{number}", self.computer);
+                    let path = join(&lock, &token);
+                    let meta = Meta {
+                        size: 0,
+                        modified: self.now.get(),
+                        exec: false,
+                    };
+                    let began = (self.uptime)();
+                    self.backend
+                        .write(&path, &mut std::io::empty(), meta, Condition::New)?;
+                    if self.lock_names(&lock)?.as_deref() != Some(std::slice::from_ref(&token)) {
+                        return Err(Fault::Locked);
+                    }
+                    self.turn.borrow_mut().seen = None;
+                    return Ok(Held {
+                        token,
+                        renewed: began,
+                    });
+                }
+                Err(Fault::Exists) => {}
+                Err(fault) => return Err(fault),
+            }
+            let Some(names) = self.lock_names(&lock)? else {
+                continue;
+            };
+            let now = (self.uptime)();
+            let stale = match &self.turn.borrow().seen {
+                Some((seen, since)) => *seen == names && now - since > STALE_LOCK,
+                None => false,
+            };
+            if !stale {
+                let mut turn = self.turn.borrow_mut();
+                if turn.seen.as_ref().is_none_or(|(seen, _)| *seen != names) {
+                    turn.seen = Some((names, now));
+                }
+                return Err(Fault::Locked);
+            }
+            self.break_lock(&names)?;
+        }
+        Err(Fault::Locked)
+    }
+
+    /// Takes the lock away if it looks as it is expected to, and puts it back if not.
+    fn break_lock(&self, expected: &[String]) -> Result<()> {
+        let aside = self.own_name("new", "lock")?;
+        match self.backend.rename(&lock(), &aside, false) {
+            Ok(()) => {}
+            Err(Fault::Missing | Fault::Exists) => return Ok(()),
+            Err(fault) => return Err(fault),
+        }
+        self.turn.borrow_mut().seen = None;
+        let names = self.lock_names(&aside)?.unwrap_or_default();
+        if names != expected {
+            match self.backend.rename(&aside, &lock(), false) {
+                Ok(()) | Err(Fault::Exists) => {}
+                Err(fault) => return Err(fault),
+            }
+            return Err(Fault::Locked);
+        }
+        self.clear_lock(&aside, &names)
+    }
+
+    fn clear_lock(&self, folder: &str, names: &[String]) -> Result<()> {
+        for name in names {
+            match self.backend.remove(&join(folder, name)) {
+                Ok(()) | Err(Fault::Missing) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        match self.backend.remove_folder(folder) {
+            Ok(()) | Err(Fault::Missing | Fault::NotEmpty) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    /// Makes sure that it is this computer's turn, where there are turns.
+    fn hold(&self) -> Result<()> {
+        if self.capabilities.conditions {
+            return Ok(());
+        }
+        let mut held = self.held.borrow_mut();
+        let now = (self.uptime)();
+        match held.as_mut() {
+            None => *held = Some(self.take_lock()?),
+            Some(mine) if now - mine.renewed > RENEW => {
+                if now - mine.renewed > STALE_LOCK / 2 {
+                    *held = None;
+                    return Err(Fault::Locked);
+                }
+                let number = self.store.next_number()?;
+                let token = format!("{}-{number}", self.computer);
+                let renewed = self.backend.rename(
+                    &join(&lock(), &mine.token),
+                    &join(&lock(), &token),
+                    false,
+                );
+                match renewed {
+                    Ok(()) => {
+                        *mine = Held {
+                            token,
+                            renewed: now,
+                        };
+                        let names = self.lock_names(&lock())?;
+                        if names.as_deref() != Some(std::slice::from_ref(&mine.token)) {
+                            *held = None;
+                            return Err(Fault::Locked);
+                        }
+                    }
+                    Err(Fault::Missing) => {
+                        *held = None;
+                        return Err(Fault::Locked);
+                    }
+                    Err(fault) => return Err(fault),
+                }
+            }
+            Some(_) => {}
+        }
+        Ok(())
+    }
+
+    /// Gives up the turn, if it was this computer's.
+    pub fn release(&self) -> Result<()> {
+        match self.held.borrow_mut().take() {
+            Some(mine) => match self.break_lock(&[mine.token]) {
+                Ok(()) | Err(Fault::Locked) => Ok(()),
+                Err(fault) => Err(fault),
+            },
+            None => Ok(()),
+        }
+    }
+
+    fn retry_without_folders<T>(&self, ask: impl Fn() -> Result<T>) -> Result<T> {
+        match ask() {
+            Err(Fault::Missing) => {
+                make_folders(self.backend)?;
+                ask()
+            }
+            other => other,
+        }
+    }
+
+    /// What is there under exactly this name.
+    pub fn look(&self, path: &str) -> Result<Option<There>> {
+        let item = self.backend.stat(path)?;
+        if item.is_none() || !self.capabilities.ignores_case {
+            return Ok(item);
+        }
+        let mut found = None;
+        for part in ancestors(path).chain(std::iter::once(path)) {
+            let items = match self.backend.list(parent(part)) {
+                Ok(items) => items,
+                Err(Fault::Missing) => return Ok(None),
+                Err(fault) => return Err(fault),
+            };
+            found = items
+                .into_iter()
+                .find(|(known, _)| known == name(part))
+                .map(|(_, item)| item);
+            if found.is_none() {
+                return Ok(None);
+            }
+        }
+        Ok(found)
+    }
+
+    pub fn digest(&self, path: &str) -> Result<(Digest, Version)> {
+        let mut sink = Hashing::new(std::io::sink());
+        let version = self.backend.read(path, &mut sink)?;
+        Ok((sink.finish().1, version))
+    }
+
+    /// Whether the file at `path` has the content that was agreed on, read again if its version
+    /// does not say so.
+    fn is_known(&self, path: &str, agreed: &Agreed) -> Result<bool> {
+        let version = match self.backend.stat(path)? {
+            Some(There::File(version)) => version,
+            Some(_) => return Ok(false),
+            None => return Err(Fault::Missing),
+        };
+        let same = agreed.version.as_ref().is_some_and(|known| {
+            self.capabilities.same(known, &version)
+                && self.capabilities.certain(&version, agreed.there_at)
+        });
+        Ok(same || self.digest(path)?.0 == agreed.digest)
+    }
+
+    fn is_empty_folder(&self, path: &str) -> Result<bool> {
+        Ok(self.backend.stat(path)? == Some(There::Folder) && self.backend.list(path)?.is_empty())
+    }
+
+    fn rename_to_free(&self, from: &str, path: &str) -> Result<String> {
+        match self.backend.rename(from, path, false) {
+            Ok(()) => return Ok(path.to_owned()),
+            Err(Fault::Exists) => {}
+            Err(fault) => return Err(fault),
+        }
+        for number in 1.. {
+            let free = names::conflict_path(path, self.label, number);
+            match self.backend.rename(from, &free, false) {
+                Ok(()) => return Ok(free),
+                Err(Fault::Exists) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        Err(Fault::Exists)
+    }
+
+    fn make_parents(&self, path: &str) -> Result<()> {
+        for above in ancestors(path) {
+            match self.backend.make_folder(above) {
+                Ok(()) | Err(Fault::Exists) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        Ok(())
+    }
+
+    fn put_back(&self, name: &str, path: &str) -> Result<()> {
+        match self.rename_to_free(name, path) {
+            Err(Fault::Missing) if self.backend.stat(name)?.is_some() => {
+                self.make_parents(path)?;
+                self.rename_to_free(name, path).map(drop)
+            }
+            Ok(_) | Err(Fault::Missing) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    fn put_back_folder(&self, name: &str, path: &str) -> Result<()> {
+        let target = self.backend.stat(path)?;
+        if target != Some(There::Folder) {
+            return self.put_back(name, path);
+        }
+        for (child, item) in self.backend.list(name)? {
+            let from = join(name, &child);
+            let to = join(path, &child);
+            match item {
+                There::Folder => self.put_back_folder(&from, &to)?,
+                _ => self.put_back(&from, &to)?,
+            }
+        }
+        match self.backend.list(name) {
+            Ok(items) if items.is_empty() => self.backend.remove_folder(name),
+            Ok(_) | Err(Fault::Missing) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    /// Ends what was taken from its place: it goes on if it is what was agreed on, and back if
+    /// not. Says whether it went on.
+    fn end_taking(&self, taking: &Taking, known: bool) -> Result<bool> {
+        let mut done = known;
+        match (&taking.target, taking.digest) {
+            (Some(target), _) if known => {
+                match self.backend.rename(&taking.name, target, false) {
+                    Ok(()) => {}
+                    Err(Fault::Exists | Fault::Missing) => {
+                        done = false;
+                        self.put_back(&taking.name, &taking.path)?;
+                    }
+                    Err(fault) => return Err(fault),
+                }
+            }
+            (_, Some(_)) if !known => self.put_back(&taking.name, &taking.path)?,
+            (_, None) if !known => self.put_back_folder(&taking.name, &taking.path)?,
+            _ => {}
+        }
+        self.store.taken(&taking.name)?;
+        Ok(done)
+    }
+
+    fn take_away(
+        &self,
+        path: &str,
+        agreed: Option<&Agreed>,
+        folder: &str,
+        target: Option<&str>,
+    ) -> Result<bool> {
+        self.hold()?;
+        let name = self.own_name(folder, path)?;
+        let taking = Taking {
+            name: name.clone(),
+            path: path.to_owned(),
+            target: target.map(str::to_owned),
+            digest: agreed.map(|agreed| agreed.digest),
+            at: self.now.get(),
+        };
+        self.store.take(&taking)?;
+        let moved = self.retry_without_folders(|| self.backend.rename(path, &name, false));
+        match moved {
+            Ok(()) => {}
+            Err(fault) => {
+                if !fault.stops() {
+                    self.store.taken(&name)?;
+                }
+                return Err(match fault {
+                    Fault::Missing => Fault::Changed,
+                    fault => fault,
+                });
+            }
+        }
+        let known = match agreed {
+            Some(agreed) => self.is_known(&name, agreed)?,
+            None => self.is_empty_folder(&name)?,
+        };
+        self.end_taking(&taking, known)
+    }
+
+    /// Takes up what was cut off, before anything else is looked at. Gives the paths whose agreed
+    /// content is found to have been removed.
+    pub fn recover(&self) -> Result<Vec<String>> {
+        let mut removed = Vec::new();
+        let mut over = Vec::new();
+        for taking in self.store.taking()? {
+            let item = match self.backend.stat(&taking.name) {
+                Ok(item) => item,
+                Err(Fault::Missing) => None,
+                Err(fault) => return Err(fault),
+            };
+            let Some(item) = item else {
+                if self.now.get() - taking.at > LATE {
+                    over.push(taking.name);
+                }
+                continue;
+            };
+            self.hold()?;
+            let known = match (taking.digest, item) {
+                (Some(digest), There::File(_)) => self.digest(&taking.name)?.0 == digest,
+                (None, There::Folder) => self.backend.list(&taking.name)?.is_empty(),
+                _ => false,
+            };
+            let file = taking.digest.is_some();
+            if self.end_taking(&taking, known)? && file {
+                removed.push(taking.path);
+            }
+        }
+        if !over.is_empty() && read_id(self.backend)? == self.store.text("id")? {
+            over.iter().try_for_each(|name| self.store.taken(name))?;
+        }
+        if self.store.text("uploading")?.as_deref() == Some("1") {
+            self.clear_temporaries()?;
+            self.store.set_text("uploading", "0")?;
+        }
+        Ok(removed)
+    }
+
+    fn own_names(&self, folder: &str) -> Result<Vec<(i64, String, There)>> {
+        let folder = format!("{OWN}/{folder}");
+        let items = match self.backend.list(&folder) {
+            Ok(items) => items,
+            Err(Fault::Missing) => return Ok(Vec::new()),
+            Err(fault) => return Err(fault),
+        };
+        Ok(items
+            .into_iter()
+            .filter_map(|(name, item)| {
+                let since = names::kept_since(&name, self.computer)?;
+                Some((since, join(&folder, &name), item))
+            })
+            .collect())
+    }
+
+    fn clear_temporaries(&self) -> Result<()> {
+        for (_, path, item) in self.own_names("new")? {
+            match item {
+                There::Folder => {
+                    let names = self.lock_names(&path)?.unwrap_or_default();
+                    self.clear_lock(&path, &names)?;
+                }
+                _ => match self.backend.remove(&path) {
+                    Ok(()) | Err(Fault::Missing) => {}
+                    Err(fault) => return Err(fault),
+                },
+            }
+        }
+        Ok(())
+    }
+
+    fn kept(&self) -> Result<Vec<(i64, String, There)>> {
+        let busy = self.store.taking()?;
+        let mut kept = self.own_names("deleted")?;
+        kept.extend(self.own_names("replaced")?);
+        kept.retain(|(_, path, _)| busy.iter().all(|taking| taking.name != *path));
+        kept.sort_by_key(|(since, ..)| *since);
+        Ok(kept)
+    }
+
+    fn drop_kept(&self, path: &str, item: &There) -> Result<bool> {
+        let dropped = match item {
+            There::Folder if self.backend.list(path)?.is_empty() => {
+                self.backend.remove_folder(path)
+            }
+            There::File(_) => self.backend.remove(path),
+            _ => return Ok(false),
+        };
+        match dropped {
+            Ok(()) | Err(Fault::Missing) => Ok(true),
+            Err(Fault::NotEmpty) => Ok(false),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    /// Removes what this computer put away there more than 30 days ago.
+    pub fn prune(&self) -> Result<()> {
+        let now = self.now.get();
+        let pruned = self.store.text("pruned")?;
+        let pruned = pruned.and_then(|at| at.parse::<i64>().ok());
+        if pruned.is_some_and(|at| (0..DAY).contains(&(now - at))) {
+            return Ok(());
+        }
+        for (since, path, item) in self.kept()? {
+            if now - since > KEPT {
+                self.drop_kept(&path, &item)?;
+            }
+        }
+        self.store.set_text("pruned", &now.to_string())
+    }
+
+    /// Removes the earliest file this computer put away there, if there is one.
+    pub fn make_room(&self) -> Result<bool> {
+        for (_, path, item) in self.kept()? {
+            if matches!(item, There::File(_)) && self.drop_kept(&path, &item)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Puts a file there, in place of the agreed version or of nothing. Gives what was sent and
+    /// the version it got, when that is known. `Changed` when something else is there.
+    pub fn put(
+        &self,
+        path: &str,
+        replaces: Option<&Agreed>,
+        source: Box<dyn Read + '_>,
+        meta: Meta,
+    ) -> Result<(Digest, Option<Version>)> {
+        if self.capabilities.conditions {
+            self.put_with_condition(path, replaces, source, meta)
+        } else {
+            self.put_in_turn(path, replaces, source, meta)
+        }
+    }
+
+    fn put_with_condition(
+        &self,
+        path: &str,
+        replaces: Option<&Agreed>,
+        source: Box<dyn Read + '_>,
+        meta: Meta,
+    ) -> Result<(Digest, Option<Version>)> {
+        let condition = match replaces.map(|agreed| agreed.version.as_ref()) {
+            None => Condition::New,
+            Some(Some(version)) => Condition::Known(version),
+            Some(None) => return Err(Fault::Changed),
+        };
+        let mut source = Hashing::new(source);
+        let answered = match self.backend.write(path, &mut source, meta, condition) {
+            Ok(version) => version,
+            Err(Fault::Exists | Fault::Missing) => return Err(Fault::Changed),
+            Err(fault) => return Err(fault),
+        };
+        let sent = source.finish().1;
+        if answered.as_ref().is_some_and(|version| version.tag.is_some()) {
+            return Ok((sent, answered));
+        }
+        let seen = match self.digest(path) {
+            Ok((digest, version)) => (digest == sent).then_some(version),
+            Err(Fault::Missing | Fault::Changed) => None,
+            Err(fault) => return Err(fault),
+        };
+        Ok((sent, seen))
+    }
+
+    fn put_in_turn(
+        &self,
+        path: &str,
+        replaces: Option<&Agreed>,
+        source: Box<dyn Read + '_>,
+        meta: Meta,
+    ) -> Result<(Digest, Option<Version>)> {
+        self.hold()?;
+        self.store.set_text("uploading", "1")?;
+        let temporary = self.own_name("new", path)?;
+        let mut source = Hashing::new(source);
+        match self
+            .backend
+            .write(&temporary, &mut source, meta, Condition::New)
+        {
+            Ok(_) => {}
+            Err(Fault::Missing) => {
+                make_folders(self.backend)?;
+                return Err(Fault::Changed);
+            }
+            Err(fault) => return Err(fault),
+        }
+        let (_, sent, size) = source.finish();
+        let version = match self.backend.stat(&temporary)? {
+            Some(There::File(version)) if version.size == size && size == meta.size => version,
+            _ => {
+                self.remove_temporary(&temporary)?;
+                return Err(Fault::Changed);
+            }
+        };
+        let placed = match replaces {
+            None => self.backend.rename(&temporary, path, false),
+            Some(agreed) => self.replace_in_turn(&temporary, path, agreed),
+        };
+        match placed {
+            Ok(()) => Ok((sent, Some(version))),
+            Err(fault) if fault.stops() => Err(fault),
+            Err(fault) => {
+                self.remove_temporary(&temporary)?;
+                Err(match fault {
+                    Fault::Exists | Fault::Missing => Fault::Changed,
+                    fault => fault,
+                })
+            }
+        }
+    }
+
+    fn remove_temporary(&self, temporary: &str) -> Result<()> {
+        match self.backend.remove(temporary) {
+            Ok(()) | Err(Fault::Missing) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    fn replace_in_turn(&self, temporary: &str, path: &str, agreed: &Agreed) -> Result<()> {
+        if !self.capabilities.links || !self.capabilities.replaces {
+            if !self.take_away(path, Some(agreed), "replaced", None)? {
+                return Err(Fault::Changed);
+            }
+            return self.backend.rename(temporary, path, false);
+        }
+        self.hold()?;
+        let kept = self.own_name("replaced", path)?;
+        self.backend.link(path, &kept)?;
+        if !self.is_known(&kept, agreed)? {
+            return Err(Fault::Changed);
+        }
+        self.hold()?;
+        self.backend.rename(temporary, path, true)?;
+        if !self.is_known(&kept, agreed)? {
+            self.put_back(&kept, path)?;
+        }
+        Ok(())
+    }
+
+    /// Moves the agreed version to the server's deleted folder. `false` when something else was
+    /// there, which stays.
+    pub fn remove(&self, path: &str, agreed: &Agreed) -> Result<bool> {
+        self.take_away(path, Some(agreed), "deleted", None)
+    }
+
+    /// The same, for one that is to be replaced by something older.
+    pub fn set_aside(&self, path: &str, agreed: &Agreed) -> Result<bool> {
+        self.take_away(path, Some(agreed), "replaced", None)
+    }
+
+    /// Moves whatever is there to the server's deleted folder.
+    pub fn set_aside_unseen(&self, path: &str) -> Result<()> {
+        self.hold()?;
+        let name = self.own_name("deleted", path)?;
+        self.retry_without_folders(|| self.backend.rename(path, &name, false))
+    }
+
+    /// `false` when it was not empty, and stays.
+    pub fn remove_folder(&self, path: &str) -> Result<bool> {
+        if !self.capabilities.refuses_full_folders {
+            return match self.take_away(path, None, "deleted", None) {
+                Err(Fault::Changed) => Ok(true),
+                other => other,
+            };
+        }
+        match self.backend.remove_folder(path) {
+            Ok(()) | Err(Fault::Missing) => Ok(true),
+            Err(Fault::NotEmpty) => Ok(false),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    /// `false` when it could not be moved as it was agreed on, and stays.
+    pub fn rename(&self, from: &str, to: &str, agreed: &Agreed) -> Result<bool> {
+        if from.to_lowercase() == to.to_lowercase() {
+            return self.take_away(from, Some(agreed), "deleted", Some(to));
+        }
+        self.hold()?;
+        match self.backend.rename(from, to, false) {
+            Ok(()) => Ok(true),
+            Err(Fault::Exists | Fault::Missing) => Ok(false),
+            Err(fault) => Err(fault),
+        }
+    }
+}
+

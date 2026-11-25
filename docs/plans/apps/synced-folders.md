@@ -50,9 +50,11 @@ by the last sync.**
   everything under it and listed; leaving a folder out drops its records and removes nothing. A
   folder that could not be listed suspends only itself.
 - **Changed or not.** A local file is unchanged only if inode, size, modification and change time
-  (nanoseconds) all match. On SFTP size and time decide; a server time within two seconds of the
-  listing, by the server's clock, is compared by content, and every file is read again over 30 days
-  at idle.
+  (nanoseconds) all match and the change time was three seconds old when its content was read, since
+  two writes within one tick of the clock look the same. On SFTP size and time decide; a server time
+  within two seconds of the listing, by the server's clock, is compared by content, and every file
+  is read again over 30 days at idle. Absence is looked at again in its place before anything is
+  deleted for it: a listing made while names change can miss one.
 - **The brake.** Counted over a rolling hour per side: more than 20 deletions that are a tenth of
   the folder, more than 500, or everything (two or more files); more than 100 replaced files that
   are a third of it, or any 20 whose time goes backwards. It offers Continue, Put Back (from the
@@ -61,9 +63,9 @@ by the last sync.**
   "all was deleted".
 - **Local replacement** is `renameat2(RENAME_EXCHANGE)`, a new file `RENAME_NOREPLACE`, both from a
   checked and flushed temporary file. The displaced file is then checked by identity, size, time
-  and, if in doubt, digest: equal to what was seen, it is removed; otherwise it becomes a conflict
-  copy. Writers are detected with a read lease before and after, and a busy file waits. Where the
-  filesystem lacks these, the old file is kept for that replacement. The existing `rename_new`,
+  and digest: equal to what was seen, it is removed; otherwise it becomes a conflict copy. Writers are
+  detected with a read lease before and after, and a busy file waits. Where the filesystem lacks
+  these, the old file goes to Trash for that replacement. The existing `rename_new`,
   which may fall back to a plain rename, is not used.
 - **WebDAV writes** are one `PUT` to the target itself, with `If-Match` the known strong ETag or
   `If-None-Match: *`; no temporary name and no `MOVE` over a file. A server found at set-up to
@@ -72,10 +74,15 @@ by the last sync.**
 - **Without conditions** (SFTP, such servers), Bande computers take turns: a lock folder
   `.bande-sync/lock`, made atomically and renewed, is held while a batch is put in place, and a lost
   or stale lock stops the batch. Just before replacing, the version there is kept in
-  `.bande-sync/replaced` (`hardlink@openssh.com`, or a copy) and compared; if it is not the known
-  one it becomes a conflict. A new file is put in place with a rename that refuses an existing name.
-  A server without atomic replace is add-only: edits there are kept as both. The gap left is another
-  program writing between those two requests; set-up says so.
+  `.bande-sync/replaced` (`hardlink@openssh.com`) and compared; if it is not the known one it becomes
+  a conflict. The gap left is another program writing between those two requests; set-up says so.
+  Without hard links or atomic replace, the version there is renamed to `replaced`, compared, and
+  put back if it is not the known one; the new one then takes the free name. That leaves no gap (a
+  copy would) but the name is gone for a moment. A new file is put in place with a rename that
+  refuses an existing name.
+- **What is older again** (its time goes backwards, or both sides once agreed on that content: a
+  backup was restored) replaces a newer version only after that one went to Trash here or to
+  `replaced` there, since nothing else would hold it.
 - **Versions.** The version recorded is the one in the write's own answer. Without it the file is
   read back and its digest compared; on a difference only our upload is recorded and the server's is
   a new change. Every write's intended digest is stored first, so a server version with that content
@@ -92,7 +99,9 @@ by the last sync.**
 - **Conflict copies** are uploaded with no-replace, numbered if taken, sync as ordinary files, and
   are not made again for the same two digests.
 - **Interrupted anywhere** (crash, power, network, logout), the next run starts from the three
-  states again; an action is done only when seen on both sides. A full disk, a quota or one
+  states again; an action is done only when seen on both sides. What is here is flushed before it is
+  recorded, so that a power cut does not look like a deletion. A request whose answer was lost may
+  still be carried out later, so what was to be moved away is looked for for another hour. A full disk, a quota or one
   unacceptable file holds that file, not the pair.
 - **Names** the other side cannot hold are left out and listed, never renamed silently. Links,
   sockets and devices are left out; times and, over SFTP, the executable bit are kept.

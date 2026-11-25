@@ -201,6 +201,9 @@ msgstr "Återställ {notes}"
 msgid "Open {note}"
 msgstr "Öppna {note}"
 
+msgid "Another note is being written in now"
+msgstr "Det skrivs i en annan anteckning just nu"
+
 msgid "Accounts"
 msgstr "Konton"
 

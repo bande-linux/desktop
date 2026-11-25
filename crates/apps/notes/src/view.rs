@@ -335,6 +335,7 @@ impl NotesView {
         {
             self.folder = first.id;
         }
+        self.persist();
         self.refresh_sidebar();
         self.refresh_list();
         self.refresh_note();
@@ -389,9 +390,11 @@ impl NotesView {
     }
 
     fn refresh_note(&mut self) {
-        if self.settle_at.is_some() || self.composing {
+        let same = self.note == self.loaded.map(|(id, _)| id);
+        if self.settle_at.is_some() || (self.composing && same) {
             return;
         }
+        self.composing = false;
         let stored = self
             .note
             .and_then(|id| self.store.stored(id).ok().flatten());
@@ -403,7 +406,6 @@ impl NotesView {
                 Some(stored) => (stored.note.rich.clone(), stored.note.extras),
                 None => (RichText::default(), false),
             };
-            let same = version.map(|(id, _)| id) == self.loaded.map(|(id, _)| id);
             self.loaded = version;
             self.locked = locked;
             if let Some(editor) = self.editor() {
@@ -546,6 +548,11 @@ impl NotesView {
         self.changed_in(self.folder);
         self.refresh_list();
         Ok(())
+    }
+
+    /// Whether the person is typing, so that another note cannot be shown now.
+    pub fn is_typing(&self) -> bool {
+        self.composing || self.settle_at.is_some()
     }
 
     /// Whether the text of this note is being composed, so that it cannot be changed now.

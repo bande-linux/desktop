@@ -205,7 +205,7 @@ fn what_is_typed_and_what_an_intent_writes_are_both_kept() {
     let manifests = bande_intents::Manifests::read(manifests.path());
     let undoing = thread::spawn(move || Client::new(&connection).undo(&manifests, &receipt));
     frames.run_until(&mut server, || undoing.is_finished());
-    let refused = undoing.join().unwrap().err().expect("a conflict");
+    let refused = undoing.join().unwrap().expect_err("a conflict");
     assert_eq!(refused.reason, Reason::Conflict);
     assert_eq!(kept.texts(), "aba\nadded");
     app.kill().unwrap();

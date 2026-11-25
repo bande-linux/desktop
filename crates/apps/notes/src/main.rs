@@ -93,6 +93,12 @@ impl Notes {
         cx.refresh_menus();
     }
 
+    fn serve_main(&mut self, cx: &mut Cx<Self>) {
+        if let Some(window) = Self::main_window(cx) {
+            self.serve(cx, window);
+        }
+    }
+
     fn serve(&mut self, cx: &mut Cx<Self>, window: WindowId) {
         let Some((_, view)) = cx.window(window) else {
             return;
@@ -112,7 +118,10 @@ impl Notes {
 
     fn event(&mut self, cx: &mut Cx<Self>, event: Event) {
         match event {
-            Event::Changed(_) => Self::with_view(cx, NotesView::reload),
+            Event::Changed(_) => {
+                Self::with_view(cx, NotesView::reload);
+                self.serve_main(cx);
+            }
             Event::Online(account) => Self::with_view(cx, |view| view.set_status(account, None)),
             Event::Offline(account, _) => {
                 Self::with_view(cx, |view| view.set_status(account, Some(tr!("Offline"))));
@@ -234,6 +243,7 @@ impl Program for Notes {
                 Ok(false) => tracing::warn!("the note to show is gone"),
                 Err(error) => tracing::warn!("cannot show the note: {error}"),
             });
+            self.serve_main(cx);
         }
     }
 
@@ -353,9 +363,7 @@ impl Desk for OpenWindow {
                 }
                 None => errand(None),
             }
-            if let Some(window) = window {
-                notes.serve(cx, window);
-            }
+            notes.serve_main(cx);
         })?;
         Ok(ran.is_some())
     }

@@ -99,10 +99,15 @@ pub fn find_tree(session: &mut Session) -> Result<Option<Tree>> {
 }
 
 fn mark_shared(session: &mut Session, folders: &mut [Found], user: &str) -> Result<()> {
-    let namespaces = session.namespaces()?;
+    let namespaces = match session.namespaces() {
+        Err(Error::Refused(_)) => None,
+        namespaces => Some(namespaces?),
+    };
     for folder in folders {
-        folder.shared =
-            !namespaces.is_personal(&folder.path) || session.is_shared(&folder.path, user)?;
+        folder.shared = namespaces
+            .as_ref()
+            .is_none_or(|namespaces| !namespaces.is_personal(&folder.path))
+            || session.is_shared(&folder.path, user)?;
     }
     Ok(())
 }
@@ -167,6 +172,7 @@ fn sync_folder(
         return Ok(false);
     }
     for removal in &removals {
+        let mut gone = false;
         if removal.uid_validity == selected.uid_validity {
             let removed = match (removal.trash, trash) {
                 (true, Some(trash)) if trash != path => session.move_to(&[removal.uid], trash),
@@ -174,10 +180,13 @@ fn sync_folder(
             };
             match removed {
                 Err(Error::Refused(text)) => tracing::warn!("cannot remove a note: {text}"),
-                other => other?,
+                other => {
+                    other?;
+                    gone = true;
+                }
             }
         }
-        store.removed(removal.id)?;
+        store.removed(removal, gone)?;
     }
     let mut changed = !removals.is_empty();
     if !unchanged || !removals.is_empty() {

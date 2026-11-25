@@ -165,6 +165,20 @@ impl Workers {
 
     /// The accounts used for notes; forgets the notes of others and stops their workers.
     pub fn read_accounts(&self, store: &Path) -> Result<Vec<Account>> {
+        self.take_accounts(store, None, false)
+    }
+
+    /// Follows every account used for notes, and gives them.
+    pub fn follow(&self, store: &Path, fresh: Option<(AccountId, String)>) -> Result<Vec<Account>> {
+        self.take_accounts(store, fresh, true)
+    }
+
+    fn take_accounts(
+        &self,
+        store: &Path,
+        fresh: Option<(AccountId, String)>,
+        follow: bool,
+    ) -> Result<Vec<Account>> {
         let mail = accounts::open_store()?;
         let used = accounts::notes(&mail)?;
         let used: Vec<Account> = accounts::list(&mail)?
@@ -175,18 +189,16 @@ impl Workers {
         Store::open(store)?.keep_accounts(&ids)?;
         let mut syncing = self.syncing();
         let previous = std::mem::replace(&mut syncing.accounts, used.clone());
+        let followed: Vec<AccountId> = syncing
+            .running
+            .iter()
+            .map(|worker| worker.account)
+            .collect();
         syncing.running.retain(|worker| {
             used.iter().any(|account| {
                 account.id == worker.account && previous.iter().any(|known| known == account)
             })
         });
-        Ok(used)
-    }
-
-    /// Follows every account used for notes, and gives them.
-    pub fn follow(&self, store: &Path, fresh: Option<(AccountId, String)>) -> Result<Vec<Account>> {
-        let used = self.read_accounts(store)?;
-        let mut syncing = self.syncing();
         for account in &used {
             let password = fresh
                 .as_ref()
@@ -202,7 +214,10 @@ impl Workers {
                         worker.send(Command::Password(password));
                     }
                 }
-                None => syncing.start(account.clone(), password, store)?,
+                None if follow || followed.contains(&account.id) => {
+                    syncing.start(account.clone(), password, store)?;
+                }
+                None => {}
             }
         }
         Ok(used)

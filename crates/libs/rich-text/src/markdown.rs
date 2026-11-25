@@ -255,7 +255,7 @@ fn inline(builder: &mut Builder, text: &str, base: &TextAttributes, dialect: Dia
             && let Some(url) = allowed_link(&rest[1..1 + length])
         {
             flush(builder, &mut plain, &attributes);
-            builder.text(&url, &linked(&url, &attributes));
+            builder.text(url, &linked(url, &attributes));
             at += length + 2;
             continue;
         }

@@ -17,6 +17,7 @@ const MAX_LEVEL: u8 = 8;
 const MAX_HTML_BYTES: usize = MAX_NOTE_BYTES / 4;
 const SNIPPET_CHARS: usize = 120;
 const BY_AGENT: &str = "X-Bande-By-Agent";
+const WIDE_SPACE: char = '\u{a0}';
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Note {
@@ -66,10 +67,19 @@ fn valid_uuid(uuid: &str) -> bool {
 }
 
 fn sanitised(rich: RichText) -> RichText {
+    let mut at = 0;
+    let mut shrunk = 0;
+    let mut narrowed = |offset: usize| {
+        let passed = rich.text.get(at..offset).unwrap_or_default();
+        shrunk += passed.matches(WIDE_SPACE).count() * (WIDE_SPACE.len_utf8() - 1);
+        at = offset;
+        offset - shrunk
+    };
     let runs = rich
         .runs
         .into_iter()
         .filter_map(|(range, attributes)| {
+            let range = narrowed(range.start)..narrowed(range.end);
             let level = heading_level(&attributes).filter(|level| *level <= MAX_HEADING);
             let base = attributes
                 .link
@@ -101,7 +111,7 @@ fn sanitised(rich: RichText) -> RichText {
         })
         .collect();
     RichText {
-        text: rich.text.replace('\u{a0}', " "),
+        text: rich.text.replace(WIDE_SPACE, " "),
         runs,
         paragraphs,
     }
@@ -515,6 +525,13 @@ ert(1)</script><font color=3D\"red\" face=3D\"Courier\">red</font></div></body><
             (note.uuid.as_str(), note.created)
         );
         assert_eq!(again.rich, note.rich);
+
+        let spaced = from_markdown("\u{a0}a **é**");
+        let bold = spaced.runs.iter().find(|(_, style)| style.bold);
+        assert_eq!(
+            bold.and_then(|(range, _)| spaced.text.get(range.clone())),
+            Some("é")
+        );
 
         let unicode = Note {
             rich: from_plain("naïve = ok\n.dot first &amp; <b>"),

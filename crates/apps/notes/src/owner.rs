@@ -693,6 +693,13 @@ impl Edit {
     fn adds(&self) -> bool {
         matches!(self, Self::First(_) | Self::Last(_))
     }
+
+    fn checked(&self, rich: &Rich) -> Result<(), Refusal> {
+        match self {
+            Self::Whole(..) => Ok(()),
+            _ => checked_length(rich),
+        }
+    }
 }
 
 /// A note, what to do to its text, and what it was then.
@@ -726,7 +733,7 @@ impl Notes {
         let folders = self.folders()?;
         let id = self.reach(&note, &folders, limits)?.id;
         let before = self.current(&note, id)?;
-        checked_length(&edit.of(&before.note.rich))?;
+        edit.checked(&edit.of(&before.note.rich))?;
         let shown = self.shown(&before, &folders, limits);
         let mut rows = vec![Row::new(RowKind::Thing, tr!("Note"), shown.clone())];
         let (title, body) = match &edit {
@@ -763,9 +770,12 @@ impl Notes {
             before,
             limits,
         } = edits;
-        let folders = self.folders()?;
         for _ in 0..TRIES {
             let stored = self.current(&note, before.id)?;
+            let folders = self.folders()?;
+            if !folders.covers(stored.folder, &limits) {
+                return Err(no_note());
+            }
             if !edit.adds() && stored.note != before.note {
                 return Err(changed_since());
             }
@@ -778,7 +788,7 @@ impl Notes {
             if rich == stored.note.rich && by_agent == stored.note.by_agent {
                 return Ok(Done::new(self.made(&note, &limits)?));
             }
-            checked_length(&rich)?;
+            edit.checked(&rich)?;
             let undo = Undo::by(PutBack {
                 note: note.clone(),
                 html: note::to_html(&stored.note.rich).into(),
@@ -788,13 +798,12 @@ impl Notes {
             if keeps {
                 job.keep(undo.clone())?;
             }
-            let expected = stored.note;
-            let id = stored.id;
-            let done = self.settled(&[id], move |store| {
-                store.rewrite(id, &expected, &rich, by_agent, now())
+            let folder = stored.folder;
+            let done = self.settled(&[stored.id], move |store| {
+                store.rewrite(&stored, &rich, by_agent, now())
             })?;
             if done {
-                self.sync(&folders, [stored.folder]);
+                self.sync(&folders, [folder]);
                 let thing = self.made(&note, &limits)?;
                 return Ok(match keeps {
                     true => Done::undone_by(thing, undo),
@@ -1038,19 +1047,25 @@ impl Notes {
 
     fn do_step(&self, deeds: &Deeds, step: &[Item], job: &Job) -> Result<Vec<Ref<Note>>, Refusal> {
         let deed = deeds.deed;
-        let folders = self.folders()?;
         let ids: Vec<NoteId> = step.iter().map(|item| item.id).collect();
-        let looked = {
-            let ids = ids.clone();
-            self.settled(&ids.clone(), move |store| {
-                ids.iter()
-                    .map(|id| Ok((store.stored(*id)?, store.is_in_place(*id)?)))
-                    .collect::<StoreResult<Vec<_>>>()
-            })?
-        };
+        let items = step.to_vec();
+        let looked = self.settled(&ids, move |store| {
+            items
+                .iter()
+                .map(|item| {
+                    Ok((
+                        store.note_named(item.note.token())?,
+                        store.is_in_place(item.id)?,
+                    ))
+                })
+                .collect::<StoreResult<Vec<_>>>()
+        })?;
+        let folders = self.folders()?;
         let mut needed = Vec::new();
         for (item, (stored, in_place)) in step.iter().zip(looked) {
-            let stored = stored.ok_or_else(no_note)?;
+            let stored = stored
+                .filter(|stored| folders.covers(stored.folder, &deeds.limits))
+                .ok_or_else(no_note)?;
             if folders.get(item.target).is_none() {
                 return Err(no_folder());
             }
@@ -1069,12 +1084,14 @@ impl Notes {
         if deeds.keeps {
             job.keep(deed.undo(&needed, &folders)?)?;
         }
-        let items: Vec<Item> = needed.into_iter().map(|(item, _)| item).collect();
         let done = self.settled(&ids, move |store| {
             store.whole(|| {
                 let mut done = Vec::new();
-                for item in items {
-                    if deed.does(store, &item)? {
+                for (item, looked) in needed {
+                    let there = store
+                        .note_named(item.note.token())?
+                        .is_some_and(|stored| stored.folder == looked.folder);
+                    if there && deed.does(store, &item)? {
                         done.push(item.note);
                     }
                 }
@@ -1177,6 +1194,15 @@ impl Perform<Notes> for Open {
     }
 
     fn perform(note: Ref<Note>, owner: &Notes, _job: &Job) -> Result<Done<()>, Refusal> {
+        let (answer, typing) = mpsc::channel();
+        owner.desk.with_window(Box::new(move |view| {
+            let _ = answer.send(view.is_some_and(|view| view.is_typing()));
+        }))?;
+        if typing.recv().unwrap_or(false) {
+            return Err(Refusal::conflict(tr!(
+                "Another note is being written in now"
+            )));
+        }
         owner.desk.show(note.token())?;
         Ok(Done::new(()))
     }

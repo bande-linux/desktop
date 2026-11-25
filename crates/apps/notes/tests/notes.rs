@@ -100,6 +100,8 @@ fn a_note_written_elsewhere_is_edited_here_and_a_conflicting_edit_keeps_both() {
     store
         .edit(
             listed[0].id,
+            folder.id,
+            listed[0].modified,
             &from_plain("Groceries\nbread\nmilk"),
             1_700_000_000,
         )
@@ -126,6 +128,8 @@ fn a_note_written_elsewhere_is_edited_here_and_a_conflicting_edit_keeps_both() {
     store
         .edit(
             listed[0].id,
+            folder.id,
+            notes[0].modified,
             &from_plain("Groceries\nbread\nbutter"),
             1_700_000_200,
         )

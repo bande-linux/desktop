@@ -213,6 +213,7 @@ const STORED: &str = "SELECT id, folder, uuid, uid, created, body, modified, ext
      EXISTS (SELECT 1 FROM by_agent WHERE note = id), \
      EXISTS (SELECT 1 FROM trash WHERE note = id) FROM notes";
 const NOT_TRASHED: &str = "id NOT IN (SELECT note FROM trash)";
+const NO_UID: u32 = 0;
 const TRASHED_FOR: i64 = 30 * 24 * 60 * 60;
 
 fn escaped_like(text: &str) -> String {
@@ -469,16 +470,18 @@ impl Store {
         now: i64,
     ) -> Result<Edited> {
         self.whole(|| {
-            let stored = self.stored(id)?.filter(|stored| !stored.trashed);
-            match stored.filter(|stored| stored.note.modified == base) {
-                Some(stored) => {
-                    let by_agent = stored.note.by_agent;
-                    Ok(Edited::Saved(
-                        self.write_text(&stored, rich, by_agent, now)?,
-                    ))
-                }
+            let stored = self.stored(id)?;
+            let by_agent = stored.as_ref().is_some_and(|stored| stored.note.by_agent);
+            match stored.filter(|stored| !stored.trashed && stored.note.modified == base) {
+                Some(stored) => Ok(Edited::Saved(
+                    self.write_text(&stored, rich, by_agent, now)?,
+                )),
                 None => {
-                    let apart = self.insert(folder, &Note::new(rich.clone(), now), None, true)?;
+                    let note = Note {
+                        by_agent,
+                        ..Note::new(rich.clone(), now)
+                    };
+                    let apart = self.insert(folder, &note, None, true)?;
                     Ok(Edited::Apart(apart, now))
                 }
             }
@@ -488,16 +491,15 @@ impl Store {
     /// Gives a note new text when it is still `expected`, and tells whether it was.
     pub fn rewrite(
         &self,
-        id: NoteId,
-        expected: &Note,
+        expected: &Stored,
         rich: &RichText,
         by_agent: bool,
         now: i64,
     ) -> Result<bool> {
         self.whole(|| {
-            let stored = self.stored(id)?;
-            let Some(stored) = stored.filter(|stored| !stored.trashed && stored.note == *expected)
-            else {
+            let Some(stored) = self.stored(expected.id)?.filter(|stored| {
+                !stored.trashed && stored.folder == expected.folder && stored.note == expected.note
+            }) else {
                 return Ok(false);
             };
             self.write_text(&stored, rich, by_agent, now)?;
@@ -729,6 +731,11 @@ impl Store {
         )?;
         self.connection
             .execute("UPDATE notes SET uid = NULL WHERE folder = ?1", [folder])?;
+        self.connection.execute(
+            "UPDATE trash SET uid = ?2 WHERE uid IS NOT NULL \
+             AND note IN (SELECT id FROM notes WHERE folder = ?1)",
+            params![folder, NO_UID],
+        )?;
         self.connection
             .execute("DELETE FROM removals WHERE folder = ?1", [folder])?;
         Ok(())
@@ -742,29 +749,41 @@ impl Store {
         )?)
     }
 
+    /// Keeps a note the server has, unless it is known by now or on its way to be removed there.
     pub fn arrived(&self, folder: FolderId, uid: u32, note: &Note) -> Result<()> {
-        let replaced: Option<NoteId> = self
-            .connection
-            .query_row(
-                "SELECT id FROM notes WHERE folder = ?1 AND uuid = ?2 AND dirty = 0 \
-                 AND (uid IS NULL OR uid < ?3) ORDER BY id LIMIT 1",
-                params![folder, note.uuid, uid],
+        self.whole(|| {
+            let settled: bool = self.connection.query_row(
+                "SELECT EXISTS (SELECT 1 FROM removals WHERE folder = ?1 AND uid = ?2) \
+                 OR EXISTS (SELECT 1 FROM notes WHERE folder = ?1 AND uid = ?2)",
+                params![folder, uid],
                 |row| row.get(0),
-            )
-            .optional()?;
-        match replaced {
-            Some(id) => {
-                let note = Note {
-                    by_agent: note.by_agent || self.is_by_agent(id)?,
-                    ..note.clone()
-                };
-                self.write_row(id, &note, Some(uid), false)?;
-                self.connection
-                    .execute("DELETE FROM trash WHERE note = ?1", [id])?;
-                Ok(())
+            )?;
+            if settled {
+                return Ok(());
             }
-            None => self.insert(folder, note, Some(uid), false).map(drop),
-        }
+            let replaced: Option<NoteId> = self
+                .connection
+                .query_row(
+                    "SELECT id FROM notes WHERE folder = ?1 AND uuid = ?2 AND dirty = 0 \
+                     AND (uid IS NULL OR uid < ?3) ORDER BY id LIMIT 1",
+                    params![folder, note.uuid, uid],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match replaced {
+                Some(id) => {
+                    let note = Note {
+                        by_agent: note.by_agent || self.is_by_agent(id)?,
+                        ..note.clone()
+                    };
+                    self.write_row(id, &note, Some(uid), false)?;
+                    self.connection
+                        .execute("DELETE FROM trash WHERE note = ?1", [id])?;
+                    Ok(())
+                }
+                None => self.insert(folder, note, Some(uid), false).map(drop),
+            }
+        })
     }
 
     pub fn uuid_taken(&self, folder: FolderId, uuid: &str, except: NoteId) -> Result<bool> {
@@ -825,9 +844,20 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn removed(&self, removal: i64) -> Result<()> {
-        self.connection
-            .execute("DELETE FROM removals WHERE id = ?1", [removal])?;
-        Ok(())
+    /// The server was asked for `removal`, and `gone` tells whether it did it; a note that was
+    /// brought back meanwhile is then to be uploaded again.
+    pub fn removed(&self, removal: &Removal, gone: bool) -> Result<()> {
+        self.whole(|| {
+            let queued = self
+                .connection
+                .execute("DELETE FROM removals WHERE id = ?1", [removal.id])?;
+            if gone && queued == 0 {
+                self.connection.execute(
+                    "UPDATE notes SET uid = NULL, dirty = 1 WHERE folder = ?1 AND uid = ?2",
+                    params![removal.folder, removal.uid],
+                )?;
+            }
+            Ok(())
+        })
     }
 }

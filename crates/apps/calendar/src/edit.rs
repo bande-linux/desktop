@@ -674,6 +674,27 @@ impl Changes {
     }
 }
 
+/// The occurrence `found` as its series has it, without what was changed of only that one.
+pub fn regular(object: &CalendarObject, found: &Occurrence, local: &TimeZone) -> Occurrence {
+    let master = object
+        .events
+        .iter()
+        .position(|event| event.recurrence_id.is_none());
+    let Some(index) = master.filter(|index| *index != found.event) else {
+        return found.clone();
+    };
+    let event = &object.events[index];
+    let start = moment_of(found.key, &event.start);
+    let end = start.add(&event.length(local));
+    Occurrence {
+        event: index,
+        start: start.to_zoned(local),
+        end: end.to_zoned(local),
+        all_day: start.is_date(),
+        ..found.clone()
+    }
+}
+
 /// Makes `changes` to the occurrence `found`, or to its whole series.
 pub fn change(
     object: &CalendarObject,

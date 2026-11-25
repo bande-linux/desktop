@@ -311,8 +311,11 @@ impl Edit {
     fn effects(&self, library: &Library) -> Result<Vec<Effect>, Refusal> {
         let to = self.to.as_deref().unwrap_or(&self.known.held.calendar);
         let index = library.calendar_index(to).ok_or_else(no_calendar)?;
-        let after = effect(&library.calendars[index].info, &self.edited);
-        Ok(vec![self.known.effect(library)?.max(after)])
+        let info = &library.calendars[index].info;
+        let after = std::iter::once(&self.edited)
+            .chain(&self.added)
+            .map(|object| effect(info, object));
+        Ok(vec![after.fold(self.known.effect(library)?, Effect::max)])
     }
 
     fn undo(&self, names: &Names) -> Result<Undo, Refusal> {
@@ -637,17 +640,23 @@ impl Update {
         limits: &Limits,
         local: &TimeZone,
     ) -> Result<Edit, Refusal> {
-        let changes = self.changes(&subject.found, local)?;
-        let me = match changes.guests.as_deref() {
-            Some([_, ..]) => organizer(library, subject.calendar)?,
-            _ => library.me(subject.calendar).unwrap_or_default(),
-        };
-        let id = subject.info(library).id.as_str();
         let recurring = subject.found.recurring;
         let which = match recurring {
             true => self.span.unwrap_or(Which::This),
             false => Which::All,
         };
+        let found = match which {
+            Which::This => subject.found.clone(),
+            Which::ThisAndFollowing | Which::All => {
+                edit::regular(&subject.object, &subject.found, local)
+            }
+        };
+        let changes = self.changes(&found, local)?;
+        let me = match changes.guests.as_deref() {
+            Some([_, ..]) => organizer(library, subject.calendar)?,
+            _ => library.me(subject.calendar).unwrap_or_default(),
+        };
+        let id = subject.info(library).id.as_str();
         if which == Which::This && changes.rule.is_some() {
             return Err(Refusal::invalid(
                 "span",
@@ -667,21 +676,25 @@ impl Update {
         };
         let mut made = match parts {
             Some((earlier, later)) => {
-                let found =
+                let first =
                     occurrence_of(&later, Some(subject.found.key), local).ok_or_else(no_event)?;
-                let mut later = change(&later, &found, Scope::Series);
-                if later
+                let is_changed = later
                     .events
-                    .get(found.event)
-                    .is_some_and(|event| event.recurrence_id.is_some())
-                {
-                    later = change(&later, &found, Scope::Occurrence);
+                    .get(first.event)
+                    .is_some_and(|event| event.recurrence_id.is_some());
+                let mut later = change(&later, &first, Scope::Series);
+                match (is_changed, changes.times) {
+                    (false, _) => {}
+                    (true, None) => later = change(&later, &first, Scope::Occurrence),
+                    (true, Some(_)) => {
+                        later.events.remove(first.event);
+                    }
                 }
                 let shown = names.whole(id, later.uid());
                 subject.edit(library, earlier, Some(later), shown, limits)
             }
             None => {
-                let edited = change(&subject.object, &subject.found, scope);
+                let edited = change(&subject.object, &found, scope);
                 let shown = match which {
                     Which::This => names.reference(id, &edited, &subject.found),
                     _ => names.whole(id, edited.uid()),
@@ -761,7 +774,7 @@ impl Perform<Calendars> for Update {
                 let name = library.calendars[index].info.name.clone();
                 rows.push(Row::new(RowKind::Thing, tr!("New calendar"), name));
             }
-            rows.extend(guest_rows(&edit.edited));
+            rows.extend(guest_rows(edit.added.as_ref().unwrap_or(&edit.edited)));
             Ok(Plan {
                 effects: edit.effects(library)?,
                 summary: tr!("Change “{title}”", title = title),

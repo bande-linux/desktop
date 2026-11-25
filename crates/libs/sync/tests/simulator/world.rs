@@ -108,7 +108,7 @@ pub struct World {
     pub removed: HashMap<String, Vec<Content>>,
     kept: HashMap<(usize, String), u64>,
     putting: HashMap<String, usize>,
-    displaced: HashMap<(usize, String), (Content, i64)>,
+    displaced: HashMap<(usize, String), (Content, i64, bool)>,
     late: Vec<(i64, usize, Late)>,
     pub trace: Option<VecDeque<String>>,
     pub violation: Option<String>,
@@ -493,9 +493,12 @@ impl World {
 
     pub fn note_seen(&mut self) {
         for actor in 0..2 {
-            let contents = self.disks[actor]
-                .files
-                .values()
+            let disk = &self.disks[actor];
+            let contents = disk
+                .names
+                .iter()
+                .filter(|(path, _)| !within(path, OWN))
+                .filter_map(|(path, _)| disk.file(path))
                 .map(|file| file.content.clone())
                 .collect::<Vec<_>>();
             for content in contents {
@@ -650,7 +653,11 @@ impl World {
             }
         }
         if let Some(by) = self.disks[actor].file(other) {
-            let by = (by.content.clone(), by.modified);
+            let told = self
+                .known
+                .get(&by.content)
+                .is_some_and(|known| known.seen_by[actor]);
+            let by = (by.content.clone(), by.modified, told);
             self.displaced.insert((actor, one.to_owned()), by);
         }
         Ok(())
@@ -666,9 +673,9 @@ impl World {
         self.disks[actor].take_out(path);
         self.disks[actor].sweep();
         let by = self.displaced.remove(&(actor, path.to_owned()));
-        let newer = by.as_ref().is_some_and(|(_, time)| *time >= modified);
-        let by = by.map(|(content, _)| content);
-        let told = by.as_ref().and_then(|by| self.known.get(by)).is_some_and(|by| by.seen_by[actor]);
+        let newer = by.as_ref().is_some_and(|(_, time, _)| *time >= modified);
+        let told = by.as_ref().is_some_and(|(.., told)| *told);
+        let by = by.map(|(content, ..)| content);
         let removed = self.known.get(&content).is_some_and(|known| known.status == Status::Removed);
         if removed && newer && (!told || self.forgetful) && !self.exists(&content) {
             self.free(&content);

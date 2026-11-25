@@ -426,7 +426,11 @@ impl<'a, B: Backend> Server<'a, B> {
             (_, None) if !known => self.put_back_folder(&taking.name, &taking.path)?,
             _ => {}
         }
-        self.store.taken(&taking.name)?;
+        if done && taking.target.is_none() {
+            self.store.keep(&taking.name)?;
+        } else {
+            self.store.taken(&taking.name)?;
+        }
         Ok(done)
     }
 
@@ -543,10 +547,10 @@ impl<'a, B: Backend> Server<'a, B> {
     }
 
     fn kept(&self) -> Result<Vec<(i64, String, There)>> {
-        let busy = self.store.taking()?;
+        let seen = self.store.kept()?;
         let mut kept = self.own_names("deleted")?;
         kept.extend(self.own_names("replaced")?);
-        kept.retain(|(_, path, _)| busy.iter().all(|taking| taking.name != *path));
+        kept.retain(|(_, path, _)| seen.contains(path));
         kept.sort_by_key(|(since, ..)| *since);
         Ok(kept)
     }
@@ -560,7 +564,10 @@ impl<'a, B: Backend> Server<'a, B> {
             _ => return Ok(false),
         };
         match dropped {
-            Ok(()) | Err(Fault::Missing) => Ok(true),
+            Ok(()) | Err(Fault::Missing) => {
+                self.store.dropped(path)?;
+                Ok(true)
+            }
             Err(Fault::NotEmpty) => Ok(false),
             Err(fault) => Err(fault),
         }
@@ -712,10 +719,11 @@ impl<'a, B: Backend> Server<'a, B> {
         self.store.take(&taking)?;
         let replaced = self.replace_kept(temporary, path, agreed, &kept);
         match &replaced {
+            Ok(true) => self.store.keep(&kept)?,
             Err(fault) if fault.stops() => {}
             _ => self.store.taken(&kept)?,
         }
-        replaced
+        replaced.map(drop)
     }
 
     fn replace_kept(
@@ -724,17 +732,18 @@ impl<'a, B: Backend> Server<'a, B> {
         path: &str,
         agreed: &Agreed,
         kept: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         self.backend.link(path, kept)?;
         if !self.is_known(kept, agreed)? {
             return Err(Fault::Changed);
         }
         self.hold()?;
         self.backend.rename(temporary, path, true)?;
-        if !self.is_known(kept, agreed)? {
+        let known = self.is_known(kept, agreed)?;
+        if !known {
             self.put_back(kept, path)?;
         }
-        Ok(())
+        Ok(known)
     }
 
     /// Whether what was kept is still under its name too.
@@ -758,7 +767,8 @@ impl<'a, B: Backend> Server<'a, B> {
     pub fn set_aside_unseen(&self, path: &str) -> Result<()> {
         self.hold()?;
         let name = self.own_name("deleted", path)?;
-        self.retry_without_folders(|| self.backend.rename(path, &name, false))
+        self.retry_without_folders(|| self.backend.rename(path, &name, false))?;
+        self.store.keep(&name)
     }
 
     /// `false` when it was not empty, and stays.

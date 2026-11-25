@@ -53,8 +53,8 @@ fn connect(database: &str) -> Connection {
     .unwrap()
 }
 
-const TABLES: [&str; 9] = [
-    "meta", "records", "past", "intended", "staged", "taking", "trashing", "conflicts", "events",
+const TABLES: [&str; 10] = [
+    "meta", "records", "past", "intended", "staged", "taking", "trashing", "kept", "conflicts", "events",
 ];
 
 impl Computer {

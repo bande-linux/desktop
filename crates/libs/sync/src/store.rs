@@ -32,6 +32,7 @@ CREATE TABLE staged(
 CREATE TABLE taking(
     name TEXT PRIMARY KEY, path TEXT NOT NULL, target TEXT, digest BLOB, at INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE kept(name TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE trashing(path TEXT PRIMARY KEY, digest BLOB NOT NULL) WITHOUT ROWID;
 CREATE TABLE conflicts(
     id INTEGER PRIMARY KEY, path TEXT NOT NULL, copy TEXT NOT NULL,
@@ -395,6 +396,24 @@ impl Store {
 
     pub fn taken(&self, name: &str) -> Result<()> {
         self.change("DELETE FROM taking WHERE name = ?1", [name])
+    }
+
+    /// What lies under this name on the server was seen, and may go when it is old.
+    pub fn keep(&self, name: &str) -> Result<()> {
+        self.together(|| {
+            self.change("INSERT OR IGNORE INTO kept(name) VALUES(?1)", [name])?;
+            self.taken(name)
+        })
+    }
+
+    pub fn kept(&self) -> Result<BTreeSet<String>> {
+        let mut statement = self.connection.prepare_cached("SELECT name FROM kept")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn dropped(&self, name: &str) -> Result<()> {
+        self.change("DELETE FROM kept WHERE name = ?1", [name])
     }
 
     /// A file is about to be moved to Trash, if this is its content.

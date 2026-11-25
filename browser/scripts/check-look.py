@@ -3,8 +3,8 @@
 anything but empty title bar lies under the compositor's control well, or when the menu button isn't
 beside it, or when full screen leaves the well room or has no button to leave it: light and dark, buttons
 on each side the desktop offers, changed while the browser runs, in both writing directions, with vertical
-tabs and full screen. Also fails when the New Tab page isn't Datum's or its sites aren't an even grid of short
-names."""
+tabs and full screen. Also fails when the New Tab page isn't Datum's, its sites aren't an even grid of short
+names, or the browser doesn't keep running without windows until Quit."""
 import os
 import re
 import subprocess
@@ -192,6 +192,35 @@ def check_new_tab(browser, case):
         expect(case, f"the New Tab page's {name}", look[name], value)
 
 
+def windows(browser):
+    handles = browser.send("WebDriver:GetWindowHandles")
+    return handles if isinstance(handles, list) else handles["value"]
+
+
+def check_kept_running():
+    case = "without windows"
+    browser = Browser(BINARY, {"bande.search.asked": True})
+    browser.chrome()
+    browser.js("setTimeout(() => window.close(), 0);")
+    try:
+        browser.process.wait(5)
+    except subprocess.TimeoutExpired:
+        pass
+    expect(case, "the exit status after the last window closed", browser.process.poll(), None)
+    if browser.process.poll() is not None:
+        return
+    subprocess.run([BINARY, "--profile", browser.profile], timeout=30)
+    opened = settle(lambda: len(windows(browser)), lambda count: count == 1)
+    expect(case, "the number of windows after a second launch", opened, 1)
+    browser.send("WebDriver:SwitchToWindow", {"handle": windows(browser)[0]})
+    browser.js("setTimeout(() => Services.obs.notifyObservers(null, 'bande-app', 'quit'), 0);")
+    try:
+        expect(case, "the exit status after Quit", browser.process.wait(30), 0)
+    except subprocess.TimeoutExpired:
+        failures.append(f"{case}: Quit doesn't end the browser")
+        browser.quit()
+
+
 def check(direction, shots):
     prefs = {"bande.search.asked": True}
     if direction == "rtl":
@@ -229,5 +258,6 @@ SIZES = {name: float(value[:-2]) for name, value in declared("controls.css")[0].
 SIDES = offered_sides()
 for direction in ("ltr", "rtl"):
     check(direction, os.environ.get("LOOK_SHOTS"))
+check_kept_running()
 if failures:
     sys.exit("check-look: " + "\ncheck-look: ".join(failures))

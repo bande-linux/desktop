@@ -1,0 +1,366 @@
+Description: Keep running without windows in a Bande session: the Taskbar shows the browser, a click opens a window and Quit ends it
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-25
+
+--- a/widget/gtk/nsWaylandDisplay.h
++++ b/widget/gtk/nsWaylandDisplay.h
+@@ -12,6 +12,7 @@
+ #include "mozilla/widget/fractional-scale-v1-client-protocol.h"
+ #include "mozilla/widget/gtk-primary-selection-client-protocol.h"
+ #include "mozilla/widget/idle-inhibit-unstable-v1-client-protocol.h"
++#include "mozilla/widget/bande-app-v1-client-protocol.h"
+ #include "mozilla/widget/kde-appmenu-client-protocol.h"
+ #include "mozilla/widget/linux-dmabuf-unstable-v1-client-protocol.h"
+ #include "mozilla/widget/primary-selection-unstable-v1-client-protocol.h"
+@@ -123,6 +124,9 @@
+   void SetDmabuf(zwp_linux_dmabuf_v1* aDmabufFeedback, int aVersion);
+   void SetXdgActivation(xdg_activation_v1* aXdgActivation);
+   void SetAppMenuManager(org_kde_kwin_appmenu_manager* appMenuManager);
++  void SetBandeApp(bande_app_v1* aApp);
++  bool KeepRunning();
++  void StopKeepingRunning();
+   void SetFractionalScaleManager(wp_fractional_scale_manager_v1* aManager) {
+     mFractionalScaleManager = aManager;
+   }
+@@ -223,6 +227,7 @@
+   zwp_linux_dmabuf_v1* mDmabuf = nullptr;
+   xdg_activation_v1* mXdgActivation = nullptr;
+   org_kde_kwin_appmenu_manager* mAppMenuManager = nullptr;
++  bande_app_v1* mBandeApp = nullptr;
+   wp_fractional_scale_manager_v1* mFractionalScaleManager = nullptr;
+   xx_fractional_scale_manager_v2* mFractionalScaleManagerV2 = nullptr;
+   wp_color_manager_v1* mColorManager = nullptr;
+--- a/widget/gtk/nsWaylandDisplay.cpp
++++ b/widget/gtk/nsWaylandDisplay.cpp
+@@ -16,6 +16,9 @@
+ #include "WidgetUtilsGtk.h"
+ #include "nsGtkKeyUtils.h"
+ #include "nsGtkUtils.h"
++#include "nsGTKToolkit.h"
++#include "nsIObserverService.h"
++#include "mozilla/Services.h"
+ #include "nsLayoutUtils.h"
+ #include "nsWindow.h"
+ #include "wayland-proxy.h"
+@@ -526,6 +529,70 @@
+ void nsWaylandDisplay::SetAppMenuManager(
+     org_kde_kwin_appmenu_manager* aAppMenuManager) {
+   mAppMenuManager = aAppMenuManager;
++}
++
++static void NotifyBandeApp(const nsAString& aRequest) {
++  if (nsCOMPtr<nsIObserverService> observers =
++          mozilla::services::GetObserverService()) {
++    observers->NotifyObservers(nullptr, "bande-app",
++                               PromiseFlatString(aRequest).get());
++  }
++}
++
++static void bande_app_quit_requested(void*, bande_app_v1*) {
++  NotifyBandeApp(u"quit"_ns);
++}
++
++static void bande_app_reopen(void*, bande_app_v1*, const char* aToken) {
++  if (nsGTKToolkit* toolkit = nsGTKToolkit::GetToolkit()) {
++    toolkit->SetActivationToken(nsDependentCString(aToken));
++  }
++  NotifyBandeApp(u"reopen"_ns);
++}
++
++static void bande_app_key(void*, bande_app_v1*, uint32_t aKeysym,
++                          uint32_t aModifiers) {
++  nsAutoString request(u"key"_ns);
++  request.AppendPrintf(" %u %u", aModifiers, gdk_keyval_to_unicode(aKeysym));
++  NotifyBandeApp(request);
++}
++
++static void bande_app_menus_open(void*, bande_app_v1*, xdg_toplevel*,
++                                 uint32_t) {}
++
++static void bande_app_window_tiled(void*, bande_app_v1*, xdg_toplevel*,
++                                   uint32_t) {}
++
++static void bande_app_session_ending(void*, bande_app_v1*) {
++  NotifyBandeApp(u"session-ending"_ns);
++}
++
++static void bande_app_kept_on_top(void*, bande_app_v1*, xdg_toplevel*,
++                                  uint32_t) {}
++
++static const struct bande_app_v1_listener bande_app_listener = {
++    bande_app_quit_requested, bande_app_reopen,       bande_app_key,
++    bande_app_menus_open,     bande_app_window_tiled, bande_app_session_ending,
++    bande_app_kept_on_top,
++};
++
++void nsWaylandDisplay::SetBandeApp(bande_app_v1* aApp) {
++  mBandeApp = aApp;
++  bande_app_v1_add_listener(mBandeApp, &bande_app_listener, this);
++}
++
++bool nsWaylandDisplay::KeepRunning() {
++  if (!mBandeApp) {
++    return false;
++  }
++  bande_app_v1_keep_running(mBandeApp, gdk_get_program_class());
++  wl_display_flush(mDisplay);
++  return true;
++}
++
++void nsWaylandDisplay::StopKeepingRunning() {
++  MozClearPointer(mBandeApp, bande_app_v1_destroy);
++  wl_display_flush(mDisplay);
+ }
+ 
+ void nsWaylandDisplay::SetFixes(wl_fixes* aFixes) { mFixes = aFixes; }
+@@ -861,6 +928,11 @@
+         registry, id, &wl_seat_interface,
+         MIN(version, WL_POINTER_AXIS_VALUE120_SINCE_VERSION));
+     display->SetSeat(seat, id);
++  } else if (iface.EqualsLiteral("bande_app_v1") &&
++             version >= BANDE_APP_V1_SESSION_ENDING_SINCE_VERSION) {
++    display->SetBandeApp(WaylandRegistryBind<bande_app_v1>(
++        registry, id, &bande_app_v1_interface,
++        BANDE_APP_V1_SESSION_ENDING_SINCE_VERSION));
+   } else if (iface.EqualsLiteral("wp_fractional_scale_manager_v1")) {
+     auto* manager = WaylandRegistryBind<wp_fractional_scale_manager_v1>(
+         registry, id, &wp_fractional_scale_manager_v1_interface, 1);
+--- a/widget/gtk/wayland/moz.build
++++ b/widget/gtk/wayland/moz.build
+@@ -6,6 +6,7 @@
+     BUG_COMPONENT = ("Core", "Widget: Gtk")
+ 
+ SOURCES += [
++    "bande-app-v1-protocol.c",
+     "color-management-v1-protocol.c",
+     "color-representation-v1-protocol.c",
+     "fractional-scale-v1-protocol.c",
+@@ -27,6 +28,7 @@
+ ]
+ 
+ EXPORTS.mozilla.widget += [
++    "bande-app-v1-client-protocol.h",
+     "color-management-v1-client-protocol.h",
+     "color-representation-v1-client-protocol.h",
+     "fractional-scale-v1-client-protocol.h",
+--- a/widget/gtk/WidgetUtilsGtk.h
++++ b/widget/gtk/WidgetUtilsGtk.h
+@@ -84,6 +84,11 @@
+ 
+ bool IsCancelledGError(GError* aGError);
+ 
++// Asks the desktop to list the browser as running without windows, until it
++// is told to stop. False where the desktop cannot.
++bool KeepRunningWithoutWindows();
++void StopKeepingRunning();
++
+ #if defined(MOZ_X11)
+ // Used by startup notifications
+ nsCString SynthesizeStartupToken();
+--- a/widget/gtk/WidgetUtilsGtk.cpp
++++ b/widget/gtk/WidgetUtilsGtk.cpp
+@@ -667,4 +667,18 @@
+ }
+ #endif
+ 
++bool KeepRunningWithoutWindows() {
++#ifdef MOZ_WAYLAND
++  return GdkIsWaylandDisplay() && WaylandDisplayGet()->KeepRunning();
++#else
++  return false;
++#endif
++}
++
++void StopKeepingRunning() {
++#ifdef MOZ_WAYLAND
++  WaylandDisplayGet()->StopKeepingRunning();
++#endif
++}
++
+ }  // namespace mozilla::widget
+--- a/toolkit/components/startup/nsAppStartup.cpp
++++ b/toolkit/components/startup/nsAppStartup.cpp
+@@ -40,6 +40,9 @@
+ #include "js/Date.h"
+ #include "js/PropertyAndElement.h"  // JS_DefineProperty
+ #include "prenv.h"
++#if defined(MOZ_WIDGET_GTK)
++#  include "mozilla/WidgetUtilsGtk.h"
++#endif
+ #include "nsAppDirectoryServiceDefs.h"
+ 
+ #if defined(XP_WIN)
+@@ -444,6 +447,12 @@
+       ExitLastWindowClosingSurvivalArea();
+ #elif defined(XP_WIN)
+       if (mAllowWindowless) {
++        ExitLastWindowClosingSurvivalArea();
++      }
++#elif defined(MOZ_WIDGET_GTK)
++      if (mKeptRunning) {
++        mKeptRunning = false;
++        mozilla::widget::StopKeepingRunning();
+         ExitLastWindowClosingSurvivalArea();
+       }
+ #endif
+@@ -806,6 +815,13 @@
+   } else if (!strcmp(aTopic, "sessionstore-windows-restored")) {
+     StartupTimeline::Record(StartupTimeline::SESSION_RESTORED);
+     IOInterposer::EnteringNextStage();
++#if defined(MOZ_WIDGET_GTK)
++    if (!mKeptRunning && !mAttemptingQuit &&
++        mozilla::widget::KeepRunningWithoutWindows()) {
++      mKeptRunning = true;
++      EnterLastWindowClosingSurvivalArea();
++    }
++#endif
+ #if defined(XP_WIN)
+     if (mSessionWindowRestoredProbe) {
+       mSessionWindowRestoredProbe->Trigger();
+--- a/toolkit/components/startup/nsAppStartup.h
++++ b/toolkit/components/startup/nsAppStartup.h
+@@ -46,6 +46,9 @@
+ 
+   nsCOMPtr<nsIAppShell> mAppShell;
+ 
++#if defined(MOZ_WIDGET_GTK)
++  bool mKeptRunning = false;
++#endif
+   int32_t mConsiderQuitStopper;  // if > 0, Quit(eConsiderQuit) fails
+   bool mRunning;                 // Have we started the main event loop?
+   bool mShuttingDown;            // Quit method reentrancy check
+--- a/browser/components/moz.build
++++ b/browser/components/moz.build
+@@ -110,6 +110,7 @@
+ 
+ EXTRA_JS_MODULES += [
+     "AccountsGlue.sys.mjs",
++    "BandeApp.sys.mjs",
+     "BrowserContentHandler.sys.mjs",
+     "BrowserGlue.sys.mjs",
+     "distribution.sys.mjs",
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -95,6 +95,7 @@
+ 
+ # App startup consumers
+ 
++category browser-first-window-ready resource:///modules/BandeApp.sys.mjs BandeApp.init
+ category browser-first-window-ready resource:///modules/ContentCrashHandlers.sys.mjs TabCrashHandler.init
+ category browser-first-window-ready resource:///modules/ProcessHangMonitor.sys.mjs ProcessHangMonitor.init
+ category browser-first-window-ready resource://gre/modules/PageThumbs.sys.mjs PageThumbs.init
+--- /dev/null
++++ b/browser/components/BandeApp.sys.mjs
+@@ -0,0 +1,111 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
++  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
++  setTimeout: "resource://gre/modules/Timer.sys.mjs",
++});
++
++const CONTROL = 2;
++const SHIFT = 1;
++const RELEASE_MEMORY_MS = [5000, 60000];
++
++export const BandeApp = {
++  _sessionEnding: false,
++  _releasing: [],
++
++  init() {
++    Services.obs.addObserver(this, "bande-app");
++    Services.obs.addObserver(this, "xul-window-destroyed");
++    Services.obs.addObserver(this, "domwindowopened");
++  },
++
++  observe(_subject, topic, data) {
++    switch (topic) {
++      case "bande-app":
++        this._handle(...data.split(" "));
++        break;
++      case "xul-window-destroyed":
++        this._releaseMemorySoon();
++        break;
++      case "domwindowopened":
++        this._keepMemory();
++        break;
++    }
++  },
++
++  _handle(request, modifiers, character) {
++    switch (request) {
++      case "reopen":
++        this.openWindow();
++        break;
++      case "session-ending":
++        this._sessionEnding = true;
++        break;
++      case "quit":
++        this._quit();
++        break;
++      case "key":
++        this._press(Number(modifiers), String.fromCodePoint(Number(character)));
++        break;
++    }
++  },
++
++  _quit() {
++    if (!this._sessionEnding) {
++      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
++      return;
++    }
++    if (Services.wm.getMostRecentWindow("navigator:browser")) {
++      Services.prefs.setBoolPref("browser.sessionstore.resume_session_once", true);
++    }
++    Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
++  },
++
++  _press(modifiers, character) {
++    const key = character.toLowerCase();
++    if (modifiers == CONTROL && (key == "n" || key == "t")) {
++      this.openWindow();
++    } else if (modifiers == CONTROL && key == "q") {
++      this._quit();
++    } else if (modifiers == (CONTROL | SHIFT) && key == "p") {
++      this.openWindow("-private-window");
++    } else if (modifiers == (CONTROL | SHIFT) && (key == "n" || key == "t")) {
++      if (lazy.SessionStore.getClosedWindowCount()) {
++        lazy.SessionStore.undoCloseWindow(0);
++      }
++    }
++  },
++
++  openWindow(...args) {
++    const commandLine = Cu.createCommandLine(
++      args,
++      null,
++      Ci.nsICommandLine.STATE_REMOTE_AUTO
++    );
++    for (const id of ["@mozilla.org/browser/clh;1", "@mozilla.org/browser/final-clh;1"]) {
++      Cc[id].getService(Ci.nsICommandLineHandler).handle(commandLine);
++    }
++  },
++
++  _keepMemory() {
++    this._releasing.splice(0).forEach(timer => lazy.clearTimeout(timer));
++  },
++
++  _releaseMemorySoon() {
++    this._keepMemory();
++    if (Services.startup.shuttingDown || Services.wm.getMostRecentWindow(null)) {
++      return;
++    }
++    this._releasing = RELEASE_MEMORY_MS.map(wait =>
++      lazy.setTimeout(() => {
++        Services.ppmm.releaseCachedProcesses();
++        Services.obs.notifyObservers(null, "memory-pressure", "heap-minimize");
++      }, wait)
++    );
++  },
++};

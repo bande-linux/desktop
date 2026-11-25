@@ -1,6 +1,8 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
+use sha2::{Digest as _, Sha256};
+
 use bande_sync::{Capabilities, Fault, OWN, Result};
 
 use super::random::Random;
@@ -107,6 +109,7 @@ pub struct World {
     pub forgetful: bool,
     refused_full: bool,
     pub aim: Option<String>,
+    pub same_length: Option<usize>,
     pub removed: HashMap<String, Vec<Content>>,
     kept: HashMap<(usize, String), u64>,
     putting: HashMap<String, usize>,
@@ -335,6 +338,7 @@ impl World {
             forgetful: false,
             refused_full: false,
             aim: None,
+            same_length: None,
             removed: HashMap::new(),
             kept: HashMap::new(),
             putting: HashMap::new(),
@@ -410,7 +414,10 @@ impl World {
     /// New content nobody had.
     pub fn new_content(&mut self) -> Content {
         let number = self.number();
-        let length = self.random.below(3) + 1;
+        let length = match self.same_length.take() {
+            Some(length) => length.saturating_sub(8),
+            None => self.random.below(40) + 1,
+        };
         let content: Content = format!("{number:08}{}", "x".repeat(length)).into_bytes().into();
         self.known.insert(
             content.clone(),
@@ -555,7 +562,7 @@ impl World {
     }
 
     /// The power goes: a tail of what was not flushed is gone.
-    pub fn power_cut(&mut self, actor: usize) {
+    pub fn power_cut(&mut self, actor: usize, agreed: &BTreeSet<(u64, [u8; 32])>) {
         self.numbers.power_cuts += 1;
         let count = self.pending[actor].len();
         let keep = self.random.below(count + 1);
@@ -586,7 +593,11 @@ impl World {
             if let Some(file) = self.disks[actor].files.get_mut(&inode) {
                 file.writers = 0;
                 if !file.flushed && empty {
-                    emptied.push(std::mem::replace(&mut file.content, Arc::from(&b""[..])));
+                    let content = std::mem::replace(&mut file.content, Arc::from(&b""[..]));
+                    let digest: [u8; 32] = Sha256::digest(&content).into();
+                    if !agreed.contains(&(inode, digest)) {
+                        emptied.push(content);
+                    }
                 }
                 file.flushed = true;
             }
@@ -634,7 +645,7 @@ impl World {
         }
     }
 
-    fn interfere(&mut self, place: usize, paths: &[&str], often: u64) {
+    pub fn interfere(&mut self, place: usize, paths: &[&str], often: u64) {
         if self.faults.on && self.random.chance(often) {
             self.numbers.interferences += 1;
             let path = self.random.pick(paths).copied().unwrap_or_default().to_owned();
@@ -654,14 +665,14 @@ impl World {
         })
     }
 
-    pub fn interfere_with_read(&mut self, actor: usize, inode: u64) {
+    pub fn interfere_with_read(&mut self, actor: usize, inode: u64, often: u64) {
         let path = self.disks[actor]
             .names
             .iter()
             .find(|(_, entry)| **entry == Entry::File(inode))
             .map(|(path, _)| path.clone());
         if let Some(path) = path {
-            self.interfere(actor, &[&path], 100);
+            self.interfere(actor, &[&path], often);
         }
     }
 
@@ -729,7 +740,7 @@ impl World {
         let told = by.as_ref().is_some_and(|(.., told)| *told);
         let by = by.map(|(content, ..)| content);
         let removed = self.known.get(&content).is_some_and(|known| known.status == Status::Removed);
-        if removed && newer && (!told || self.forgetful) && !self.exists(&content) {
+        if removed && (newer || !self.kind.sets_time) && (!told || self.forgetful) && !self.exists(&content) {
             self.free(&content);
         }
         self.engine_destroyed(&content, by.as_ref(), "removing a file here");
@@ -741,6 +752,11 @@ impl World {
             Some(Entry::File(inode)) => {
                 if let Some(file) = self.disks[actor].files.get_mut(&inode) {
                     file.flushed = true;
+                    for (before, _) in &mut self.pending[actor] {
+                        if let Some(old) = before.files.get_mut(&inode) {
+                            *old = file.clone();
+                        }
+                    }
                 }
             }
             Some(Entry::Folder) => {}

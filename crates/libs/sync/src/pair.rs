@@ -1011,15 +1011,25 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             && (!keeps_exec || seen.exec == known.exec)
         {
             agreed = true;
-            let known = Agreed {
-                stamp: Some(seen.stamp),
-                here_at: seen.at,
-                ..known
-            };
-            self.agree(&path, Record::File(known))?;
+            match self.flush_file(&path) {
+                Ok(()) => {
+                    let known = Agreed {
+                        stamp: Some(seen.stamp),
+                        here_at: seen.at,
+                        ..known
+                    };
+                    self.agree(&path, Record::File(known))?;
+                }
+                Err(fault) => stopping(fault)?,
+            }
         }
         self.note_here(path, seen, agreed);
         Ok(())
+    }
+
+    fn flush_file(&self, path: &str) -> Result<()> {
+        self.disk.flush(path)?;
+        self.disk.flush(parent(path))
     }
 
     fn list_there(&mut self, skip: bool) -> Result<()> {
@@ -1332,8 +1342,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             return Err(Fault::Changed);
         };
         self.gone_here(from)?;
-        self.disk.flush(to)?;
-        self.disk.flush(parent(to))?;
+        self.flush_file(to)?;
         match self.disk.flush(parent(from)) {
             Ok(()) | Err(Fault::Missing) => {}
             Err(fault) => return Err(fault),
@@ -1446,8 +1455,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             Some(_) => Some(self.file(path).cloned().ok_or(Fault::Changed)?),
             None => None,
         };
-        self.disk.flush(path)?;
-        self.disk.flush(parent(path))?;
+        self.flush_file(path)?;
         let reverts = replaces.is_some()
             && (seen.stamp.size == 0
                 || self.reverts_here(path)
@@ -1600,8 +1608,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             && seen.digest == fetched
             && agrees_exec(seen.exec)
         {
-            self.disk.flush(path)?;
-            self.disk.flush(parent(path))?;
+            self.flush_file(path)?;
             self.disk.remove_file(staged)?;
             let agreed = agreed_at(Some(seen), seen.exec);
             return self.settled(path, Record::File(agreed));

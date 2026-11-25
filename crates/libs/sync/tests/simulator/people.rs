@@ -146,6 +146,7 @@ impl World {
         }
         let old = self.tree(place).files[&inode].content.clone();
         self.free(&old);
+        self.same_length = self.aim.as_ref().map(|_| old.len());
         let content = self.new_content();
         self.touched(place, inode, Some(content));
     }

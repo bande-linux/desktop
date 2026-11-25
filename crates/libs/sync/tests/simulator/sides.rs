@@ -48,7 +48,7 @@ struct SimRead<'a> {
 impl Read for SimRead<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let content = self.disk.step(|world| {
-            world.interfere_with_read(self.disk.actor, self.inode);
+            world.interfere_with_read(self.disk.actor, self.inode, 60);
             world.disks[self.disk.actor]
                 .files
                 .get(&self.inode)
@@ -58,6 +58,9 @@ impl Read for SimRead<'_> {
             return Err(io::ErrorKind::NotFound.into());
         };
         if self.at >= content.len() {
+            self.disk.step(|world| {
+                world.interfere_with_read(self.disk.actor, self.inode, 200);
+            });
             return Ok(0);
         }
         let rest = &content[self.at..];
@@ -435,7 +438,9 @@ impl Backend for SimBackend {
             || format!("read on {path}"),
             |world| {
                 let file = world.server.files.get(&inode).ok_or(Fault::Changed)?;
-                Ok((file.content.clone(), version(world, file)))
+                let read = (file.content.clone(), version(world, file));
+                world.interfere(SERVER, &[path], 200);
+                Ok(read)
             },
         )?;
         if before != after {

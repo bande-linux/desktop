@@ -92,6 +92,19 @@ impl Computer {
         )
     }
 
+    /// The files here whose content is said to be agreed on.
+    fn agreed(&self) -> BTreeSet<(u64, [u8; 32])> {
+        let mut statement = self
+            .keeper
+            .prepare("SELECT inode, digest FROM records WHERE inode IS NOT NULL")
+            .unwrap();
+        statement
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?.cast_unsigned(), row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
     fn save(&mut self) {
         if !self.saved {
             self.keeper.execute_batch("ATTACH ':memory:' AS old").unwrap();
@@ -320,7 +333,8 @@ impl Simulation {
                         self.go(actor, Go::Crash { after: false });
                     }
                     if self.random.chance(4000) && self.world(|world| world.power_cuts) {
-                        self.world(|world| world.power_cut(actor));
+                        let agreed = self.computers[actor].agreed();
+                        self.world(|world| world.power_cut(actor, &agreed));
                     }
                 }
             }

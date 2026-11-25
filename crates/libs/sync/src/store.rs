@@ -30,9 +30,9 @@ CREATE TABLE staged(
     older INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE TABLE taking(
-    name TEXT PRIMARY KEY, path TEXT NOT NULL, target TEXT, digest BLOB, at INTEGER NOT NULL
+    name TEXT PRIMARY KEY, path TEXT NOT NULL, target TEXT, digest BLOB, missed INTEGER
 ) WITHOUT ROWID;
-CREATE TABLE kept(name TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE kept(name TEXT PRIMARY KEY, path TEXT NOT NULL, digest BLOB) WITHOUT ROWID;
 CREATE TABLE trashing(path TEXT PRIMARY KEY, digest BLOB NOT NULL) WITHOUT ROWID;
 CREATE TABLE conflicts(
     id INTEGER PRIMARY KEY, path TEXT NOT NULL, copy TEXT NOT NULL,
@@ -67,8 +67,8 @@ pub struct Taking {
     pub target: Option<String>,
     /// `None` for a folder.
     pub digest: Option<Digest>,
-    /// The server's clock then.
-    pub at: i64,
+    /// The server's clock when it was first looked for and not there.
+    pub missed: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,14 +366,14 @@ impl Store {
 
     pub fn take(&self, taking: &Taking) -> Result<()> {
         self.change(
-            "INSERT OR REPLACE INTO taking(name, path, target, digest, at)
+            "INSERT OR REPLACE INTO taking(name, path, target, digest, missed)
              VALUES(?1, ?2, ?3, ?4, ?5)",
             params![
                 taking.name,
                 taking.path,
                 taking.target,
                 taking.digest,
-                taking.at
+                taking.missed
             ],
         )
     }
@@ -381,14 +381,14 @@ impl Store {
     pub fn taking(&self) -> Result<Vec<Taking>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT name, path, target, digest, at FROM taking")?;
+            .prepare_cached("SELECT name, path, target, digest, missed FROM taking")?;
         let rows = statement.query_map([], |row| {
             Ok(Taking {
                 name: row.get(0)?,
                 path: row.get(1)?,
                 target: row.get(2)?,
                 digest: row.get(3)?,
-                at: row.get(4)?,
+                missed: row.get(4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -398,17 +398,23 @@ impl Store {
         self.change("DELETE FROM taking WHERE name = ?1", [name])
     }
 
-    /// What lies under this name on the server was seen, and may go when it is old.
-    pub fn keep(&self, name: &str) -> Result<()> {
+    /// What was taken away stays under its new name on the server until it is old. `digest` is
+    /// what it is to have then, where its version does not say so for certain.
+    pub fn keep(&self, taking: &Taking, digest: Option<&Digest>) -> Result<()> {
         self.together(|| {
-            self.change("INSERT OR IGNORE INTO kept(name) VALUES(?1)", [name])?;
-            self.taken(name)
+            self.change(
+                "INSERT OR IGNORE INTO kept(name, path, digest) VALUES(?1, ?2, ?3)",
+                params![taking.name, taking.path, digest],
+            )?;
+            self.taken(&taking.name)
         })
     }
 
-    pub fn kept(&self) -> Result<BTreeSet<String>> {
-        let mut statement = self.connection.prepare_cached("SELECT name FROM kept")?;
-        let rows = statement.query_map([], |row| row.get(0))?;
+    pub fn kept(&self) -> Result<BTreeMap<String, (String, Option<Digest>)>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT name, path, digest FROM kept")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

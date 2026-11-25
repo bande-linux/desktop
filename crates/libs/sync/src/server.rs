@@ -30,6 +30,15 @@ struct Held {
     renewed: i64,
 }
 
+/// Something put away in the server's own folder, until it is old.
+struct Kept {
+    since: i64,
+    name: String,
+    path: String,
+    digest: Option<Digest>,
+    item: There,
+}
+
 pub struct Server<'a, B: Backend> {
     pub backend: &'a B,
     pub capabilities: Capabilities,
@@ -427,11 +436,17 @@ impl<'a, B: Backend> Server<'a, B> {
             _ => {}
         }
         if done && taking.target.is_none() {
-            self.store.keep(&taking.name)?;
+            self.keep(taking)?;
         } else {
             self.store.taken(&taking.name)?;
         }
         Ok(done)
+    }
+
+    fn keep(&self, taking: &Taking) -> Result<()> {
+        let certain = self.capabilities.conditions;
+        self.store
+            .keep(taking, taking.digest.as_ref().filter(|_| !certain))
     }
 
     fn take_away(
@@ -448,7 +463,7 @@ impl<'a, B: Backend> Server<'a, B> {
             path: path.to_owned(),
             target: target.map(str::to_owned),
             digest: agreed.map(|agreed| agreed.digest),
-            at: self.now.get(),
+            missed: None,
         };
         self.store.take(&taking)?;
         let moved = self.retry_without_folders(|| self.backend.rename(path, &name, false));
@@ -483,8 +498,14 @@ impl<'a, B: Backend> Server<'a, B> {
                 Err(fault) => return Err(fault),
             };
             let Some(item) = item else {
-                if self.now.get() - taking.at > LATE {
-                    over.push(taking.name);
+                let now = self.now.get();
+                match taking.missed {
+                    Some(missed) if now - missed > LATE => over.push(taking.name),
+                    Some(_) => {}
+                    None => self.store.take(&Taking {
+                        missed: Some(now),
+                        ..taking
+                    })?,
                 }
                 continue;
             };
@@ -546,26 +567,48 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(())
     }
 
-    fn kept(&self) -> Result<Vec<(i64, String, There)>> {
-        let seen = self.store.kept()?;
-        let mut kept = self.own_names("deleted")?;
-        kept.extend(self.own_names("replaced")?);
-        kept.retain(|(_, path, _)| seen.contains(path));
-        kept.sort_by_key(|(since, ..)| *since);
+    fn kept(&self) -> Result<Vec<Kept>> {
+        let mut seen = self.store.kept()?;
+        let mut items = self.own_names("deleted")?;
+        items.extend(self.own_names("replaced")?);
+        let mut kept = items
+            .into_iter()
+            .filter_map(|(since, name, item)| {
+                let (path, digest) = seen.remove(&name)?;
+                Some(Kept {
+                    since,
+                    name,
+                    path,
+                    digest,
+                    item,
+                })
+            })
+            .collect::<Vec<_>>();
+        kept.sort_by_key(|kept| kept.since);
         Ok(kept)
     }
 
-    fn drop_kept(&self, path: &str, item: &There) -> Result<bool> {
-        let dropped = match item {
-            There::Folder if self.backend.list(path)?.is_empty() => {
-                self.backend.remove_folder(path)
+    /// Removes what is no longer to be kept, or gives it a name in view if it is not what it was
+    /// taken for. Says whether it made room.
+    fn drop_kept(&self, kept: &Kept) -> Result<bool> {
+        if let Some(digest) = kept.digest
+            && matches!(kept.item, There::File(_))
+            && self.digest(&kept.name)?.0 != digest
+        {
+            self.put_back(&kept.name, &kept.path)?;
+            self.store.dropped(&kept.name)?;
+            return Ok(false);
+        }
+        let dropped = match kept.item {
+            There::Folder if self.backend.list(&kept.name)?.is_empty() => {
+                self.backend.remove_folder(&kept.name)
             }
-            There::File(_) => self.backend.remove(path),
+            There::File(_) => self.backend.remove(&kept.name),
             _ => return Ok(false),
         };
         match dropped {
             Ok(()) | Err(Fault::Missing) => {
-                self.store.dropped(path)?;
+                self.store.dropped(&kept.name)?;
                 Ok(true)
             }
             Err(Fault::NotEmpty) => Ok(false),
@@ -581,9 +624,9 @@ impl<'a, B: Backend> Server<'a, B> {
         if pruned.is_some_and(|at| (0..DAY).contains(&(now - at))) {
             return Ok(());
         }
-        for (since, path, item) in self.kept()? {
-            if now - since > KEPT {
-                self.drop_kept(&path, &item)?;
+        for kept in self.kept()? {
+            if now - kept.since > KEPT {
+                self.drop_kept(&kept)?;
             }
         }
         self.store.prune()?;
@@ -592,8 +635,8 @@ impl<'a, B: Backend> Server<'a, B> {
 
     /// Removes the earliest file this computer put away there, if there is one.
     pub fn make_room(&self) -> Result<bool> {
-        for (_, path, item) in self.kept()? {
-            if matches!(item, There::File(_)) && self.drop_kept(&path, &item)? {
+        for kept in self.kept()? {
+            if matches!(kept.item, There::File(_)) && self.drop_kept(&kept)? {
                 return Ok(true);
             }
         }
@@ -714,12 +757,12 @@ impl<'a, B: Backend> Server<'a, B> {
             path: path.to_owned(),
             target: None,
             digest: Some(agreed.digest),
-            at: self.now.get(),
+            missed: None,
         };
         self.store.take(&taking)?;
         let replaced = self.replace_kept(temporary, path, agreed, &kept);
         match &replaced {
-            Ok(true) => self.store.keep(&kept)?,
+            Ok(true) => self.keep(&taking)?,
             Err(fault) if fault.stops() => {}
             _ => self.store.taken(&kept)?,
         }
@@ -768,7 +811,14 @@ impl<'a, B: Backend> Server<'a, B> {
         self.hold()?;
         let name = self.own_name("deleted", path)?;
         self.retry_without_folders(|| self.backend.rename(path, &name, false))?;
-        self.store.keep(&name)
+        let taking = Taking {
+            name,
+            path: path.to_owned(),
+            target: None,
+            digest: None,
+            missed: None,
+        };
+        self.keep(&taking)
     }
 
     /// `false` when it was not empty, and stays.

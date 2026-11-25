@@ -405,7 +405,10 @@ impl<D: Disk, B: Backend> Pair<D, B> {
     pub fn answer(&self, brake: &Brake, answer: Answer) -> Result<()> {
         if answer == Answer::Continue {
             return self.store.together(|| {
-                brake.paths.iter().try_for_each(|path| self.store.allow(path))
+                brake
+                    .paths
+                    .iter()
+                    .try_for_each(|path| self.store.allow(path))
             });
         }
         if let Some(stop) = self.stopped()? {
@@ -536,10 +539,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
                     self.again = true;
                     continue;
                 }
-                let makes = matches!(
-                    action,
-                    Action::MakeHere | Action::MakeThere | Action::Aside
-                );
+                let makes = matches!(action, Action::MakeHere | Action::MakeThere | Action::Aside);
                 let counted = !allowed.contains(&path);
                 let before = self.records.contains_key(&path);
                 match self.act(&path, action, counted) {
@@ -808,7 +808,8 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         self.seen_here.clear();
         let mut folders = vec![String::new()];
         while let Some(folder) = folders.pop() {
-            if only.is_some_and(|only| !only.contains(&folder)) && self.carry_here(&folder, &mut folders)
+            if only.is_some_and(|only| !only.contains(&folder))
+                && self.carry_here(&folder, &mut folders)
             {
                 continue;
             }
@@ -1065,9 +1066,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
                     if matches!(fault, Fault::Missing) {
                         self.again = true;
                     } else {
-                        self.report
-                            .held
-                            .insert((folder.clone(), Held::Unreadable));
+                        self.report.held.insert((folder.clone(), Held::Unreadable));
                     }
                     self.there.unknown.insert(folder);
                     continue;
@@ -1265,14 +1264,12 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
                     Err(fault) => Err(fault),
                 }
             }),
-            Action::RemoveFolderThere => {
-                self.remove_folder(path, |run, path| {
-                    if run.disk.look(path)? == Some(Here::Folder) {
-                        return Err(Fault::Changed);
-                    }
-                    run.server.remove_folder(path)
-                })
-            }
+            Action::RemoveFolderThere => self.remove_folder(path, |run, path| {
+                if run.disk.look(path)? == Some(Here::Folder) {
+                    return Err(Fault::Changed);
+                }
+                run.server.remove_folder(path)
+            }),
             Action::Upload => self.upload(path, counted),
             Action::Take => self.take(path, counted),
         }
@@ -1593,7 +1590,8 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             Some(_) => Some(self.seen(path)?),
             None => None,
         };
-        let agrees_exec = |exec: bool| !keeps_exec || version.exec.is_none_or(|there| there == exec);
+        let agrees_exec =
+            |exec: bool| !keeps_exec || version.exec.is_none_or(|there| there == exec);
         let intended = self.store.intended(path)?;
         let agreed_at = |stamp: Option<Seen>, exec: bool| Agreed {
             digest: fetched,
@@ -1648,7 +1646,11 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         let like = seen.is_some().then_some(path);
         let exec = if keeps_exec { version.exec } else { None };
         self.disk.dress(staged, like, version.modified, exec)?;
-        let Some(Here::File { stamp: placed, .. }) = self.disk.look(staged)? else {
+        let Some(Here::File {
+            stamp: placed,
+            exec,
+        }) = self.disk.look(staged)?
+        else {
             return Err(Fault::Changed);
         };
         match seen {
@@ -1676,11 +1678,9 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             }
         }
         self.disk.flush(parent(path))?;
-        let (stamp, exec) = match self.disk.look(path)? {
-            Some(Here::File { stamp, exec }) if stamp.same_but_for_rename(&placed) => {
-                (Some(stamp), exec)
-            }
-            _ => (None, exec.unwrap_or(false)),
+        let stamp = match self.disk.look(path)? {
+            Some(Here::File { stamp, .. }) if stamp.same_but_for_rename(&placed) => Some(stamp),
+            _ => None,
         };
         self.report.down += 1;
         let agreed = Agreed {
@@ -1739,10 +1739,8 @@ pub fn new_id() -> Result<String> {
     let mut bytes = [0; 16];
     let mut filled = 0;
     while filled < bytes.len() {
-        filled += rustix::rand::getrandom(
-            &mut bytes[filled..],
-            rustix::rand::GetRandomFlags::empty(),
-        )?;
+        filled +=
+            rustix::rand::getrandom(&mut bytes[filled..], rustix::rand::GetRandomFlags::empty())?;
     }
     Ok(data_encoding::HEXLOWER.encode(&bytes))
 }

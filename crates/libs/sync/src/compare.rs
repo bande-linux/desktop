@@ -71,8 +71,8 @@ pub struct Plan {
 
 impl Side {
     fn state(&self, path: &str) -> State {
-        let unknown =
-            self.unknown.contains(path) || ancestors(path).any(|above| self.unknown.contains(above));
+        let unknown = self.unknown.contains(path)
+            || ancestors(path).any(|above| self.unknown.contains(above));
         if unknown || self.unknown.contains("") {
             return State::Unknown;
         }
@@ -154,11 +154,19 @@ fn pair_moves(
             continue;
         };
         match action {
-            Action::RemoveThere if here.state(path) == State::Absent && agreed.version.is_some() => {
-                gone_here.entry(agreed.digest).or_default().push(path.clone());
+            Action::RemoveThere
+                if here.state(path) == State::Absent && agreed.version.is_some() =>
+            {
+                gone_here
+                    .entry(agreed.digest)
+                    .or_default()
+                    .push(path.clone());
             }
             Action::RemoveHere if there.state(path) == State::Absent => {
-                let id = agreed.version.as_ref().and_then(|version| version.id.clone());
+                let id = agreed
+                    .version
+                    .as_ref()
+                    .and_then(|version| version.id.clone());
                 if let Some(id) = id {
                     gone_there.insert(id, path.clone());
                 }
@@ -170,7 +178,10 @@ fn pair_moves(
     for (path, action) in decided.iter() {
         match action {
             Action::Upload if !records.contains_key(path) => {
-                let from = here.file(path).0.and_then(|digest| gone_here.get_mut(digest));
+                let from = here
+                    .file(path)
+                    .0
+                    .and_then(|digest| gone_here.get_mut(digest));
                 if let Some(from) = from.and_then(Vec::pop) {
                     moves.push((from, path.clone(), true));
                 }
@@ -363,11 +374,12 @@ pub fn compare(
         }
         plan.actions.push((path, action));
     }
-    plan.actions.sort_by(|(one_path, one), (other_path, other)| {
-        order(one).cmp(&order(other)).then_with(|| match one {
-            Action::RemoveFolderHere | Action::RemoveFolderThere => other_path.cmp(one_path),
-            _ => one_path.cmp(other_path),
-        })
-    });
+    plan.actions
+        .sort_by(|(one_path, one), (other_path, other)| {
+            order(one).cmp(&order(other)).then_with(|| match one {
+                Action::RemoveFolderHere | Action::RemoveFolderThere => other_path.cmp(one_path),
+                _ => one_path.cmp(other_path),
+            })
+        });
     plan
 }

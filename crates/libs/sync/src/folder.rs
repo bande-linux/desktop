@@ -623,7 +623,9 @@ pub fn refusal(path: &Path, synced: &[PathBuf], trash: &Trash) -> Option<Refusal
         return Some(Refusal::Unreachable);
     };
     match fstatfs(&folder.root) {
-        Ok(stats) if NETWORKED.contains(&i64::from(stats.f_type)) => return Some(Refusal::Networked),
+        Ok(stats) if NETWORKED.contains(&i64::from(stats.f_type)) => {
+            return Some(Refusal::Networked);
+        }
         Ok(_) => {}
         Err(_) => return Some(Refusal::Unreachable),
     }

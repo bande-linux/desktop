@@ -29,7 +29,10 @@ fn lock(noted: &Mutex<Noted>) -> MutexGuard<'_, Noted> {
 
 impl Watch {
     /// `on_change` is called from another thread, at every change.
-    pub fn new(root: PathBuf, on_change: impl Fn() + Send + Clone + 'static) -> std::io::Result<Self> {
+    pub fn new(
+        root: PathBuf,
+        on_change: impl Fn() + Send + Clone + 'static,
+    ) -> std::io::Result<Self> {
         let noted = Arc::new(Mutex::new(Noted::default()));
         let changed = (Arc::clone(&noted), on_change.clone());
         let overflowed = (Arc::clone(&noted), on_change);

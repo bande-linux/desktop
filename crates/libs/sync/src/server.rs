@@ -5,7 +5,8 @@ use std::io::Read;
 
 use crate::backend::{Backend, Capabilities, Condition, Meta};
 use crate::model::{
-    Agreed, DAY, Digest, Fault, Hashing, OWN, Result, SECOND, There, Version, ancestors, is_within, join, name, own, parent,
+    Agreed, DAY, Digest, Fault, Hashing, OWN, Result, SECOND, There, Version, ancestors, is_within,
+    join, name, own, parent,
 };
 use crate::names;
 use crate::store::{Store, Taking};
@@ -50,7 +51,6 @@ pub struct Server<'a, B: Backend> {
     held: RefCell<Option<Held>>,
     now: Cell<i64>,
 }
-
 
 fn lock() -> String {
     format!("{OWN}/lock")
@@ -101,7 +101,8 @@ pub fn set_up(backend: &impl Backend, id: &str) -> Result<String> {
 }
 
 fn make_folders(backend: &impl Backend) -> Result<()> {
-    let folders = std::iter::once(OWN.to_owned()).chain(FOLDERS.map(|name| format!("{OWN}/{name}")));
+    let folders =
+        std::iter::once(OWN.to_owned()).chain(FOLDERS.map(|name| format!("{OWN}/{name}")));
     for folder in folders {
         match backend.make_folder(&folder) {
             Ok(()) | Err(Fault::Exists) => {}
@@ -254,11 +255,9 @@ impl<'a, B: Backend> Server<'a, B> {
                 }
                 let number = self.store.next_number()?;
                 let token = format!("{}-{number}", self.computer);
-                let renewed = self.backend.rename(
-                    &join(&lock(), &mine.token),
-                    &join(&lock(), &token),
-                    false,
-                );
+                let renewed =
+                    self.backend
+                        .rename(&join(&lock(), &mine.token), &join(&lock(), &token), false);
                 match renewed {
                     Ok(()) => {
                         *mine = Held {
@@ -421,16 +420,14 @@ impl<'a, B: Backend> Server<'a, B> {
     fn end_taking(&self, taking: &Taking, known: bool) -> Result<bool> {
         let mut done = known;
         match (&taking.target, taking.digest) {
-            (Some(target), _) if known => {
-                match self.backend.rename(&taking.name, target, false) {
-                    Ok(()) => {}
-                    Err(Fault::Exists | Fault::Missing) => {
-                        done = false;
-                        self.put_back(&taking.name, &taking.path)?;
-                    }
-                    Err(fault) => return Err(fault),
+            (Some(target), _) if known => match self.backend.rename(&taking.name, target, false) {
+                Ok(()) => {}
+                Err(Fault::Exists | Fault::Missing) => {
+                    done = false;
+                    self.put_back(&taking.name, &taking.path)?;
                 }
-            }
+                Err(fault) => return Err(fault),
+            },
             (_, Some(_)) if !known => self.put_back(&taking.name, &taking.path)?,
             (_, None) if !known => self.put_back_folder(&taking.name, &taking.path)?,
             _ => {}
@@ -678,7 +675,10 @@ impl<'a, B: Backend> Server<'a, B> {
             Err(fault) => return Err(fault),
         };
         let sent = source.finish().1;
-        if answered.as_ref().is_some_and(|version| version.tag.is_some()) {
+        if answered
+            .as_ref()
+            .is_some_and(|version| version.tag.is_some())
+        {
             return Ok((sent, answered));
         }
         let seen = match self.digest(path) {
@@ -849,4 +849,3 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 }
-

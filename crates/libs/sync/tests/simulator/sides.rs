@@ -148,12 +148,17 @@ impl Disk for SimDisk {
             if world.faults.gone[self.actor] {
                 return Err(Fault::Missing);
             }
-            Ok(if world.faults.other_root[self.actor] { 2 } else { 1 })
+            Ok(if world.faults.other_root[self.actor] {
+                2
+            } else {
+                1
+            })
         })
     }
 
     fn exchanges(&self) -> bool {
-        self.shared.with(|world| world.next % 64 != 0 || !world.faults.on)
+        self.shared
+            .with(|world| world.next % 64 != 0 || !world.faults.on)
     }
 
     fn list(&self, folder: &str) -> Result<(Vec<(String, Here)>, Vec<String>)> {
@@ -297,7 +302,9 @@ impl Disk for SimDisk {
             let inode = world.disks[self.actor].inode(path).ok_or(Fault::Missing)?;
             world.disks[self.actor].take_out(path);
             let token = world.number();
-            world.disks[self.actor].trash.push((token, inode, path.to_owned()));
+            world.disks[self.actor]
+                .trash
+                .push((token, inode, path.to_owned()));
             world.inode_changed(self.actor, inode, None);
             Ok(token)
         })
@@ -406,6 +413,7 @@ impl Backend for SimBackend {
                 if world.faults.on && !folder.is_empty() && world.random.chance(20) {
                     return Err(Fault::Denied);
                 }
+                world.write_twice_there(folder);
                 Ok(world
                     .server
                     .children(folder)
@@ -445,7 +453,12 @@ impl Backend for SimBackend {
             |world| {
                 let file = world.server.files.get(&inode).ok_or(Fault::Changed)?;
                 let read = (file.content.clone(), version(world, file));
-                world.interfere(SERVER, &[path], 200);
+                if world.twice_there.as_deref() == Some(path) {
+                    world.twice_there = None;
+                    world.someone_writes(SERVER, path);
+                } else {
+                    world.interfere(SERVER, &[path], 200);
+                }
                 Ok(read)
             },
         )?;
@@ -501,8 +514,7 @@ impl Backend for SimBackend {
         let ended = self.ask(
             || format!("put on {path}"),
             |world| {
-                let inode =
-                    world.put_ends(path, content.clone(), tag, meta.modified, meta.exec)?;
+                let inode = world.put_ends(path, content.clone(), tag, meta.modified, meta.exec)?;
                 let file = &world.server.files[&inode];
                 Ok(world.kind.answers.then(|| version(world, file)))
             },
@@ -554,7 +566,11 @@ impl Backend for SimBackend {
     }
 
     fn holds(&self, name: &str) -> bool {
-        self.shared
-            .with(|world| world.kind.refuses.is_none_or(|refused| !name.contains(refused)))
+        self.shared.with(|world| {
+            world
+                .kind
+                .refuses
+                .is_none_or(|refused| !name.contains(refused))
+        })
     }
 }

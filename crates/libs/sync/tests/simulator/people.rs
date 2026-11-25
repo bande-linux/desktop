@@ -4,7 +4,19 @@ use super::tree::{Content, Entry, parent, within};
 use super::world::{SERVER, Status, World};
 
 const NAMES: [&str; 14] = [
-    "a", "b", "c", "d", "Notes.txt", "notes.txt", "x:y", "sub", "deep", "r.odt", "s.odt", "t", "u.db",
+    "a",
+    "b",
+    "c",
+    "d",
+    "Notes.txt",
+    "notes.txt",
+    "x:y",
+    "sub",
+    "deep",
+    "r.odt",
+    "s.odt",
+    "t",
+    "u.db",
     "v",
 ];
 
@@ -100,7 +112,10 @@ impl World {
         if place == SERVER && paths.iter().any(|path| self.is_put_to(path)) {
             return false;
         }
-        let shown = paths.iter().map(|path| self.shown(place, path)).collect::<Vec<_>>();
+        let shown = paths
+            .iter()
+            .map(|path| self.shown(place, path))
+            .collect::<Vec<_>>();
         self.note(|| format!("person at {place}: {what} {paths:?} {shown:?}"));
         if place != SERVER {
             self.disk_changes(place, paths);
@@ -164,7 +179,11 @@ impl World {
         if !self.person_at(place, &[&path], "save") {
             return;
         }
-        let Some(old) = self.tree(place).file(&path).map(|file| file.content.clone()) else {
+        let Some(old) = self
+            .tree(place)
+            .file(&path)
+            .map(|file| file.content.clone())
+        else {
             return;
         };
         self.free(&old);
@@ -221,15 +240,16 @@ impl World {
         let shown = path.clone().unwrap_or_default();
         self.person_at(place, &[&shown], "end writing");
         let gone = !self.disks[place].alive().any(|alive| alive == inode);
-        let in_trash = self.disks[place].trash.iter().any(|(_, trashed, _)| *trashed == inode);
+        let in_trash = self.disks[place]
+            .trash
+            .iter()
+            .any(|(_, trashed, _)| *trashed == inode);
         let old = self.disks[place].files[&inode].content.clone();
         self.free(&old);
         let content = self.new_content();
         if gone {
             self.free(&content);
-        } else if in_trash
-            && let Some(known) = self.known.get_mut(&content)
-        {
+        } else if in_trash && let Some(known) = self.known.get_mut(&content) {
             known.status = Status::Removed;
         }
         self.inode_changed(place, inode, Some(content));
@@ -246,7 +266,9 @@ impl World {
         let path = if whole_folder {
             self.some_folder(place)
         } else {
-            self.some_file(place).map(|(path, _)| path).unwrap_or_default()
+            self.some_file(place)
+                .map(|(path, _)| path)
+                .unwrap_or_default()
         };
         if path.is_empty() {
             return;
@@ -275,7 +297,9 @@ impl World {
         let from = if folder {
             self.some_folder(place)
         } else {
-            self.some_file(place).map(|(path, _)| path).unwrap_or_default()
+            self.some_file(place)
+                .map(|(path, _)| path)
+                .unwrap_or_default()
         };
         if from.is_empty() {
             return;
@@ -342,7 +366,9 @@ impl World {
     fn change_kind(&mut self, place: usize) {
         let file = self.random.chance(5000);
         let path = if file {
-            self.some_file(place).map(|(path, _)| path).unwrap_or_default()
+            self.some_file(place)
+                .map(|(path, _)| path)
+                .unwrap_or_default()
         } else {
             self.some_folder(place)
         };
@@ -389,9 +415,7 @@ impl World {
             return;
         }
         let content = self.tree(place).files[&inode].content.clone();
-        if self.aim.is_some() {
-            self.free(&content);
-        }
+        self.name_made(&path);
         let exec = self.random.chance(3000);
         self.touched(place, inode, Some(content));
         if exec && let Some(file) = self.tree(place).files.get_mut(&inode) {
@@ -403,7 +427,9 @@ impl World {
         let path = if self.random.chance(6000) {
             self.some_folder(place)
         } else {
-            self.some_file(place).map(|(path, _)| path).unwrap_or_default()
+            self.some_file(place)
+                .map(|(path, _)| path)
+                .unwrap_or_default()
         };
         if place == SERVER || path.is_empty() || !self.tree(place).hidden.is_empty() {
             return;
@@ -419,9 +445,11 @@ impl World {
         let Some((path, items)) = self.tree(place).hidden.last().cloned() else {
             return;
         };
-        let replaced = self.tree(place).names.iter().find_map(|(known, entry)| {
-            (*entry == Entry::Other).then(|| known.clone())
-        });
+        let replaced = self
+            .tree(place)
+            .names
+            .iter()
+            .find_map(|(known, entry)| (*entry == Entry::Other).then(|| known.clone()));
         let at = replaced.unwrap_or_else(|| path.clone());
         self.person_at(place, &[&at], "show again");
         self.tree(place).hidden.pop();
@@ -535,7 +563,8 @@ impl World {
             for (inode, file) in &self.disks[place].files {
                 back.files.entry(*inode).or_insert_with(|| file.clone());
             }
-            back.names.retain(|path, _| !bande_sync_own(path) || !path.contains('/'));
+            back.names
+                .retain(|path, _| !bande_sync_own(path) || !path.contains('/'));
             for (path, entry) in &self.disks[place].names {
                 if bande_sync_own(path) {
                     back.names.insert(path.clone(), *entry);
@@ -619,7 +648,10 @@ impl World {
 
     /// What is in view again after it was removed has to stay in view only if nobody says so.
     pub fn put_back(&mut self, path: &str, place: usize) {
-        let content = self.tree(place).file(path).map(|file| Arc::clone(&file.content));
+        let content = self
+            .tree(place)
+            .file(path)
+            .map(|file| Arc::clone(&file.content));
         if let Some(content) = content {
             self.person_removed(path, &content);
         }

@@ -64,7 +64,11 @@ impl Tree {
             return path.to_owned();
         }
         let lower = path.to_lowercase();
-        if let Some(known) = self.names.keys().find(|known| known.to_lowercase() == lower) {
+        if let Some(known) = self
+            .names
+            .keys()
+            .find(|known| known.to_lowercase() == lower)
+        {
             return known.clone();
         }
         let above = parent(path);
@@ -195,7 +199,11 @@ impl Tree {
             .iter()
             .filter(|(path, _)| !within(path, &on_its_way))
             .map(|(_, entry)| entry);
-        let hidden = self.hidden.iter().flat_map(|(_, items)| items).map(|(_, entry)| entry);
+        let hidden = self
+            .hidden
+            .iter()
+            .flat_map(|(_, items)| items)
+            .map(|(_, entry)| entry);
         let trashed = self.trash.iter().map(|(_, inode, _)| *inode);
         named
             .chain(hidden)

@@ -109,6 +109,9 @@ pub struct World {
     pub forgetful: bool,
     refused_full: bool,
     pub twice: Option<u64>,
+    pub twice_there: Option<String>,
+    /// How long the other computer goes on alone.
+    pub pause: [usize; 2],
     pub aim: Option<String>,
     pub same_length: Option<usize>,
     pub removed: HashMap<String, Vec<Content>>,
@@ -133,7 +136,9 @@ pub struct Shared {
 }
 
 fn lock(baton: &Mutex<Baton>) -> MutexGuard<'_, Baton> {
-    baton.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    baton
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Shared {
@@ -177,7 +182,11 @@ impl Shared {
                 Some(Go::Steps(left)) => {
                     baton.go[actor] = Some(Go::Steps(left - 1));
                     baton.world.tick();
-                    return act(&mut baton.world);
+                    let done = act(&mut baton.world);
+                    if baton.world.pause[actor] > 0 && baton.go[actor].is_some() {
+                        baton.go[actor] = Some(Go::Steps(0));
+                    }
+                    return done;
                 }
                 Some(Go::Crash { after }) => {
                     if after {
@@ -339,6 +348,8 @@ impl World {
             forgetful: false,
             refused_full: false,
             twice: None,
+            twice_there: None,
+            pause: [0; 2],
             aim: None,
             same_length: None,
             removed: HashMap::new(),
@@ -420,7 +431,9 @@ impl World {
             Some(length) => length.saturating_sub(8),
             None => self.random.below(40) + 1,
         };
-        let content: Content = format!("{number:08}{}", "x".repeat(length)).into_bytes().into();
+        let content: Content = format!("{number:08}{}", "x".repeat(length))
+            .into_bytes()
+            .into();
         self.known.insert(
             content.clone(),
             Known {
@@ -633,7 +646,10 @@ impl World {
     pub fn engine_changes(&mut self, actor: usize, paths: &[&str], what: &str) {
         self.interfere(actor, paths, if what == "exchange" { 1500 } else { 300 });
         self.changed(actor);
-        let shown = paths.iter().map(|path| self.shown(actor, path)).collect::<Vec<_>>();
+        let shown = paths
+            .iter()
+            .map(|path| self.shown(actor, path))
+            .collect::<Vec<_>>();
         self.note(|| format!("{actor} {what} {paths:?} {shown:?}"));
         self.disk_changes(actor, paths);
     }
@@ -650,7 +666,12 @@ impl World {
     pub fn interfere(&mut self, place: usize, paths: &[&str], often: u64) {
         if self.faults.on && self.random.chance(often) {
             self.numbers.interferences += 1;
-            let path = self.random.pick(paths).copied().unwrap_or_default().to_owned();
+            let path = self
+                .random
+                .pick(paths)
+                .copied()
+                .unwrap_or_default()
+                .to_owned();
             self.someone_is_at(place, &path);
         }
     }
@@ -667,6 +688,26 @@ impl World {
         })
     }
 
+    pub fn write_twice_there(&mut self, folder: &str) {
+        if !self.faults.on || within(folder, OWN) || folder == OWN || !self.random.chance(100) {
+            return;
+        }
+        let files = self
+            .server
+            .children(folder)
+            .into_iter()
+            .filter(|(_, entry)| matches!(entry, Entry::File(_)))
+            .map(|(name, _)| match folder {
+                "" => name,
+                _ => format!("{folder}/{name}"),
+            })
+            .collect::<Vec<_>>();
+        if let Some(path) = self.random.pick(&files).cloned() {
+            self.someone_writes(SERVER, &path);
+            self.twice_there = Some(path);
+        }
+    }
+
     /// Somebody writes to a file, and again as soon as it was read.
     pub fn write_twice(&mut self, actor: usize, path: &str) {
         if self.faults.on && !within(path, OWN) && self.random.chance(40) {
@@ -679,7 +720,9 @@ impl World {
 
     fn path_of(&self, actor: usize, inode: u64) -> Option<String> {
         let names = &self.disks[actor].names;
-        let found = names.iter().find(|(_, entry)| **entry == Entry::File(inode));
+        let found = names
+            .iter()
+            .find(|(_, entry)| **entry == Entry::File(inode));
         found.map(|(path, _)| path.clone())
     }
 
@@ -758,8 +801,15 @@ impl World {
         let newer = by.as_ref().is_some_and(|(_, time, _)| *time >= modified);
         let told = by.as_ref().is_some_and(|(.., told)| *told);
         let by = by.map(|(content, ..)| content);
-        let removed = self.known.get(&content).is_some_and(|known| known.status == Status::Removed);
-        if removed && (newer || !self.kind.sets_time) && (!told || self.forgetful) && !self.exists(&content) {
+        let removed = self
+            .known
+            .get(&content)
+            .is_some_and(|known| known.status == Status::Removed);
+        if removed
+            && (newer || !self.kind.sets_time)
+            && (!told || self.forgetful)
+            && !self.exists(&content)
+        {
             self.free(&content);
         }
         self.engine_destroyed(&content, by.as_ref(), "removing a file here");
@@ -833,7 +883,11 @@ impl World {
         match (self.server.entry(path), condition) {
             (None, None) => self.server.need_parent(path),
             (Some(Entry::File(inode)), Some(tag))
-                if self.server.files.get(&inode).is_some_and(|file| file.tag == tag) =>
+                if self
+                    .server
+                    .files
+                    .get(&inode)
+                    .is_some_and(|file| file.tag == tag) =>
             {
                 Ok(())
             }
@@ -842,7 +896,14 @@ impl World {
         }
     }
 
-    fn server_write(&mut self, path: &str, bytes: Content, whole: &Content, modified: i64, exec: bool) -> u64 {
+    fn server_write(
+        &mut self,
+        path: &str,
+        bytes: Content,
+        whole: &Content,
+        modified: i64,
+        exec: bool,
+    ) -> u64 {
         let inode = match self.server.inode(path) {
             Some(inode) => inode,
             None => {
@@ -1048,7 +1109,8 @@ impl World {
             let kept = self.kept.get(&(actor, to.to_owned())).copied();
             if kept.is_some_and(|kept| displaced.step > kept)
                 && !displaced.by_engine
-                && !self.exists(&displaced.content) {
+                && !self.exists(&displaced.content)
+            {
                 self.numbers.gaps += 1;
                 self.note(|| format!("  in the gap: {to}"));
                 self.free(&displaced.content);
@@ -1081,6 +1143,9 @@ impl World {
         self.server.add(to, Entry::File(inode))?;
         let step = self.numbers.steps;
         self.kept.insert((actor, from.to_owned()), step);
+        if self.faults.on && self.random.chance(3000) {
+            self.pause[actor] = 60;
+        }
         Ok(())
     }
 

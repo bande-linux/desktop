@@ -68,10 +68,18 @@ fn real_folders_are_kept_the_same() {
     fs::write(here.join("sub/run.sh"), "#!").unwrap();
     fs::set_permissions(here.join("sub/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
     let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
-    File::open(here.join("sub/run.sh")).unwrap().set_modified(time).unwrap();
+    File::open(here.join("sub/run.sh"))
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
     fs::write(here.join("Report.odt"), "first").unwrap();
     std::os::unix::fs::symlink("/etc/passwd", here.join("link")).unwrap();
-    assert!(sync(&mut one).held.iter().any(|(_, why)| *why == Held::Busy));
+    assert!(
+        sync(&mut one)
+            .held
+            .iter()
+            .any(|(_, why)| *why == Held::Busy)
+    );
     settle();
     let report = sync(&mut one);
     assert!(report.held.contains(&("link".to_owned(), Held::Special)));
@@ -128,7 +136,11 @@ fn real_folders_are_kept_the_same() {
     fs::rename(root.join("away"), &here).unwrap();
     sync(&mut one);
     assert_eq!(
-        refusal(&here.join("sub"), &[here.clone()], &Trash::isolated(root.join("t"), 1000)),
+        refusal(
+            &here.join("sub"),
+            &[here.clone()],
+            &Trash::isolated(root.join("t"), 1000)
+        ),
         Some(Refusal::Within(here.canonicalize().unwrap()))
     );
 }

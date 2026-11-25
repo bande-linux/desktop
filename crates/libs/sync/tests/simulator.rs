@@ -54,7 +54,16 @@ fn connect(database: &str) -> Connection {
 }
 
 const TABLES: [&str; 10] = [
-    "meta", "records", "past", "intended", "staged", "taking", "trashing", "kept", "conflicts", "events",
+    "meta",
+    "records",
+    "past",
+    "intended",
+    "staged",
+    "taking",
+    "trashing",
+    "kept",
+    "conflicts",
+    "events",
 ];
 
 impl Computer {
@@ -99,7 +108,9 @@ impl Computer {
             .prepare("SELECT inode, digest FROM records WHERE inode IS NOT NULL")
             .unwrap();
         statement
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?.cast_unsigned(), row.get(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?.cast_unsigned(), row.get(1)?))
+            })
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
@@ -107,7 +118,9 @@ impl Computer {
 
     fn save(&mut self) {
         if !self.saved {
-            self.keeper.execute_batch("ATTACH ':memory:' AS old").unwrap();
+            self.keeper
+                .execute_batch("ATTACH ':memory:' AS old")
+                .unwrap();
         }
         for table in TABLES {
             self.keeper
@@ -284,6 +297,7 @@ impl Simulation {
         });
         self.shared.wait_first(actor);
         while !self.shared.has_ended(actor) {
+            self.world(|world| world.pause = [0; 2]);
             self.shared.grant_if_running(actor, Go::Steps(50));
         }
         match thread.join() {
@@ -327,6 +341,7 @@ impl Simulation {
         match self.random.below(100) {
             0..=19 => {
                 if self.computers[actor].running.is_some() {
+                    self.world(|world| world.pause = [0; 2]);
                     let after = self.random.chance(5000);
                     self.go(actor, Go::Crash { after });
                     while self.computers[actor].running.is_some() {
@@ -397,7 +412,8 @@ impl Simulation {
                 }
             }
             78..=80 => {
-                let jump = self.random.between(0, 3 * 3600) * SECOND + self.random.between(0, SECOND);
+                let jump =
+                    self.random.between(0, 3 * 3600) * SECOND + self.random.between(0, SECOND);
                 self.world(|world| world.time += jump);
             }
             81 => {
@@ -457,7 +473,18 @@ impl Simulation {
                     }
                 }
                 _ => {
-                    let actor = self.random.below(2);
+                    let mut actor = self.random.below(2);
+                    let paused = self.world(|world| {
+                        let left = world.pause[actor];
+                        world.pause[actor] = left.saturating_sub(1);
+                        left > 0
+                    });
+                    if paused {
+                        actor = 1 - actor;
+                        if self.computers[actor].running.is_none() {
+                            self.start(actor, Look::default());
+                        }
+                    }
                     if self.computers[actor].running.is_some() {
                         let steps = self.random.below(12) + 1;
                         self.go(actor, Go::Steps(steps));
@@ -492,6 +519,7 @@ impl Simulation {
             world.note(|| "everything is quiet".to_owned());
             world.faults = world::Faults::default();
             world.crash_soon = [false; 2];
+            world.pause = [0; 2];
         });
         for actor in [0, 1] {
             self.finish_run(actor);
@@ -539,7 +567,11 @@ impl Simulation {
             let done = self.computers[actor].done;
             self.answer(actor, Answer::Continue);
             let after = self.world(|world| world.changes);
-            still = if after == before && done { still + 1 } else { 0 };
+            still = if after == before && done {
+                still + 1
+            } else {
+                0
+            };
         }
         self.compare_sides();
         self.check();
@@ -618,7 +650,9 @@ impl Simulation {
                     )
                     .collect::<Vec<_>>();
                 self.world(|world| {
-                    world.violate(format!("computer {actor} and the server differ: {differing:?}"));
+                    world.violate(format!(
+                        "computer {actor} and the server differ: {differing:?}"
+                    ));
                 });
             }
         }
@@ -646,9 +680,9 @@ impl Simulation {
             if !unseen.is_empty() {
                 world.violate(format!("{unseen:?}"));
             }
-            world.known.retain(|content, known| {
-                known.status != Status::Free && !content.is_empty()
-            });
+            world
+                .known
+                .retain(|content, known| known.status != Status::Free && !content.is_empty());
         });
     }
 }

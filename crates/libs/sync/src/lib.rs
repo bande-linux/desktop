@@ -19,9 +19,7 @@ pub use disk::{Disk, Staged};
 pub use folder::{Folder, FolderBackend, Refusal, refusal};
 pub use model::{Digest, Fault, Here, OWN, Result, Stamp, There, Version};
 pub use names::{label, left_out};
-pub use pair::{
-    Answer, Held, Keep, Look, Pair, Preview, Report, Settings, State, Stop, new_id,
-};
+pub use pair::{Answer, Held, Keep, Look, Pair, Preview, Report, Settings, State, Stop, new_id};
 pub use server::Turn;
 pub use store::{Conflict, Event, Place, Store};
 pub use watch::Watch;

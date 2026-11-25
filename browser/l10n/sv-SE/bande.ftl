@@ -28,6 +28,10 @@ bande-newtab-remove = Ta bort
 bande-newtab-removed = { $name } togs bort
 bande-newtab-undo = Ångra
 
+bande-private-address = Ange adress
+bande-private-address-button =
+    .title = Ange adress
+
 bande-rights-title = Dina rättigheter
 bande-rights-licence = { -brand-product-name } är fri programvara, byggd på källkoden till Mozilla Firefox. Det mesta av den omfattas av Mozilla Public License 2.0. Hela listan över licenser finns på <a data-l10n-name="licence">about:license</a>, och källkoden till våra ändringar finns på <a data-l10n-name="source">github.com/bande-linux/desktop</a>.
 bande-rights-use = Du får använda, dela och ändra den enligt de licenserna. Den levereras utan garanti.

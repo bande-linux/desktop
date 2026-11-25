@@ -1,0 +1,43 @@
+Description: Name no search engine on the private window's page until one is picked
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-25
+
+--- a/browser/actors/ContentSearchParent.sys.mjs
++++ b/browser/actors/ContentSearchParent.sys.mjs
+@@ -639,10 +639,12 @@
+     let engine = usePrivate
+       ? await lazy.SearchService.getDefaultPrivate()
+       : await lazy.SearchService.getDefault();
++    const picked = Services.prefs.getBoolPref("keyword.enabled");
+     return {
+       name: engine.name,
+       iconData: await this._getEngineIconURL(engine),
+-      isConfigEngine: engine instanceof lazy.ConfigSearchEngine,
++      isConfigEngine: picked && engine instanceof lazy.ConfigSearchEngine,
++      picked,
+     };
+   },
+ 
+--- a/browser/components/search/content/contentSearchHandoffUI.mjs
++++ b/browser/components/search/content/contentSearchHandoffUI.mjs
+@@ -121,6 +121,9 @@
+           ? "about-private-browsing-search-placeholder"
+           : "newtab-search-box-text"
+       );
++    } else if (engine.picked === false) {
++      document.l10n.setAttributes(fakeButton, "bande-private-address-button");
++      document.l10n.setAttributes(fakeInput, "bande-private-address");
+     } else if (!engine.isConfigEngine) {
+       document.l10n.setAttributes(
+         fakeButton,
+--- a/browser/components/privatebrowsing/content/aboutPrivateBrowsing.html
++++ b/browser/components/privatebrowsing/content/aboutPrivateBrowsing.html
+@@ -27,6 +27,7 @@
+     <link rel="localization" href="branding/brand.ftl" />
+     <link rel="localization" href="toolkit/branding/brandings.ftl" />
+     <link rel="localization" href="browser/aboutPrivateBrowsing.ftl" />
++    <link rel="localization" href="browser/bande.ftl" />
+     <script src="chrome://browser/content/aboutPrivateBrowsing.js"></script>
+     <script
+       type="module"

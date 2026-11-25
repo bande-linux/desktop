@@ -36,7 +36,7 @@ pub use ops::{
     Answer, Change, Conflict, Contents, Failure, Format, Job, Landing, Outcome, Problem, Progress,
     Refusal, RenameError, Report, Resolution, Shortfall, Task, archive_contents, archive_path,
     can_extract, check_name, list_archive, make_alias, new_document, new_folder, rename,
-    rename_new,
+    rename_new, split_archive,
 };
 pub use partial::is_partial;
 pub use permissions::{

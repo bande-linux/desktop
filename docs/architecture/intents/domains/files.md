@@ -14,7 +14,7 @@ D1a, D1b.
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `files.find_location` | `text` | `read` |  | done; saved servers, mounted volumes and standard folders, no discovery | A |
-| `archives.get` | `archive`, `properties` | foreign |  | part: totals; names are new | A |
+| `archives.get` | `archive`, `properties` | foreign |  | done | A |
 | `files.find` | `name`, `text`, `kind`, `within`, `recursive`, `modified_after`, `modified_before`, `used_after`, `larger_than`, `duplicates`, `trash`, `order` (`name`, `modified`, `used`, `size`) | `read`; foreign with `text` or where what is in it is |  | done | A |
 | `files.get` | `files`, `properties` | as `find` |  | done | A |
 | `files.find_sync` | `text` | `read` |  | new, with Synced folders | B |
@@ -23,8 +23,8 @@ D1a, D1b.
 | `files.update` | `files`, `names` in the same order | `change`; shared: `send` | the old names | done | A |
 | `files.trash`, `files.restore` | `files` | `change`; shared: `send` | each other | done | A |
 | `files.reveal` | `file` | `show` |  | done | A |
-| `archives.create` | `files`, `name`, `format` (`zip`, `tar-gz`, `tar-bz2`, `tar-xz`), `within` | `change`; shared: `send` | `files.trash` | ready | A |
-| `archives.extract` | `archive`, `within` | `change`; shared: `send` | `files.trash` | part: one item gets no folder of its own, and hidden names, desktop entries and executable bits are kept | A |
+| `archives.create` | `files`, `name`, `format` (`zip`, `tar-gz`, `tar-bz2`, `tar-xz`), `within` | `change`; shared: `send` | `files.trash` | done | A |
+| `archives.extract` | `archive`, `within` | `change`; shared: `send` | `files.trash` | done | A |
 | `files.open` | `files`, `app` | `show` |  | done | A |
 | `files.compute_usage` | `within`, `depth`; gives file and size | `read` |  | done | A |
 | `files.delete_trash` | `older_than` | `critical` |  | done | A |
@@ -50,7 +50,9 @@ server that has to be connected first is one plan and one prompt; a password or 
 asked by Files, of the person. Moves between volumes are jobs, and cancelling leaves each file whole
 on one side.
 
-`extract` makes one new folder and what is in it is foreign. `bande-fs` already refuses paths and
+`extract` makes one new folder and what is in it is foreign; hidden items and application launchers
+are left out, and nothing in it can be run. `within` is the folder of the archive, or of the first
+file, when it is absent. `bande-fs` already refuses paths and
 links out of the folder, devices and bombs. A password has no parameter: the app asks. The Archives
 app is never started with a file, because it then expands at once.
 

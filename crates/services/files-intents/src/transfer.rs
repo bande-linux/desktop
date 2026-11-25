@@ -169,7 +169,12 @@ impl Files {
         outcome
             .failures
             .first()
-            .map(|failure| Refusal::failed(failure.error.to_string()))
+            .map(|failure| match failure.refusal() {
+                Some(bande_fs::Refusal::NeedsPassword) => Refusal::unavailable(tr!(
+                    "The archive is protected by a password. Expand it in Files."
+                )),
+                _ => Refusal::failed(failure.error.to_string()),
+            })
     }
 
     /// Makes something new in `folder` with `task`, which gets it to `name` there, undone by

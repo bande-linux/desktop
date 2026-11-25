@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use bande_intents::{Access, Client, Dict, Reason};
 use bande_test_intents::{Change, Owned, stands};
@@ -147,6 +148,54 @@ fn files_are_moved_copied_renamed_and_trashed_and_every_undo_keeps_what_there_is
     let outside = [format!("files.file:{report}")];
     let refused = client.open_files(&owned.manifests, &outside, Access::Read);
     assert_eq!(refused.unwrap_err().reason, Reason::NotFound);
+}
+
+#[test]
+fn an_archive_is_made_and_expanded_into_one_folder_without_what_could_run() {
+    let person = Person::new();
+    let home = person.home();
+    let packed = person.place.path().join("packed/tools");
+    fs::create_dir_all(packed.join(".hidden")).unwrap();
+    fs::write(packed.join("run.txt"), "#!/bin/sh").unwrap();
+    let runs = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(packed.join("run.txt"), runs).unwrap();
+    fs::write(packed.join(".hidden/a.txt"), "a").unwrap();
+    fs::write(packed.join("app.desktop"), "[Desktop Entry]").unwrap();
+    let made = Command::new("tar")
+        .arg("-czf")
+        .arg(home.join("tools.tar.gz"))
+        .arg("-C")
+        .arg(person.place.path().join("packed"))
+        .arg("tools")
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let owned = Owned::start(person.program());
+
+    let archive = token(&owned, "tools");
+    let told = bande(
+        &owned,
+        &format!("archives get {archive} --properties names"),
+    )
+    .unwrap();
+    assert!(told.contains("tools/run.txt"), "{told}");
+    bande(&owned, &format!("archives extract {archive}")).unwrap();
+    let expanded = home.join("tools/tools");
+    assert_eq!(names(&expanded), ["run.txt"]);
+    assert!(!expanded.join(".hidden").exists());
+    let mode = fs::metadata(expanded.join("run.txt"))
+        .unwrap()
+        .permissions();
+    assert_eq!(mode.mode() & 0o111, 0);
+    bande(&owned, "undo").unwrap();
+    assert!(!home.join("tools").exists());
+
+    let report = token(&owned, "report");
+    bande(&owned, &format!("archives create {report} --name old")).unwrap();
+    assert!(home.join("old.zip").is_file());
+    fs::write(home.join("report.txt"), "second").unwrap();
+    bande(&owned, "undo").unwrap();
+    assert_eq!(names(&home), ["Old", "report.txt", "tools.tar.gz"]);
 }
 
 #[test]

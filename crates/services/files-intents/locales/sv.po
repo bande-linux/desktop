@@ -7,6 +7,36 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Archive"
+msgstr "Arkiv"
+
+msgid "Get Archive"
+msgstr "Hämta arkiv"
+
+msgid "Compress"
+msgstr "Komprimera"
+
+msgid "Expand"
+msgstr "Packa upp"
+
+msgid "This is not an archive"
+msgstr "Detta är inget arkiv"
+
+msgid "In"
+msgstr "I"
+
+msgid "Compress {things} to “{name}”"
+msgstr "Komprimera {things} till ”{name}”"
+
+msgid "Expand “{name}”"
+msgstr "Packa upp ”{name}”"
+
+msgid "Left out"
+msgstr "Utelämnas"
+
+msgid "Hidden items and application launchers, and the right to run anything"
+msgstr "Dolda objekt och programstartare, och rätten att köra något"
+
 msgid "a name without “/” and line breaks"
 msgstr "ett namn utan ”/” och radbrytningar"
 
@@ -32,9 +62,6 @@ msgstr "Ny mapp: {name}"
 
 msgid "Name"
 msgstr "Namn"
-
-msgid "In"
-msgstr "I"
 
 msgid "A folder can’t be copied into itself."
 msgstr "En mapp kan inte kopieras till sig själv."
@@ -164,6 +191,9 @@ msgstr "Det finns redan något som heter ”{name}”"
 
 msgid "There is too little space: {size} more is needed"
 msgstr "Det finns för lite utrymme: {size} till behövs"
+
+msgid "The archive is protected by a password. Expand it in Files."
+msgstr "Arkivet är skyddat med ett lösenord. Packa upp det i Filer."
 
 msgid "The folder it was in is gone"
 msgstr "Mappen den låg i är borta"

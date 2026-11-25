@@ -1,3 +1,4 @@
+mod archives;
 mod audience;
 mod change;
 mod find;
@@ -16,7 +17,7 @@ use bande_intents::{Domain, Owner};
 const BUS: &str = "org.bande.Intents.Files";
 const PROGRAM: &str = "/usr/libexec/bande-files-intents";
 
-/// The domains of the person's files.
+/// The domains of the person's files and archives.
 pub fn owner() -> Owner {
     Owner::new(BUS, PROGRAM).with(
         Domain::new(store::Files::open)
@@ -34,6 +35,9 @@ pub fn owner() -> Owner {
             .perform::<intents::ComputeUsage>()
             .perform::<intents::DeleteTrash>()
             .private::<intents::PutBack>()
+            .get::<archives::Get, archives::Archive>()
+            .perform::<archives::Create>()
+            .perform::<archives::Extract>()
             .files(),
     )
 }

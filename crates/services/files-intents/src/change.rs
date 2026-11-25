@@ -378,7 +378,8 @@ impl Transfer {
 }
 
 impl Files {
-    fn bytes(&self, files: &[Frozen], scope: &Scope) -> u64 {
+    /// How much there is to copy.
+    pub fn bytes(&self, files: &[Frozen], scope: &Scope) -> u64 {
         files
             .iter()
             .filter_map(|frozen| self.reach(&frozen.file, scope).ok())

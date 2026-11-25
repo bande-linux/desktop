@@ -255,7 +255,8 @@ impl Perform<Files> for ComputeUsage {
     }
 }
 
-fn opened(at: &Held, flags: OFlags) -> Result<std::fs::File, Refusal> {
+/// Opens a file that is held, to read it.
+pub fn opened(at: &Held, flags: OFlags) -> Result<std::fs::File, Refusal> {
     std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(i32::try_from(flags.bits()).unwrap_or(0))

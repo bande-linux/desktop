@@ -30,6 +30,7 @@ use crate::partial::{Anchor, partial_path};
 use crate::trash::{Trash, TrashItem, erase, forget, remove_all, restore_to};
 pub use archive::{
     Contents, Format, Refusal, archive_contents, archive_path, can_extract, list_archive,
+    split_archive,
 };
 use spot::open_folder;
 pub(crate) use spot::{Item, Spot, children};

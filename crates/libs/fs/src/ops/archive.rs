@@ -80,7 +80,7 @@ impl Format {
     pub const CREATED: [Self; 4] = [Self::Zip, Self::TarGzip, Self::TarBzip2, Self::TarXz];
 
     pub fn of(path: &Path) -> Option<Self> {
-        split(path).map(|(format, _)| format)
+        split_archive(path).map(|(format, _)| format)
     }
 
     pub fn suffix(self) -> &'static str {
@@ -109,7 +109,8 @@ impl Format {
     }
 }
 
-fn split(path: &Path) -> Option<(Format, String)> {
+/// The format of the archive `path`, and its name without what says so.
+pub fn split_archive(path: &Path) -> Option<(Format, String)> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     let lower = name.to_lowercase();
     SUFFIXES
@@ -583,7 +584,7 @@ impl Worker {
         destination: &Path,
         password: Option<&str>,
     ) -> Result<(), Halt> {
-        let Some((format, stem)) = split(archive) else {
+        let Some((format, stem)) = split_archive(archive) else {
             self.fail(
                 archive,
                 io::Error::new(io::ErrorKind::InvalidInput, "the file is not an archive"),

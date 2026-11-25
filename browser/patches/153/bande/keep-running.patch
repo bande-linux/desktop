@@ -17,16 +17,17 @@ Last-Update: 2026-11-25
    void SetDmabuf(zwp_linux_dmabuf_v1* aDmabufFeedback, int aVersion);
    void SetXdgActivation(xdg_activation_v1* aXdgActivation);
    void SetAppMenuManager(org_kde_kwin_appmenu_manager* appMenuManager);
-+  void SetBandeApp(bande_app_v1* aApp);
++  void SetBandeApp(uint32_t aGlobal) { mBandeAppGlobal = aGlobal; }
 +  bool KeepRunning();
 +  void StopKeepingRunning();
    void SetFractionalScaleManager(wp_fractional_scale_manager_v1* aManager) {
      mFractionalScaleManager = aManager;
    }
-@@ -223,6 +227,7 @@
+@@ -223,6 +227,8 @@
    zwp_linux_dmabuf_v1* mDmabuf = nullptr;
    xdg_activation_v1* mXdgActivation = nullptr;
    org_kde_kwin_appmenu_manager* mAppMenuManager = nullptr;
++  uint32_t mBandeAppGlobal = 0;
 +  bande_app_v1* mBandeApp = nullptr;
    wp_fractional_scale_manager_v1* mFractionalScaleManager = nullptr;
    xx_fractional_scale_manager_v2* mFractionalScaleManagerV2 = nullptr;
@@ -43,12 +44,10 @@ Last-Update: 2026-11-25
  #include "nsLayoutUtils.h"
  #include "nsWindow.h"
  #include "wayland-proxy.h"
-@@ -526,6 +529,70 @@
- void nsWaylandDisplay::SetAppMenuManager(
-     org_kde_kwin_appmenu_manager* aAppMenuManager) {
+@@ -528,6 +531,72 @@
    mAppMenuManager = aAppMenuManager;
-+}
-+
+ }
+ 
 +static void NotifyBandeApp(const nsAString& aRequest) {
 +  if (nsCOMPtr<nsIObserverService> observers =
 +          mozilla::services::GetObserverService()) {
@@ -94,35 +93,37 @@ Last-Update: 2026-11-25
 +    bande_app_kept_on_top,
 +};
 +
-+void nsWaylandDisplay::SetBandeApp(bande_app_v1* aApp) {
-+  mBandeApp = aApp;
-+  bande_app_v1_add_listener(mBandeApp, &bande_app_listener, this);
-+}
-+
 +bool nsWaylandDisplay::KeepRunning() {
-+  if (!mBandeApp) {
++  if (!mBandeAppGlobal) {
 +    return false;
++  }
++  if (!mBandeApp) {
++    mBandeApp = WaylandRegistryBind<bande_app_v1>(
++        mRegistry, mBandeAppGlobal, &bande_app_v1_interface,
++        BANDE_APP_V1_SESSION_ENDING_SINCE_VERSION);
++    bande_app_v1_add_listener(mBandeApp, &bande_app_listener, this);
 +  }
 +  bande_app_v1_keep_running(mBandeApp, gdk_get_program_class());
 +  wl_display_flush(mDisplay);
++  NotifyBandeApp(u"kept"_ns);
 +  return true;
 +}
 +
 +void nsWaylandDisplay::StopKeepingRunning() {
 +  MozClearPointer(mBandeApp, bande_app_v1_destroy);
 +  wl_display_flush(mDisplay);
- }
- 
++}
++
  void nsWaylandDisplay::SetFixes(wl_fixes* aFixes) { mFixes = aFixes; }
-@@ -861,6 +928,11 @@
+ 
+ void nsWaylandDisplay::SetCMSupportedFeature(uint32_t aFeature) {
+@@ -861,6 +930,9 @@
          registry, id, &wl_seat_interface,
          MIN(version, WL_POINTER_AXIS_VALUE120_SINCE_VERSION));
      display->SetSeat(seat, id);
 +  } else if (iface.EqualsLiteral("bande_app_v1") &&
 +             version >= BANDE_APP_V1_SESSION_ENDING_SINCE_VERSION) {
-+    display->SetBandeApp(WaylandRegistryBind<bande_app_v1>(
-+        registry, id, &bande_app_v1_interface,
-+        BANDE_APP_V1_SESSION_ENDING_SINCE_VERSION));
++    display->SetBandeApp(id);
    } else if (iface.EqualsLiteral("wp_fractional_scale_manager_v1")) {
      auto* manager = WaylandRegistryBind<wp_fractional_scale_manager_v1>(
          registry, id, &wp_fractional_scale_manager_v1_interface, 1);
@@ -146,12 +147,10 @@ Last-Update: 2026-11-25
      "fractional-scale-v1-client-protocol.h",
 --- a/widget/gtk/WidgetUtilsGtk.h
 +++ b/widget/gtk/WidgetUtilsGtk.h
-@@ -84,6 +84,11 @@
+@@ -84,6 +84,9 @@
  
  bool IsCancelledGError(GError* aGError);
  
-+// Asks the desktop to list the browser as running without windows, until it
-+// is told to stop. False where the desktop cannot.
 +bool KeepRunningWithoutWindows();
 +void StopKeepingRunning();
 +
@@ -191,19 +190,19 @@ Last-Update: 2026-11-25
  #include "nsAppDirectoryServiceDefs.h"
  
  #if defined(XP_WIN)
-@@ -444,6 +447,12 @@
-       ExitLastWindowClosingSurvivalArea();
- #elif defined(XP_WIN)
+@@ -446,6 +449,12 @@
        if (mAllowWindowless) {
-+        ExitLastWindowClosingSurvivalArea();
-+      }
+         ExitLastWindowClosingSurvivalArea();
+       }
 +#elif defined(MOZ_WIDGET_GTK)
 +      if (mKeptRunning) {
 +        mKeptRunning = false;
 +        mozilla::widget::StopKeepingRunning();
-         ExitLastWindowClosingSurvivalArea();
-       }
++        ExitLastWindowClosingSurvivalArea();
++      }
  #endif
+       if (obsService)
+         obsService->NotifyObservers(nullptr, "quit-application-granted",
 @@ -806,6 +815,13 @@
    } else if (!strcmp(aTopic, "sessionstore-windows-restored")) {
      StartupTimeline::Record(StartupTimeline::SESSION_RESTORED);
@@ -230,6 +229,28 @@ Last-Update: 2026-11-25
    int32_t mConsiderQuitStopper;  // if > 0, Quit(eConsiderQuit) fails
    bool mRunning;                 // Have we started the main event loop?
    bool mShuttingDown;            // Quit method reentrancy check
+--- a/toolkit/content/globalOverlay.js
++++ b/toolkit/content/globalOverlay.js
+@@ -19,12 +19,17 @@
+       }
+     }
+ 
++    let { BandeApp } = ChromeUtils.importESModule(
++      "resource:///modules/BandeApp.sys.mjs"
++    );
++    let quits = windowCount == 1 && !BandeApp.keepsRunning;
++
+     // If we're down to the last window and someone tries to shut down, check to make sure we can!
+-    if (windowCount == 1 && !canQuitApplication("lastwindow", aSource)) {
++    if (quits && !canQuitApplication("lastwindow", aSource)) {
+       return false;
+     }
+     if (
+-      windowCount != 1 &&
++      !quits &&
+       typeof aPromptFunction == "function" &&
+       !aPromptFunction()
+     ) {
 --- a/browser/components/moz.build
 +++ b/browser/components/moz.build
 @@ -110,6 +110,7 @@
@@ -252,7 +273,7 @@ Last-Update: 2026-11-25
  category browser-first-window-ready resource://gre/modules/PageThumbs.sys.mjs PageThumbs.init
 --- /dev/null
 +++ b/browser/components/BandeApp.sys.mjs
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,130 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -270,6 +291,7 @@ Last-Update: 2026-11-25
 +const RELEASE_MEMORY_MS = [5000, 60000];
 +
 +export const BandeApp = {
++  keepsRunning: false,
 +  _sessionEnding: false,
 +  _releasing: [],
 +
@@ -282,7 +304,9 @@ Last-Update: 2026-11-25
 +  observe(_subject, topic, data) {
 +    switch (topic) {
 +      case "bande-app":
-+        this._handle(...data.split(" "));
++        Services.tm.dispatchToMainThread(() =>
++          this._handle(...data.split(" "))
++        );
 +        break;
 +      case "xul-window-destroyed":
 +        this._releaseMemorySoon();
@@ -295,6 +319,9 @@ Last-Update: 2026-11-25
 +
 +  _handle(request, modifiers, character) {
 +    switch (request) {
++      case "kept":
++        this.keepsRunning = true;
++        break;
 +      case "reopen":
 +        this.openWindow();
 +        break;
@@ -311,13 +338,26 @@ Last-Update: 2026-11-25
 +  },
 +
 +  _quit() {
-+    if (!this._sessionEnding) {
-+      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
++    if (this._sessionEnding) {
++      this._sessionEnding = false;
++      this._quitKeepingWindows();
 +      return;
 +    }
-+    if (Services.wm.getMostRecentWindow("navigator:browser")) {
++    const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(
++      Ci.nsISupportsPRBool
++    );
++    Services.obs.notifyObservers(cancel, "quit-application-requested");
++    if (!cancel.data) {
++      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
++    }
++  },
++
++  _quitKeepingWindows() {
++    const windows = [...Services.wm.getEnumerator("navigator:browser")];
++    if (windows.length) {
 +      Services.prefs.setBoolPref("browser.sessionstore.resume_session_once", true);
 +    }
++    windows.forEach(window => (window.skipNextCanClose = true));
 +    Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
 +  },
 +

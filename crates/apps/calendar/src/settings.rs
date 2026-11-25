@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use bande_app_settings::{Stored, flag, pairs};
+use bande_app_settings::{Stored, flag, pairs, settings_folder};
 use bande_inbox::Outbox;
 use jiff::civil::Weekday;
 
@@ -65,6 +65,14 @@ fn every(minutes: u32) -> Option<Duration> {
 }
 
 impl CalendarSettings {
+    /// As they are stored now.
+    pub fn current() -> Self {
+        settings_folder()
+            .as_deref()
+            .map(Self::load)
+            .unwrap_or_default()
+    }
+
     pub fn refresh(&self) -> Option<Duration> {
         every(self.refresh_minutes)
     }

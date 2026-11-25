@@ -7,6 +7,7 @@ mod imip;
 mod input;
 mod inspector;
 mod naming;
+mod outside;
 mod paint;
 pub mod painter;
 mod panel;
@@ -908,6 +909,7 @@ impl CalendarView {
                             sync_token: None,
                             refreshed: None,
                             opened: false,
+                            shared: false,
                         });
                     }
                 }
@@ -1454,27 +1456,12 @@ impl CalendarView {
     }
 
     pub(crate) fn default_calendar(&self) -> Option<usize> {
-        let usable = |index: &usize| {
-            let info = &self.library.calendars[*index].info;
-            !info.read_only && info.visible
-        };
+        let last = self
+            .selected
+            .as_ref()
+            .map(|selected| selected.calendar.as_str());
         self.library
-            .calendar_index(&self.settings.default_calendar)
-            .filter(usable)
-            .or_else(|| {
-                self.selected
-                    .as_ref()
-                    .and_then(|selected| self.library.calendar_index(&selected.calendar))
-                    .filter(usable)
-            })
-            .or_else(|| {
-                self.library
-                    .writable()
-                    .find(|(index, calendar)| usable(index) && calendar.info.url.is_some())
-                    .map(|(index, _)| index)
-            })
-            .or_else(|| self.library.writable().map(|(index, _)| index).find(usable))
-            .or_else(|| self.library.writable().map(|(index, _)| index).next())
+            .default_calendar(&self.settings.default_calendar, last)
     }
 
     pub(crate) fn selection_of(&self, found: &Found) -> Selection {
@@ -1674,10 +1661,17 @@ impl CalendarView {
                 self.settle(found.calendar, &object, &mut kept);
                 self.library.put_object(found.calendar, kept);
             }
-            None => self.library.remove_object(found.calendar, found.object),
+            None => self.trash(found.calendar, found.object),
         }
         self.selected = None;
         self.requests.push(Request::Changed);
+    }
+
+    fn trash(&mut self, calendar: usize, object: usize) {
+        if let Err(error) = self.library.trash_object(calendar, object) {
+            tracing::warn!("cannot keep the deleted event: {error}");
+            self.library.remove_object(calendar, object);
+        }
     }
 
     pub(crate) fn apply_reschedule(
@@ -1760,14 +1754,7 @@ impl CalendarView {
     }
 
     pub(crate) fn me(&self, calendar: usize) -> Option<Vec<String>> {
-        let info = &self.library.calendars.get(calendar)?.info;
-        match &self.library.account(&info.account)?.kind {
-            AccountKind::CalDav { addresses, .. } if !addresses.is_empty() => {
-                Some(addresses.clone())
-            }
-            AccountKind::CalDav { user, .. } if user.contains('@') => Some(vec![user.clone()]),
-            _ => None,
-        }
+        self.library.me(calendar)
     }
 
     pub(crate) fn answer(&mut self, found: &Found, index: usize) {

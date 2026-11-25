@@ -9,6 +9,8 @@ pub struct RemoteAddressBook {
     pub ctag: Option<String>,
     pub sync_token: Option<String>,
     pub read_only: bool,
+    /// Others can read it.
+    pub shared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,13 +42,14 @@ impl Client {
     }
 
     pub fn address_books(&self, home: &str) -> Result<Vec<RemoteAddressBook>, Error> {
-        let body = xml::propfind(&[
-            "d:resourcetype",
+        let mut props = xml::SHARING.to_vec();
+        props.extend([
             "d:displayname",
             "cs:getctag",
             "d:sync-token",
             "d:current-user-privilege-set",
         ]);
+        let body = xml::propfind(&props);
         let (url, status) = self.multistatus("PROPFIND", home, "1", &body)?;
         Ok(status
             .entries
@@ -66,6 +69,7 @@ impl Client {
                     ctag: entry.text(CALSERVER, "getctag").map(str::to_owned),
                     sync_token: entry.text(DAV, "sync-token").map(str::to_owned),
                     read_only: entry.read_only(),
+                    shared: entry.shared(&url),
                     url: book_url,
                 }
             })

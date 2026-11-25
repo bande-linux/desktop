@@ -21,7 +21,7 @@ fn find_a_time_skips_what_the_server_says_is_busy() {
     let found = client.discover_calendars(server.url()).unwrap();
     assert_eq!(found.addresses, ["jane@bande.test"]);
     let calendar = &found.calendars[0];
-    assert!(!calendar.read_only);
+    assert!(!calendar.read_only && !calendar.shared);
     let event = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\nBEGIN:VEVENT\r\nUID:busy\r\n\
 DTSTAMP:20261101T000000Z\r\nDTSTART:20261124T100000Z\r\nDTEND:20261124T110000Z\r\n\
 SUMMARY:Review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";

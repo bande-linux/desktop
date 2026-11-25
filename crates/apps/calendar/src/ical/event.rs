@@ -12,6 +12,8 @@ use bande_content_lines::{
 };
 
 pub(super) const PRODUCT: &str = "-//Bande//Calendar 0.1//EN";
+const FROM_OUTSIDE: &str = "-//Bande//Calendar 0.1 import//EN";
+const PRODUCT_PROPERTY: &str = "PRODID";
 
 const MANAGED: [&str; 15] = [
     "UID",
@@ -56,6 +58,13 @@ impl Alarm {
             description: String::new(),
             component: Component::new("VALARM"),
         }
+    }
+
+    /// Whether it tells the person here, and is not a mail.
+    pub fn is_shown(&self) -> bool {
+        ["DISPLAY", "AUDIO"]
+            .iter()
+            .any(|action| self.action.eq_ignore_ascii_case(action))
     }
 
     fn parse(component: &Component) -> Option<Self> {
@@ -351,10 +360,32 @@ impl CalendarObject {
     pub fn new(event: Event) -> Self {
         let mut calendar = Component::new("VCALENDAR");
         calendar.push(Property::new("VERSION", "2.0"));
-        calendar.push(Property::new("PRODID", PRODUCT));
+        calendar.push(Property::new(PRODUCT_PROPERTY, PRODUCT));
         Self {
             calendar,
             events: vec![event],
+        }
+    }
+
+    /// Whether the person wrote it in Calendar.
+    pub fn made_here(&self) -> bool {
+        self.calendar.value(PRODUCT_PROPERTY).map(str::trim) == Some(PRODUCT)
+    }
+
+    /// Marks it as written by someone else.
+    pub fn mark_from_outside(&mut self) {
+        if self.made_here() {
+            self.calendar
+                .properties
+                .retain(|property| property.name != PRODUCT_PROPERTY);
+            self.calendar
+                .push(Property::new(PRODUCT_PROPERTY, FROM_OUTSIDE));
+        }
+    }
+
+    pub fn set_uid(&mut self, uid: &str) {
+        for event in &mut self.events {
+            uid.clone_into(&mut event.uid);
         }
     }
 

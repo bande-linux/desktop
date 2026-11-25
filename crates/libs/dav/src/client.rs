@@ -21,6 +21,15 @@ pub struct RemoteCalendar {
     pub ctag: Option<String>,
     pub sync_token: Option<String>,
     pub read_only: bool,
+    /// Others can read it.
+    pub shared: bool,
+}
+
+/// What a collection says about itself at a sync.
+pub(crate) struct Collection {
+    pub ctag: Option<String>,
+    pub sync_token: Option<String>,
+    pub shared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -339,8 +348,8 @@ impl Client {
     }
 
     pub fn calendars(&self, home: &str) -> Result<Vec<RemoteCalendar>, Error> {
-        let body = xml::propfind(&[
-            "d:resourcetype",
+        let mut props = xml::SHARING.to_vec();
+        props.extend([
             "d:displayname",
             "ic:calendar-color",
             "cs:getctag",
@@ -348,6 +357,7 @@ impl Client {
             "d:current-user-privilege-set",
             "c:supported-calendar-component-set",
         ]);
+        let body = xml::propfind(&props);
         let (url, status) = self.multistatus("PROPFIND", home, "1", &body)?;
         Ok(status
             .entries
@@ -383,31 +393,28 @@ impl Client {
                     ctag: entry.text(CALSERVER, "getctag").map(str::to_owned),
                     sync_token: entry.text(DAV, "sync-token").map(str::to_owned),
                     read_only,
+                    shared: entry.shared(&url),
                     url: calendar_url,
                 }
             })
             .collect())
     }
 
-    pub fn collection_tags(
-        &self,
-        calendar: &str,
-    ) -> Result<(Option<String>, Option<String>), Error> {
-        let (_, status) = self.multistatus(
-            "PROPFIND",
-            calendar,
-            "0",
-            &xml::propfind(&["cs:getctag", "d:sync-token"]),
-        )?;
+    pub(crate) fn collection(&self, url: &str) -> Result<Collection, Error> {
+        let mut props = xml::SHARING.to_vec();
+        props.extend(["cs:getctag", "d:sync-token"]);
+        let (url, status) = self.multistatus("PROPFIND", url, "0", &xml::propfind(&props))?;
         let entry = status.entries.first();
-        Ok((
+        let text = |namespace, name| {
             entry
-                .and_then(|entry| entry.text(CALSERVER, "getctag"))
-                .map(str::to_owned),
-            entry
-                .and_then(|entry| entry.text(DAV, "sync-token"))
-                .map(str::to_owned),
-        ))
+                .and_then(|entry| entry.text(namespace, name))
+                .map(str::to_owned)
+        };
+        Ok(Collection {
+            ctag: text(CALSERVER, "getctag"),
+            sync_token: text(DAV, "sync-token"),
+            shared: entry.is_some_and(|entry| entry.shared(&url)),
+        })
     }
 
     /// What changed since `token`, or everything without one, asking again for as long as the

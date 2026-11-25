@@ -1,6 +1,12 @@
 use std::io::Read;
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
+
+const REFERENCES_FILE: &str = "references";
+const SECRET: usize = 72;
+const TOKEN_BYTES: usize = 16;
+
 /// A new random UID (an RFC 9562 version 4 UUID).
 pub fn new_uid() -> String {
     let mut bytes = [0u8; 16];
@@ -66,5 +72,40 @@ pub fn read_or_set_aside<T: serde::de::DeserializeOwned>(file: &Path) -> Option<
             }
             None
         }
+    }
+}
+
+/// Makes the tokens that name the resources of a store to other programs: the same for the same
+/// resource, and telling nothing about it.
+#[derive(Debug, Clone)]
+pub struct References {
+    secret: String,
+}
+
+impl References {
+    /// Those of the store in `folder`.
+    pub fn of(folder: &Path) -> std::io::Result<Self> {
+        let file = folder.join(REFERENCES_FILE);
+        match std::fs::read_to_string(&file) {
+            Ok(secret) if secret.len() == SECRET => return Ok(Self { secret }),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let secret = format!("{}{}", new_uid(), new_uid());
+        bande_xdg::replace_private_file(&file, &secret)?;
+        Ok(Self { secret })
+    }
+
+    pub fn token(&self, collection: &str, uid: &str) -> String {
+        let mut digest = Sha256::new();
+        for part in [self.secret.as_str(), collection, uid] {
+            digest.update(part.len().to_le_bytes());
+            digest.update(part);
+        }
+        digest.finalize()[..TOKEN_BYTES]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 }

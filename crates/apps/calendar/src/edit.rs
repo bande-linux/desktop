@@ -1,10 +1,14 @@
+use jiff::SignedDuration;
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 
 use crate::ical::{
-    Alarm, CalendarObject, DaySpec, Duration, Event, Frequency, InstanceKey, Moment, Rule, Trigger,
+    Alarm, CalendarObject, DaySpec, Duration, Event, Frequency, InstanceKey, Moment, Occurrence,
+    Rule, Trigger,
 };
 use crate::store::new_uid;
+
+const SECOND: SignedDuration = SignedDuration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -182,10 +186,7 @@ impl Alert {
     ];
 
     pub fn of(alarms: &[Alarm], all_day: bool) -> Self {
-        let mut shown = alarms.iter().filter(|alarm| {
-            alarm.action.eq_ignore_ascii_case("DISPLAY")
-                || alarm.action.eq_ignore_ascii_case("AUDIO")
-        });
+        let mut shown = alarms.iter().filter(|alarm| alarm.is_shown());
         let Some(first) = shown.next() else {
             return Self::None;
         };
@@ -570,6 +571,141 @@ pub fn apply_details(
     }
     if let Some((name, zone)) = moved {
         rezone(&mut object, target, &name, &zone, local);
+    }
+    object
+}
+
+/// Divides a series in what is before the occurrence at `key` and what begins with it, under a UID
+/// of its own; `None` when it is the first.
+pub fn split(
+    object: &CalendarObject,
+    key: InstanceKey,
+    local: &TimeZone,
+) -> Option<(CalendarObject, CalendarObject)> {
+    let master = object.master()?;
+    let at = moment_of(key, &master.start);
+    let instant = at.timestamp(local);
+    if instant <= master.start.timestamp(local) {
+        return None;
+    }
+    let is_before = |moment: &Moment| moment.timestamp(local) < instant;
+    let (mut earlier, mut later) = (object.clone(), object.clone());
+    let mut before = 0;
+    if let Some(rule) = &master.rule {
+        let latest = at.to_zoned(&master.start.zone(local)).datetime();
+        rule.expand(&master.start, local, latest, |moment| {
+            let counts = is_before(moment);
+            before += u32::from(counts);
+            counts
+        });
+    }
+    earlier
+        .events
+        .retain(|event| event.recurrence_id.as_ref().is_none_or(is_before));
+    let first = earlier.master_mut()?;
+    first.exdates.retain(is_before);
+    first.rdates.retain(is_before);
+    if let Some(rule) = &mut first.rule {
+        rule.count = None;
+        rule.until = Some(match &at {
+            Moment::Date(day) => Moment::Date(day.yesterday().ok()?),
+            Moment::Floating(wall) => Moment::Floating(wall.checked_sub(SECOND).ok()?),
+            Moment::Zoned { .. } => Moment::utc(instant.checked_sub(SECOND).ok()?),
+        });
+    }
+    later.events.retain(|event| {
+        event
+            .recurrence_id
+            .as_ref()
+            .is_none_or(|moment| !is_before(moment))
+    });
+    later.set_uid(&new_uid());
+    let second = later.master_mut()?;
+    let length = second.length(local);
+    second.end = at.add(&length);
+    second.start = at;
+    second.sequence = 0;
+    second.exdates.retain(|moment| !is_before(moment));
+    second.rdates.retain(|moment| !is_before(moment));
+    if let Some(count) = second.rule.as_mut().and_then(|rule| rule.count.as_mut()) {
+        *count = count.saturating_sub(before).max(1);
+    }
+    Some((earlier, later))
+}
+
+/// What to change of an event; what is absent stays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Changes {
+    pub title: Option<String>,
+    pub place: Option<String>,
+    pub notes: Option<String>,
+    pub url: Option<String>,
+    /// Start and end, and whether they are whole days.
+    pub times: Option<(DateTime, DateTime, bool)>,
+    pub rule: Option<Option<Rule>>,
+    pub alarms: Option<Vec<Alarm>>,
+    pub guests: Option<Vec<String>>,
+}
+
+impl Changes {
+    fn apply(&self, event: &mut Event, me: &[String]) {
+        for (text, new) in [
+            (&mut event.summary, &self.title),
+            (&mut event.location, &self.place),
+            (&mut event.description, &self.notes),
+            (&mut event.url, &self.url),
+        ] {
+            if let Some(new) = new {
+                text.clone_from(new);
+            }
+        }
+        if let Some(alarms) = &self.alarms {
+            event.alarms.retain(|alarm| !alarm.is_shown());
+            event.alarms.extend(alarms.iter().cloned());
+        }
+        if let Some(guests) = &self.guests {
+            crate::invite::set_guests(event, me, guests);
+        }
+        if let Some(rule) = &self.rule
+            && event.recurrence_id.is_none()
+        {
+            event.rule.clone_from(rule);
+        }
+    }
+}
+
+/// Makes `changes` to the occurrence `found`, or to its whole series.
+pub fn change(
+    object: &CalendarObject,
+    found: &Occurrence,
+    changes: &Changes,
+    scope: Scope,
+    me: &[String],
+    local: &TimeZone,
+) -> CalendarObject {
+    let master = object
+        .events
+        .iter()
+        .position(|event| event.recurrence_id.is_none());
+    let index = match scope {
+        Scope::Series => master.unwrap_or(found.event),
+        Scope::Occurrence => found.event,
+    };
+    let excepted = scope == Scope::Occurrence && found.recurring && Some(index) == master;
+    let mut object = match (changes.times, excepted) {
+        (None, false) => object.clone(),
+        (times, _) => {
+            let (start, end, all_day) =
+                times.unwrap_or((found.start.datetime(), found.end.datetime(), found.all_day));
+            reschedule(object, index, found.key, start, end, all_day, scope, local)
+        }
+    };
+    let target = match excepted {
+        true => object.events.len().checked_sub(1),
+        false => Some(index),
+    };
+    if let Some(event) = target.and_then(|target| object.events.get_mut(target)) {
+        changes.apply(event, me);
     }
     object
 }

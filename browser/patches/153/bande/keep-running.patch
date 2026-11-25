@@ -263,17 +263,17 @@ Last-Update: 2026-11-25
      "distribution.sys.mjs",
 --- a/browser/components/BrowserComponents.manifest
 +++ b/browser/components/BrowserComponents.manifest
-@@ -95,6 +95,7 @@
+@@ -11,6 +11,7 @@
  
- # App startup consumers
  
-+category browser-first-window-ready resource:///modules/BandeApp.sys.mjs BandeApp.init
- category browser-first-window-ready resource:///modules/ContentCrashHandlers.sys.mjs TabCrashHandler.init
- category browser-first-window-ready resource:///modules/ProcessHangMonitor.sys.mjs ProcessHangMonitor.init
- category browser-first-window-ready resource://gre/modules/PageThumbs.sys.mjs PageThumbs.init
+ # Browser global components initializing before UI startup
++category browser-before-ui-startup resource:///modules/BandeApp.sys.mjs BandeApp.init
+ category browser-before-ui-startup resource:///modules/sessionstore/SessionStore.sys.mjs SessionStore.init
+ category browser-before-ui-startup resource:///modules/BuiltInThemes.sys.mjs BuiltInThemes.maybeInstallActiveBuiltInTheme
+ #ifdef MOZ_NORMANDY
 --- /dev/null
 +++ b/browser/components/BandeApp.sys.mjs
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,131 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -281,6 +281,7 @@ Last-Update: 2026-11-25
 +const lazy = {};
 +
 +ChromeUtils.defineESModuleGetters(lazy, {
++  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 +  SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
 +  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
 +  setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -354,7 +355,7 @@ Last-Update: 2026-11-25
 +
 +  _quitKeepingWindows() {
 +    const windows = [...Services.wm.getEnumerator("navigator:browser")];
-+    if (windows.length) {
++    if (windows.some(window => !lazy.PrivateBrowsingUtils.isWindowPrivate(window))) {
 +      Services.prefs.setBoolPref("browser.sessionstore.resume_session_once", true);
 +    }
 +    windows.forEach(window => (window.skipNextCanClose = true));

@@ -2,11 +2,11 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 use bande_sync::{
-    Backend, Capabilities, Condition, Disk, Fault, Here, Listed, Meta, Result, Staged, Stamp,
+    Backend, Capabilities, Condition, Disk, Fault, Here, Listed, Meta, OWN, Result, Staged, Stamp,
     There, Version,
 };
 
-use super::tree::{Content, Entry, File};
+use super::tree::{Content, Entry, File, Trashed};
 use super::world::{SERVER, Shared, World};
 
 pub struct SimDisk {
@@ -162,6 +162,7 @@ impl Disk for SimDisk {
 
     fn list(&self, folder: &str) -> Result<Listed> {
         self.step(|world| {
+            world.may_read(self.actor, folder)?;
             if world.faults.other_root[self.actor] {
                 return match folder {
                     "" => Ok(Listed::default()),
@@ -181,10 +182,8 @@ impl Disk for SimDisk {
                 .into_iter()
                 .map(|(name, entry)| (name, here(world, self.actor, entry)))
                 .collect::<Vec<_>>();
-            if world.faults.on && !items.is_empty() && world.random.chance(30) {
-                let missed = world.random.below(items.len());
-                let missed = items.remove(missed);
-                world.note(|| format!("{} misses {} in {folder}", self.actor, missed.0));
+            if let Some(missed) = world.misses(self.actor, folder, items.len()) {
+                items.remove(missed);
             }
             Ok(Listed {
                 items,
@@ -195,6 +194,7 @@ impl Disk for SimDisk {
 
     fn look(&self, path: &str) -> Result<Option<Here>> {
         self.step(|world| {
+            world.may_reach(self.actor, path)?;
             world.write_twice(self.actor, path);
             let tree = &world.disks[self.actor];
             Ok(tree.entry(path).map(|entry| here(world, self.actor, entry)))
@@ -203,16 +203,18 @@ impl Disk for SimDisk {
 
     fn read(&self, path: &str) -> Result<Box<dyn Read + '_>> {
         let inode = self.step(|world| {
+            world.may_read(self.actor, path)?;
             if world.faults.other_root[self.actor] {
-                return None;
+                return Ok(None);
             }
-            world.disks[self.actor].inode(path)
-        });
+            Ok::<_, Fault>(world.disks[self.actor].inode(path))
+        })?;
         self.reader(inode)
     }
 
     fn create(&self, path: &str) -> Result<Box<dyn Staged + '_>> {
         self.step(|world| {
+            world.may_reach(self.actor, path)?;
             world.disk_full(self.actor)?;
             world.engine_changes(self.actor, &[path], "create");
             world.disks[self.actor].need_parent(path)?;
@@ -254,11 +256,18 @@ impl Disk for SimDisk {
     }
 
     fn exchange(&self, one: &str, other: &str) -> Result<()> {
-        self.step(|world| world.disk_exchange(self.actor, one, other))
+        self.step(|world| {
+            world.may_reach(self.actor, other)?;
+            world.disk_exchange(self.actor, one, other)
+        })
     }
 
     fn rename(&self, from: &str, to: &str) -> Result<()> {
-        self.step(|world| world.disk_rename(self.actor, from, to))
+        self.step(|world| {
+            world.may_reach(self.actor, from)?;
+            world.may_reach(self.actor, to)?;
+            world.disk_rename(self.actor, from, to)
+        })
     }
 
     fn remove_file(&self, path: &str) -> Result<()> {
@@ -267,6 +276,7 @@ impl Disk for SimDisk {
 
     fn remove_folder(&self, path: &str) -> Result<()> {
         self.step(|world| {
+            world.may_reach(self.actor, path)?;
             world.engine_changes(self.actor, &[path], "remove folder");
             let tree = &mut world.disks[self.actor];
             if tree.entry(path) != Some(Entry::Folder) {
@@ -282,17 +292,29 @@ impl Disk for SimDisk {
 
     fn make_folder(&self, path: &str) -> Result<()> {
         self.step(|world| {
+            world.may_reach(self.actor, path)?;
             world.engine_changes(self.actor, &[path], "make folder");
             world.disks[self.actor].add(path, Entry::Folder)
         })
     }
 
     fn flush(&self, path: &str) -> Result<()> {
-        self.step(|world| world.disk_flush(self.actor, path))
+        self.step(|world| {
+            world.may_read(self.actor, path)?;
+            world.disk_flush(self.actor, path)
+        })
+    }
+
+    fn flush_files(&self, paths: &[&str]) -> Result<()> {
+        paths.iter().try_for_each(|path| {
+            self.flush(path)?;
+            self.flush(super::tree::parent(path))
+        })
     }
 
     fn written_to(&self, path: &str) -> Result<Option<bool>> {
         self.step(|world| {
+            world.may_read(self.actor, path)?;
             let file = world.disks[self.actor].file(path).ok_or(Fault::Missing)?;
             Ok(world.leases.then_some(file.writers > 0))
         })
@@ -300,14 +322,29 @@ impl Disk for SimDisk {
 
     fn trash(&self, path: &str) -> Result<u64> {
         self.step(|world| {
+            world.may_reach(self.actor, path)?;
+            let staged = world.disks[self.actor].children(OWN).len() > 1;
+            if !staged && world.is_steady(self.actor, SERVER, path) {
+                world.violate(format!(
+                    "{} removed {path} here, which is there",
+                    self.actor
+                ));
+            }
             world.engine_changes(self.actor, &[path], "trash");
-            let inode = world.disks[self.actor].inode(path).ok_or(Fault::Missing)?;
-            world.disks[self.actor].take_out(path);
+            let items = world.disks[self.actor].take_out(path);
+            if items.is_empty() {
+                return Err(Fault::Missing);
+            }
             let token = world.number();
-            world.disks[self.actor]
-                .trash
-                .push((token, inode, path.to_owned()));
-            world.inode_changed(self.actor, inode, None);
+            let trashed = Trashed {
+                token,
+                path: path.to_owned(),
+                items,
+            };
+            if let Some(inode) = trashed.inode() {
+                world.inode_changed(self.actor, inode, None);
+            }
+            world.disks[self.actor].trash.push(trashed);
             Ok(token)
         })
     }
@@ -315,45 +352,47 @@ impl Disk for SimDisk {
     fn last_trashed(&self, path: &str) -> Result<Option<u64>> {
         self.step(|world| {
             let tree = &world.disks[self.actor];
-            let last = tree.trash.iter().rposition(|item| item.2 == path);
-            Ok(last.map(|last| tree.trash[last].0))
+            let last = tree.trash.iter().rposition(|item| item.path == path);
+            Ok(last.map(|last| tree.trash[last].token))
         })
     }
 
     fn trashed_written_to(&self, trashed: &u64) -> Result<Option<bool>> {
         self.step(|world| {
-            let tree = &world.disks[self.actor];
-            let inode = tree.trash.iter().find(|(token, ..)| token == trashed);
-            let file = inode.and_then(|(_, inode, _)| tree.files.get(inode));
+            let inode = world.trashed(self.actor, *trashed)?;
+            let file = world.disks[self.actor].files.get(&inode);
             let writers = file.ok_or(Fault::Missing)?.writers;
             Ok(world.leases.then_some(writers > 0))
         })
     }
 
     fn read_trashed<'a>(&'a self, trashed: &'a u64) -> Result<Box<dyn Read + 'a>> {
-        let inode = self.step(|world| {
-            let tree = &world.disks[self.actor];
-            tree.trash
-                .iter()
-                .find(|(token, ..)| token == trashed)
-                .map(|(_, inode, _)| *inode)
-        });
-        self.reader(inode)
+        let inode = self.step(|world| world.trashed(self.actor, *trashed))?;
+        self.reader(Some(inode))
     }
 
     fn restore(&self, trashed: &u64, to: &str) -> Result<()> {
         self.step(|world| {
+            world.may_reach(self.actor, to)?;
             world.engine_changes(self.actor, &[to], "restore");
             let tree = &mut world.disks[self.actor];
             let at = tree
                 .trash
                 .iter()
-                .position(|(token, ..)| token == trashed)
+                .position(|item| item.token == *trashed)
                 .ok_or(Fault::Missing)?;
-            let inode = tree.trash[at].1;
-            tree.add(to, Entry::File(inode))?;
-            tree.trash.remove(at);
-            world.inode_changed(self.actor, inode, None);
+            tree.need_parent(to)?;
+            if tree.entry(to).is_some() {
+                return Err(Fault::Exists);
+            }
+            let item = tree.trash.remove(at);
+            for (path, entry) in &item.items {
+                let path = format!("{to}{}", &path[item.path.len()..]);
+                tree.names.insert(path, *entry);
+            }
+            if let Some(inode) = item.inode() {
+                world.inode_changed(self.actor, inode, None);
+            }
             Ok(())
         })
     }
@@ -410,6 +449,7 @@ impl Backend for SimBackend {
                         _ => Err(Fault::Missing),
                     };
                 }
+                world.may_read(SERVER, folder)?;
                 if world.server.entry(folder) != Some(Entry::Folder) {
                     return Err(Fault::Missing);
                 }
@@ -417,12 +457,16 @@ impl Backend for SimBackend {
                     return Err(Fault::Denied);
                 }
                 world.write_twice_there(folder);
-                Ok(world
+                let mut items = world
                     .server
                     .children(folder)
                     .into_iter()
                     .map(|(name, entry)| (name, there(world, entry)))
-                    .collect())
+                    .collect::<Vec<_>>();
+                if let Some(missed) = world.misses(self.actor, folder, items.len()) {
+                    items.remove(missed);
+                }
+                Ok(items)
             },
         )
     }
@@ -434,21 +478,24 @@ impl Backend for SimBackend {
                 if world.faults.server_hidden {
                     return Ok(None);
                 }
+                world.may_reach(SERVER, path)?;
                 Ok(world.server.entry(path).map(|entry| there(world, entry)))
             },
         )
     }
 
     fn read(&self, path: &str, sink: &mut dyn Write) -> Result<Version> {
-        let (inode, before) = self.ask(
+        let (inode, before, start) = self.ask(
             || format!("read {path}"),
             |world| {
                 if world.faults.server_hidden {
                     return Err(Fault::Missing);
                 }
+                world.may_read(SERVER, path)?;
                 let inode = world.server.inode(path).ok_or(Fault::Missing)?;
                 let file = &world.server.files[&inode];
-                Ok((inode, version(world, file)))
+                let start = file.content[..file.content.len() / 2].to_vec();
+                Ok((inode, version(world, file), start))
             },
         )?;
         let (content, after) = self.ask(
@@ -468,7 +515,8 @@ impl Backend for SimBackend {
         if before != after {
             return Err(Fault::Changed);
         }
-        sink.write_all(&content)?;
+        sink.write_all(&start)?;
+        sink.write_all(&content[start.len()..])?;
         Ok(after)
     }
 
@@ -527,10 +575,10 @@ impl Backend for SimBackend {
     }
 
     fn rename(&self, from: &str, to: &str, replace: bool) -> Result<()> {
-        let late = !replace
-            && self
-                .shared
-                .step(self.actor, |world| world.rename_later(self.actor, from, to));
+        let late = self.shared.step(self.actor, |world| {
+            world.rename_later(self.actor, from, to, replace)
+                || !replace && world.rename_half(from, to)
+        });
         if late {
             return Err(Fault::Away);
         }

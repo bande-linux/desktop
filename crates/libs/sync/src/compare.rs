@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Bound;
 
-use crate::model::{Digest, Record, ancestors, is_within, parent};
+use crate::model::{Digest, Record, ancestors, is_within, name, parent};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Node {
@@ -264,6 +264,7 @@ pub fn compare(
     here: &Side,
     there: &Side,
     there_ignores_case: bool,
+    holds: impl Fn(&str) -> bool,
 ) -> Plan {
     let paths = records
         .keys()
@@ -335,6 +336,12 @@ pub fn compare(
         }
         if !placed(here, &made_here, needs_here) || !placed(there, &made_there, needs_there) {
             plan.again = true;
+            continue;
+        }
+        if let Some(to) = needs_there
+            && !holds(name(to))
+        {
+            plan.taken.push((to.to_owned(), to.to_owned()));
             continue;
         }
         if there_ignores_case && let Some(to) = needs_there {

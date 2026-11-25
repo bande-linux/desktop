@@ -103,14 +103,18 @@ impl Computer {
         )
     }
 
-    fn agreed(&self) -> BTreeSet<(u64, [u8; 32])> {
+    fn agreed(&self) -> BTreeSet<(u64, i64, [u8; 32])> {
         let mut statement = self
             .keeper
-            .prepare("SELECT inode, digest FROM records WHERE inode IS NOT NULL")
+            .prepare("SELECT inode, changed, digest FROM records WHERE inode IS NOT NULL")
             .unwrap();
         statement
             .query_map([], |row| {
-                Ok((row.get::<_, i64>(0)?.cast_unsigned(), row.get(1)?))
+                Ok((
+                    row.get::<_, i64>(0)?.cast_unsigned(),
+                    row.get(1)?,
+                    row.get(2)?,
+                ))
             })
             .unwrap()
             .collect::<rusqlite::Result<_>>()
@@ -212,6 +216,7 @@ impl Simulation {
         shared.starting(actor);
         shared.with(|world| {
             world.numbers.runs += 1;
+            world.begins(actor);
             world.note(|| format!("{actor} starts a run {look:?}"));
         });
         computer.running = Some(std::thread::spawn(move || {
@@ -234,6 +239,7 @@ impl Simulation {
         let Some(thread) = computer.running.take() else {
             return;
         };
+        self.shared.with(|world| world.steady[actor] = None);
         match thread.join() {
             Ok((pair, report)) => {
                 computer.pair = Some(pair);
@@ -390,7 +396,10 @@ impl Simulation {
                 } else {
                     self.computers[place].running.is_none()
                 };
-                if idle && let Some(backup) = &self.backups[place] {
+                if idle
+                    && self.world(|world| world.restores_backups)
+                    && let Some(backup) = &self.backups[place]
+                {
                     self.shared
                         .with(|world| world.restore_backup(place, backup));
                 }
@@ -402,7 +411,8 @@ impl Simulation {
                 }
             }
             77 => {
-                if self.computers[actor].running.is_none() {
+                let restores = self.world(|world| world.restores_databases);
+                if restores && self.computers[actor].running.is_none() {
                     self.computers[actor].pair = None;
                     if self.computers[actor].restore() {
                         self.world(|world| {
@@ -418,7 +428,7 @@ impl Simulation {
                 self.world(|world| world.time += jump);
             }
             81 => {
-                let jump = self.random.between(1, 20) * DAY;
+                let jump = self.random.between(1, 40) * DAY;
                 self.world(|world| world.time += jump);
             }
             82 => {
@@ -527,10 +537,17 @@ impl Simulation {
         }
         self.world(|world| {
             world.hurry_late();
-            for actor in 0..2 {
+            if world.random.chance(5000) {
+                world.unreadable.iter_mut().for_each(BTreeSet::clear);
+            }
+            let there = &world.server;
+            world.unreadable[SERVER].retain(|path| there.entry(path) == Some(Entry::Folder));
+            for place in [0, 1, SERVER] {
                 for _ in 0..40 {
-                    world.end_writing(actor);
+                    world.end_writing(place);
                 }
+            }
+            for actor in 0..2 {
                 while !world.disks[actor].hidden.is_empty() {
                     world.show(actor);
                 }
@@ -575,7 +592,24 @@ impl Simulation {
             };
         }
         self.compare_sides();
+        self.check_unreadable();
         self.check();
+    }
+
+    fn check_unreadable(&self) {
+        for actor in [0, 1] {
+            let held = &self.computers[actor].held;
+            self.world(|world| {
+                for path in &world.unreadable[actor].clone() {
+                    let told = held.iter().any(|(known, why)| {
+                        known == path && *why == Held::Unreadable || tree::within(path, known)
+                    });
+                    if world.disks[actor].entry(path) == Some(Entry::Folder) && !told {
+                        world.violate(format!("{actor} does not say {path} is unreadable"));
+                    }
+                }
+            });
+        }
     }
 
     fn view(&self, place: usize) -> BTreeMap<String, Option<(String, bool)>> {
@@ -583,11 +617,14 @@ impl Simulation {
             .computers
             .iter()
             .flat_map(|computer| &computer.held)
+            .filter(|(path, why)| {
+                *why != Held::Name || !self.world(|world| world.server.names.contains_key(path))
+            })
             .map(|(path, _)| path.clone())
             .collect::<Vec<_>>();
         let is_held = |path: &str| {
             held.iter()
-                .any(|held| held == path || tree::within(path, held))
+                .any(|held| held == path || tree::within(path, held) || tree::within(held, path))
         };
         self.world(|world| {
             let exec = world.kind.capabilities.exec;

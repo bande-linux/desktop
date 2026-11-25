@@ -18,6 +18,7 @@ pub struct Crash;
 pub enum Status {
     Live,
     Removed,
+    Unseen,
     Free,
 }
 
@@ -49,7 +50,11 @@ enum Late {
         modified: i64,
         exec: bool,
     },
-    Rename(String, String),
+    Rename {
+        from: String,
+        to: String,
+        replace: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,6 +121,12 @@ pub struct World {
     putting: HashMap<String, usize>,
     displaced: HashMap<(usize, String), (Content, i64, bool)>,
     late: Vec<(i64, usize, Late)>,
+    pub unreadable: [BTreeSet<String>; 3],
+    pub steady: [Option<[BTreeSet<String>; 2]>; 2],
+    missed: [bool; 2],
+    pub restores_databases: bool,
+    pub restores_backups: bool,
+    orders_names: bool,
     pub trace: Option<VecDeque<String>>,
     pub violation: Option<String>,
 }
@@ -327,6 +338,9 @@ impl World {
         };
         let leases = random.chance(8500);
         let exchanges = random.chance(8500);
+        let restores_databases = random.chance(2000);
+        let restores_backups = random.chance(5000);
+        let orders_names = random.chance(5000);
         Self {
             power_cuts: random.chance(3000),
             random,
@@ -357,6 +371,12 @@ impl World {
             putting: HashMap::new(),
             displaced: HashMap::new(),
             late: Vec::new(),
+            unreadable: [const { BTreeSet::new() }; 3],
+            steady: [None, None],
+            missed: [false; 2],
+            restores_databases,
+            restores_backups,
+            orders_names,
             trace: trace.then(VecDeque::new),
             violation: None,
         }
@@ -519,7 +539,11 @@ impl World {
             self.free(content);
             return;
         }
-        if matches!(status, Some(Status::Live | Status::Removed)) && !self.exists(content) {
+        if matches!(
+            status,
+            Some(Status::Live | Status::Removed | Status::Unseen)
+        ) && !self.exists(content)
+        {
             let text = String::from_utf8_lossy(content).into_owned();
             let by = by.map(|by| String::from_utf8_lossy(by).into_owned());
             self.violate(format!("lost {text} ({status:?}) by {how} for {by:?}"));
@@ -544,6 +568,93 @@ impl World {
         }
     }
 
+    pub fn begins(&mut self, actor: usize) {
+        let files = |tree: &Tree| {
+            tree.names
+                .iter()
+                .filter(|(path, entry)| !within(path, OWN) && matches!(entry, Entry::File(_)))
+                .map(|(path, _)| path.to_lowercase())
+                .collect::<BTreeSet<_>>()
+        };
+        self.steady[actor] = Some([files(&self.disks[actor]), files(&self.server)]);
+        self.missed[actor] = false;
+    }
+
+    pub fn disturbs(&mut self, place: usize, paths: &[&str]) {
+        let paths = paths
+            .iter()
+            .map(|path| path.to_lowercase())
+            .collect::<Vec<_>>();
+        for (actor, steady) in self.steady.iter_mut().enumerate() {
+            let Some([here, there]) = steady else {
+                continue;
+            };
+            let steady = match place {
+                SERVER => there,
+                _ if place == actor => here,
+                _ => continue,
+            };
+            steady.retain(|known| {
+                !paths
+                    .iter()
+                    .any(|path| *known == *path || within(known, path))
+            });
+        }
+    }
+
+    pub fn is_steady(&self, actor: usize, place: usize, path: &str) -> bool {
+        let faults = &self.faults;
+        let hidden = faults.server_hidden || faults.gone[actor] || faults.other_root[actor];
+        let tree = if place == SERVER {
+            &self.server
+        } else {
+            &self.disks[place]
+        };
+        let steady = self.steady[actor].as_ref();
+        !hidden
+            && matches!(tree.names.get(path), Some(Entry::File(_)))
+            && steady.is_some_and(|steady| {
+                steady[usize::from(place == SERVER)].contains(&path.to_lowercase())
+            })
+    }
+
+    pub fn trashed(&self, actor: usize, token: u64) -> Result<u64> {
+        let mut trash = self.disks[actor].trash.iter();
+        let item = trash
+            .find(|item| item.token == token)
+            .ok_or(Fault::Missing)?;
+        item.inode().ok_or(Fault::Changed)
+    }
+
+    pub fn misses(&mut self, actor: usize, folder: &str, items: usize) -> Option<usize> {
+        let may = self.faults.on && !self.missed[actor] && items > 0;
+        if !may || folder == OWN || within(folder, OWN) && !folder.is_empty() {
+            return None;
+        }
+        self.random.chance(30).then(|| {
+            self.missed[actor] = true;
+            self.note(|| format!("{actor} misses something in {folder:?}"));
+            self.random.below(items)
+        })
+    }
+
+    pub fn may_reach(&self, place: usize, path: &str) -> Result<()> {
+        let denied = self.unreadable[place]
+            .iter()
+            .any(|folder| within(path, folder));
+        if denied {
+            return Err(Fault::Denied);
+        }
+        Ok(())
+    }
+
+    pub fn may_read(&self, place: usize, path: &str) -> Result<()> {
+        if self.unreadable[place].contains(path) {
+            return Err(Fault::Denied);
+        }
+        self.may_reach(place, path)
+    }
+
     pub fn disk_changes(&mut self, actor: usize, paths: &[&str]) {
         if self.power_cuts {
             let before = self.disks[actor].clone();
@@ -562,6 +673,9 @@ impl World {
         if !self.power_cuts {
             return;
         }
+        if !self.orders_names && self.flush_names(actor, path) {
+            return;
+        }
         let last = self.pending[actor]
             .iter()
             .rposition(|(_, paths)| paths.contains(path));
@@ -570,10 +684,71 @@ impl World {
         }
     }
 
-    pub fn power_cut(&mut self, actor: usize, agreed: &BTreeSet<(u64, [u8; 32])>) {
+    fn flush_names(&mut self, actor: usize, folder: &str) -> bool {
+        let now = self.disks[actor].clone();
+        if now.entry(folder) != Some(Entry::Folder) {
+            return true;
+        }
+        let children = now.children(folder);
+        let alive = now.alive().collect::<BTreeSet<_>>();
+        let here = children.iter().map(|(_, entry)| *entry).collect::<Vec<_>>();
+        let apart = self.pending[actor].iter().any(|(before, _)| {
+            before.entry(folder) != Some(Entry::Folder)
+                || before.children(folder).iter().any(|(name, entry)| {
+                    !children.contains(&(name.clone(), *entry))
+                        && match entry {
+                            Entry::File(inode) => alive.contains(inode),
+                            _ => true,
+                        }
+                })
+        });
+        if apart {
+            return false;
+        }
+        let forgets_old = self.random.chance(5000);
+        for (before, _) in &mut self.pending[actor] {
+            for (name, _) in before.children(folder) {
+                let path = match folder {
+                    "" => name,
+                    _ => format!("{folder}/{name}"),
+                };
+                if !now.names.contains_key(&path) {
+                    before.take_out(&path);
+                }
+            }
+            if forgets_old {
+                before
+                    .names
+                    .retain(|_, entry| !matches!(entry, Entry::File(_)) || !here.contains(entry));
+            }
+            before
+                .trash
+                .retain(|trashed| !trashed.items.iter().any(|(_, entry)| here.contains(entry)));
+            for (name, entry) in &children {
+                let path = match folder {
+                    "" => name.clone(),
+                    _ => format!("{folder}/{name}"),
+                };
+                if let Entry::File(inode) = entry
+                    && let Some(file) = now.files.get(inode)
+                {
+                    before.files.entry(*inode).or_insert_with(|| file.clone());
+                }
+                before.names.insert(path, *entry);
+            }
+        }
+        true
+    }
+
+    pub fn power_cut(&mut self, actor: usize, agreed: &BTreeSet<(u64, i64, [u8; 32])>) {
         self.numbers.power_cuts += 1;
         let count = self.pending[actor].len();
         let keep = self.random.below(count + 1);
+        let changed = self.disks[actor]
+            .files
+            .iter()
+            .map(|(inode, file)| (*inode, file.changed))
+            .collect::<HashMap<_, _>>();
         self.note(|| format!("power cut on {actor}: {keep} of {count} kept"));
         if keep < count {
             let files_now = self.disks[actor].files.clone();
@@ -603,7 +778,8 @@ impl World {
                 if !file.flushed && empty {
                     let content = std::mem::replace(&mut file.content, Arc::from(&b""[..]));
                     let digest: [u8; 32] = Sha256::digest(&content).into();
-                    if !agreed.contains(&(inode, digest)) {
+                    let changed = changed.get(&inode).copied().unwrap_or_default();
+                    if !agreed.contains(&(inode, changed, digest)) {
                         emptied.push(content);
                     }
                 }
@@ -637,6 +813,7 @@ impl World {
     }
 
     pub fn engine_changes(&mut self, actor: usize, paths: &[&str], what: &str) {
+        self.disturbs(actor, paths);
         self.interfere(actor, paths, if what == "exchange" { 1500 } else { 300 });
         self.changed(actor);
         let shown = paths
@@ -759,8 +936,15 @@ impl World {
         let (Some(first), Some(second)) = (tree.entry(one), tree.entry(other)) else {
             return Err(Fault::Missing);
         };
-        tree.names.insert(one.to_owned(), second);
-        tree.names.insert(other.to_owned(), first);
+        for (from, to, taken) in [
+            (one, other, tree.take_out(one)),
+            (other, one, tree.take_out(other)),
+        ] {
+            for (path, entry) in taken {
+                let path = format!("{to}{}", &path[from.len()..]);
+                tree.names.insert(path, entry);
+            }
+        }
         for entry in [first, second] {
             if let Entry::File(inode) = entry {
                 self.inode_changed(actor, inode, None);
@@ -940,6 +1124,8 @@ impl World {
     ) -> Result<()> {
         self.interfere(SERVER, &[path], 400);
         self.hidden()?;
+        self.may_reach(SERVER, path)?;
+        self.disturbs(SERVER, &[path]);
         self.changed(actor);
         if self.putting.get(path).is_some_and(|by| *by != actor) {
             return Err(Fault::Busy);
@@ -1016,15 +1202,42 @@ impl World {
         true
     }
 
-    pub fn rename_later(&mut self, actor: usize, from: &str, to: &str) -> bool {
+    pub fn rename_half(&mut self, from: &str, to: &str) -> bool {
+        let Some(inode) = self.server.inode(from) else {
+            return false;
+        };
+        let half = self.faults.on
+            && self.kind.capabilities.links
+            && !self.faults.server_away
+            && !self.faults.server_hidden
+            && self.may_reach(SERVER, from).is_ok()
+            && self.may_reach(SERVER, to).is_ok()
+            && self.random.chance(60);
+        if half && self.server.add(to, Entry::File(inode)).is_ok() {
+            self.disturbs(SERVER, &[to]);
+            self.numbers.lost_answers += 1;
+            self.note(|| format!("rename {from} {to} is half done"));
+            return true;
+        }
+        false
+    }
+
+    pub fn rename_later(&mut self, actor: usize, from: &str, to: &str, replace: bool) -> bool {
         if !(self.faults.on && self.random.chance(60)) {
             return false;
         }
         self.numbers.lost_answers += 1;
         self.note(|| format!("{actor} rename {from} {to} will come late"));
         let due = self.time + self.random.between(0, 600 * SECOND);
-        self.late
-            .push((due, actor, Late::Rename(from.to_owned(), to.to_owned())));
+        self.late.push((
+            due,
+            actor,
+            Late::Rename {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                replace,
+            },
+        ));
         true
     }
 
@@ -1045,8 +1258,13 @@ impl World {
                         self.server_write(&path, bytes.clone(), &bytes, modified, exec);
                     }
                 }
-                Late::Rename(from, to) => {
-                    let done = self.server.rename(&from, &to);
+                Late::Rename { from, to, replace } => {
+                    self.disturbs(SERVER, &[&from, &to]);
+                    let done = if replace {
+                        self.server_replace(actor, &from, &to)
+                    } else {
+                        self.server.rename(&from, &to)
+                    };
                     self.note(|| format!("{actor} late rename {from} {to} {done:?}"));
                 }
             }
@@ -1069,6 +1287,21 @@ impl World {
     ) -> Result<()> {
         self.interfere(SERVER, &[from, to], if replace { 2000 } else { 400 });
         self.hidden()?;
+        self.may_reach(SERVER, from)?;
+        self.may_reach(SERVER, to)?;
+        if within(to, &format!("{OWN}/deleted"))
+            && self.server.inode(from).is_some()
+            && self.is_steady(actor, actor, from)
+        {
+            self.violate(format!("{actor} removed {from} there, which is here"));
+        }
+        let capabilities = self.kind.capabilities;
+        let uploaded =
+            within(from, &format!("{OWN}/new")) && capabilities.links && capabilities.replaces;
+        if uploaded && !replace || !within(from, OWN) {
+            self.can_hold(to);
+        }
+        self.disturbs(SERVER, &[from, to]);
         self.changed(actor);
         if self.is_put_to(from) || self.is_put_to(to) {
             return Err(Fault::Busy);
@@ -1080,6 +1313,10 @@ impl World {
             self.renamed(to);
             return Ok(());
         }
+        self.server_replace(actor, from, to)
+    }
+
+    fn server_replace(&mut self, actor: usize, from: &str, to: &str) -> Result<()> {
         let shown = self.shown(SERVER, from);
         self.note(|| format!("  {from} is {shown}"));
         self.server.need_parent(to)?;
@@ -1120,8 +1357,16 @@ impl World {
         }
     }
 
+    fn can_hold(&mut self, path: &str) {
+        let refused = self.kind.refuses.is_some_and(|no| name(path).contains(no));
+        if refused && !within(path, OWN) && self.server.entry(path).is_none() {
+            self.violate(format!("made {path} there, which it cannot hold"));
+        }
+    }
+
     pub fn server_link(&mut self, actor: usize, from: &str, to: &str) -> Result<()> {
         self.hidden()?;
+        self.may_reach(SERVER, from)?;
         self.changed(actor);
         let Some(inode) = self.server.inode(from) else {
             return Err(Fault::Missing);
@@ -1169,6 +1414,7 @@ impl World {
     pub fn server_remove_folder(&mut self, path: &str) -> Result<()> {
         self.interfere(SERVER, &[path], 400);
         self.hidden()?;
+        self.may_reach(SERVER, path)?;
         self.changes += 1;
         if self.server.entry(path) != Some(Entry::Folder) {
             return Err(Fault::Missing);
@@ -1185,6 +1431,8 @@ impl World {
 
     pub fn server_make_folder(&mut self, path: &str) -> Result<()> {
         self.hidden()?;
+        self.may_reach(SERVER, path)?;
+        self.can_hold(path);
         self.changes += 1;
         self.server.add(path, Entry::Folder)
     }

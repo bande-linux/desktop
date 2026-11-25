@@ -74,6 +74,12 @@ fn lock() -> String {
     format!("{OWN}/lock")
 }
 
+fn computer_of(token: &str) -> &str {
+    token
+        .split_once('-')
+        .map_or(token, |(computer, _)| computer)
+}
+
 pub fn read_id(backend: &impl Backend) -> Result<Option<String>> {
     let mut id = Vec::new();
     match backend.read(&format!("{OWN}/id"), &mut id) {
@@ -206,7 +212,10 @@ impl<'a, B: Backend> Server<'a, B> {
                 continue;
             };
             let now = (self.uptime)();
+            let left_behind =
+                !names.is_empty() && names.iter().all(|name| computer_of(name) == self.computer);
             let stale = match &self.turn.borrow().seen {
+                _ if left_behind => true,
                 Some((seen, since)) => *seen == names && now - since > STALE_LOCK,
                 None => false,
             };
@@ -217,6 +226,7 @@ impl<'a, B: Backend> Server<'a, B> {
                 }
                 return Err(Fault::Locked);
             }
+            self.end_turns_of(&names)?;
             self.break_lock(&names)?;
         }
         Err(Fault::Locked)
@@ -239,6 +249,16 @@ impl<'a, B: Backend> Server<'a, B> {
             return Err(Fault::Locked);
         }
         self.clear_lock(&aside, &names)
+    }
+
+    fn end_turns_of(&self, names: &[String]) -> Result<()> {
+        for name in names {
+            let computer = computer_of(name);
+            if computer != self.computer {
+                self.clear_temporaries(computer)?;
+            }
+        }
+        Ok(())
     }
 
     fn clear_lock(&self, folder: &str, names: &[String]) -> Result<()> {
@@ -536,7 +556,7 @@ impl<'a, B: Backend> Server<'a, B> {
             over.iter().try_for_each(|name| self.store.taken(name))?;
         }
         if self.store.text("uploading")?.as_deref() == Some("1") {
-            self.clear_temporaries()?;
+            self.clear_temporaries(self.computer)?;
             self.store.set_text("uploading", "0")?;
         }
         Ok(recovered)
@@ -571,11 +591,12 @@ impl<'a, B: Backend> Server<'a, B> {
             self.store.taken(&taking.name)?;
             return Ok(false);
         }
-        let file = taking.digest.is_some();
-        Ok(self.end_taking(&taking, known)? && file && !replacing)
+        let gone =
+            taking.digest.is_some() && (!replacing || self.backend.stat(&taking.path)?.is_none());
+        Ok(self.end_taking(&taking, known)? && gone)
     }
 
-    fn own_names(&self, folder: &str) -> Result<Vec<(i64, String, There)>> {
+    fn names_of(&self, computer: &str, folder: &str) -> Result<Vec<(i64, String, There)>> {
         let folder = format!("{OWN}/{folder}");
         let items = match self.backend.list(&folder) {
             Ok(items) => items,
@@ -585,14 +606,14 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(items
             .into_iter()
             .filter_map(|(name, item)| {
-                let since = names::kept_since(&name, self.computer)?;
+                let since = names::kept_since(&name, computer)?;
                 Some((since, join(&folder, &name), item))
             })
             .collect())
     }
 
-    fn clear_temporaries(&self) -> Result<()> {
-        for (_, path, item) in self.own_names("new")? {
+    fn clear_temporaries(&self, computer: &str) -> Result<()> {
+        for (_, path, item) in self.names_of(computer, "new")? {
             match item {
                 There::Folder => {
                     let names = self.lock_names(&path)?.unwrap_or_default();
@@ -609,8 +630,8 @@ impl<'a, B: Backend> Server<'a, B> {
 
     fn kept(&self) -> Result<Vec<Kept>> {
         let mut seen = self.store.kept()?;
-        let mut items = self.own_names("deleted")?;
-        items.extend(self.own_names("replaced")?);
+        let mut items = self.names_of(self.computer, "deleted")?;
+        items.extend(self.names_of(self.computer, "replaced")?);
         let mut kept = items
             .into_iter()
             .filter_map(|(since, name, item)| {
@@ -742,7 +763,9 @@ impl<'a, B: Backend> Server<'a, B> {
         meta: Meta,
     ) -> Result<(Digest, Option<Version>)> {
         self.hold()?;
-        self.store.set_text("uploading", "1")?;
+        if self.store.text("uploading")?.as_deref() != Some("1") {
+            self.store.set_text("uploading", "1")?;
+        }
         let temporary = self.own_name("new", path)?;
         let mut source = Hashing::new(source);
         match self
@@ -871,6 +894,9 @@ impl<'a, B: Backend> Server<'a, B> {
 
     pub fn remove_folder(&self, path: &str) -> Result<bool> {
         if !self.capabilities.refuses_full_folders {
+            if self.look(path)? != Some(There::Folder) {
+                return Ok(true);
+            }
             return match self.take_away(path, None, "deleted", None) {
                 Err(Fault::Changed) => Ok(true),
                 other => other,

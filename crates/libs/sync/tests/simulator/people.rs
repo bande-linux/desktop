@@ -116,6 +116,7 @@ impl World {
             .map(|path| self.shown(place, path))
             .collect::<Vec<_>>();
         self.note(|| format!("person at {place}: {what} {paths:?} {shown:?}"));
+        self.disturbs(place, paths);
         if place != SERVER {
             self.disk_changes(place, paths);
         }
@@ -199,31 +200,34 @@ impl World {
     }
 
     fn begin_writing(&mut self, place: usize) {
-        if place == SERVER {
+        if place == SERVER && self.kind.capabilities.conditions {
             return;
         }
         let Some((path, inode)) = self.some_file(place) else {
             return;
         };
-        let file = &self.disks[place].files[&inode];
+        let file = &self.tree(place).files[&inode];
         if file.writers > 0 {
             return;
         }
         let old = file.content.clone();
-        self.person_at(place, &[&path], "begin writing");
-        if self.random.chance(5000) {
+        if !self.person_at(place, &[&path], "begin writing") {
+            return;
+        }
+        if place != SERVER && self.random.chance(5000) {
             self.free(&old);
             self.name_made(&path);
             let shown = self.random.below(old.len() + 1);
             self.inode_changed(place, inode, Some(old[..shown].into()));
         }
-        if let Some(file) = self.disks[place].files.get_mut(&inode) {
+        if let Some(file) = self.tree(place).files.get_mut(&inode) {
             file.writers = 1;
         }
     }
 
     pub fn end_writing(&mut self, place: usize) {
-        let mut writing = self.disks[place]
+        let mut writing = self
+            .tree(place)
             .files
             .iter()
             .filter(|(_, file)| file.writers > 0)
@@ -233,35 +237,44 @@ impl World {
         let Some(inode) = self.random.pick(&writing).copied() else {
             return;
         };
-        let path = self.disks[place]
+        let path = self
+            .tree(place)
             .names
             .iter()
             .find(|(_, entry)| **entry == Entry::File(inode))
             .map(|(path, _)| path.clone());
+        let kept = place == SERVER && path.as_deref().is_some_and(bande_sync_own);
         let shown = path.clone().unwrap_or_default();
-        self.person_at(place, &[&shown], "end writing");
+        if !self.person_at(place, &[&shown], "end writing") {
+            return;
+        }
         self.name_made(&shown);
-        let gone = !self.disks[place].alive().any(|alive| alive == inode);
-        let in_trash = self.disks[place]
+        let gone = !self.tree(place).alive().any(|alive| alive == inode);
+        let in_trash = self
+            .tree(place)
             .trash
             .iter()
-            .any(|(_, trashed, _)| *trashed == inode);
-        let old = self.disks[place].files[&inode].content.clone();
+            .any(|trashed| trashed.inodes().any(|known| known == inode));
+        let old = self.tree(place).files[&inode].content.clone();
         self.free(&old);
         let content = self.new_content();
         if gone {
             self.free(&content);
-        } else if in_trash && let Some(known) = self.known.get_mut(&content) {
-            known.status = Status::Removed;
+        } else if let Some(known) = self.known.get_mut(&content) {
+            if in_trash {
+                known.status = Status::Removed;
+            } else if kept {
+                known.status = Status::Unseen;
+            }
         }
-        self.inode_changed(place, inode, Some(content));
-        if let Some(file) = self.disks[place].files.get_mut(&inode) {
+        self.touched(place, inode, Some(content));
+        if let Some(file) = self.tree(place).files.get_mut(&inode) {
             file.writers = 0;
-            if gone && !file.orphaned_by_person {
+            if place != SERVER && gone && !file.orphaned_by_person {
                 self.violate(format!("a file was removed while it was written ({inode})"));
             }
         }
-        self.disks[place].sweep();
+        self.tree(place).sweep();
     }
 
     fn remove(&mut self, place: usize, whole_folder: bool) {
@@ -382,6 +395,14 @@ impl World {
         if file {
             let added = self.tree(place).add(&path, Entry::Folder);
             debug_assert!(added.is_ok());
+            if self.random.chance(5000) {
+                let inner = format!("{path}/in");
+                let content = self.new_content();
+                self.name_made(&inner);
+                let inode = self.new_file(place, content);
+                let added = self.tree(place).add(&inner, Entry::File(inode));
+                debug_assert!(added.is_ok());
+            }
         } else {
             let content = self.new_content();
             self.name_made(&path);
@@ -420,8 +441,9 @@ impl World {
         self.name_made(&path);
         let exec = self.random.chance(3000);
         self.touched(place, inode, Some(content));
-        if exec && let Some(file) = self.tree(place).files.get_mut(&inode) {
-            file.exec = !file.exec;
+        if let Some(file) = self.tree(place).files.get_mut(&inode) {
+            file.exec ^= exec;
+            file.flushed &= place == SERVER;
         }
     }
 
@@ -469,6 +491,23 @@ impl World {
         }
     }
 
+    fn lock_away(&mut self, place: usize) {
+        if !self.unreadable[place].is_empty() {
+            return self.unreadable[place].clear();
+        }
+        let path = if self.random.chance(6000) {
+            self.some_folder(place)
+        } else {
+            self.some_file(place)
+                .map(|(path, _)| path)
+                .unwrap_or_default()
+        };
+        if !path.is_empty() {
+            self.note(|| format!("{path} at {place} is unreadable"));
+            self.unreadable[place].insert(path);
+        }
+    }
+
     pub fn close_database(&mut self, place: usize) {
         for (_, entry) in self.tree(place).take_out("u.db-wal") {
             if let Entry::File(inode) = entry
@@ -510,11 +549,7 @@ impl World {
             25..=39 => self.write_over(place),
             40..=49 => self.save(place),
             50..=54 => self.begin_writing(place),
-            55..=59 => {
-                if place != SERVER {
-                    self.end_writing(place);
-                }
-            }
+            55..=59 => self.end_writing(place),
             60..=67 => self.remove(place, false),
             68..=70 => self.remove(place, true),
             71..=77 => self.rename(place, false),
@@ -529,7 +564,8 @@ impl World {
                     self.show(place);
                 }
             }
-            98 => self.database(place),
+            98 if self.random.chance(5000) => self.database(place),
+            98 => self.lock_away(place),
             _ => {
                 if self.kind.tags && self.random.chance(5000) {
                     self.note(|| "all tags change".to_owned());
@@ -552,6 +588,8 @@ impl World {
         }
         self.note(|| format!("a backup is restored at {place}"));
         self.numbers.restores += 1;
+        self.unreadable[place].clear();
+        self.disturbs(place, &[""]);
         let mut before = self.in_view(place);
         for (_, items) in self.tree(place).hidden.clone() {
             before.extend(items);

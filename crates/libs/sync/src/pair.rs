@@ -159,12 +159,18 @@ impl<D: Disk, B: Backend> Pair<D, B> {
             Err(fault) => return Err(fault),
         }
         let marker = format!("{OWN}/id");
-        match self.disk.create(&marker) {
-            Ok(mut file) => {
-                file.write_all(id.as_bytes())?;
-                file.finish()?;
-            }
+        let staged = format!("{OWN}/id-new");
+        match self.disk.remove_file(&staged) {
+            Ok(()) | Err(Fault::Missing) => {}
+            Err(fault) => return Err(fault),
+        }
+        let mut file = self.disk.create(&staged)?;
+        file.write_all(id.as_bytes())?;
+        file.finish()?;
+        match self.disk.rename(&staged, &marker) {
+            Ok(()) => {}
             Err(Fault::Exists) => {
+                self.disk.remove_file(&staged)?;
                 if marker_of(&self.disk)? != id {
                     return Err(Fault::Exists);
                 }

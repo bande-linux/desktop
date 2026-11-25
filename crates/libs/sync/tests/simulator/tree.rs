@@ -28,11 +28,34 @@ pub struct File {
     pub orphaned_by_person: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct Trashed {
+    pub token: u64,
+    pub path: String,
+    pub items: Vec<(String, Entry)>,
+}
+
+impl Trashed {
+    pub fn inode(&self) -> Option<u64> {
+        match self.items.first() {
+            Some((_, Entry::File(inode))) => Some(*inode),
+            _ => None,
+        }
+    }
+
+    pub fn inodes(&self) -> impl Iterator<Item = u64> + '_ {
+        self.items.iter().filter_map(|(_, entry)| match entry {
+            Entry::File(inode) => Some(*inode),
+            _ => None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Tree {
     pub names: BTreeMap<String, Entry>,
     pub files: HashMap<u64, File>,
-    pub trash: Vec<(u64, u64, String)>,
+    pub trash: Vec<Trashed>,
     pub hidden: Vec<(String, Vec<(String, Entry)>)>,
     pub ignores_case: bool,
 }
@@ -180,7 +203,7 @@ impl Tree {
             });
         named
             .chain(hidden)
-            .chain(self.trash.iter().map(|(_, inode, _)| *inode))
+            .chain(self.trash.iter().flat_map(Trashed::inodes))
     }
 
     pub fn holds(&self, content: &Content) -> bool {
@@ -195,7 +218,7 @@ impl Tree {
             .iter()
             .flat_map(|(_, items)| items)
             .map(|(_, entry)| entry);
-        let trashed = self.trash.iter().map(|(_, inode, _)| *inode);
+        let trashed = self.trash.iter().flat_map(Trashed::inodes);
         named
             .chain(hidden)
             .filter_map(|entry| match entry {

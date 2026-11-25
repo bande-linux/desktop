@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -9,6 +11,7 @@ const SCHEMA_VERSION: i32 = 1;
 
 const PAST: i64 = 50;
 const PAST_GONE: i64 = 100_000;
+const NUMBERS: i64 = 1000;
 
 const SCHEMA: &str = "
 CREATE TABLE meta(key TEXT PRIMARY KEY, value) WITHOUT ROWID;
@@ -40,6 +43,7 @@ CREATE TABLE allowed(path TEXT PRIMARY KEY) WITHOUT ROWID;
 
 pub struct Store {
     connection: Connection,
+    numbers: RefCell<Range<i64>>,
 }
 
 /// A file on its way into the folder here, under the engine's own name.
@@ -139,7 +143,10 @@ impl Store {
                 "BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
             ))?;
         }
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            numbers: RefCell::new(0..0),
+        })
     }
 
     fn change(&self, sql: &str, values: impl rusqlite::Params) -> Result<()> {
@@ -172,13 +179,19 @@ impl Store {
 
     /// A number never given out before by this database.
     pub fn next_number(&self) -> Result<i64> {
-        Ok(self
+        let mut numbers = self.numbers.borrow_mut();
+        if let Some(number) = numbers.next() {
+            return Ok(number);
+        }
+        let end: i64 = self
             .connection
             .prepare_cached(
-                "INSERT INTO meta(key, value) VALUES('number', 1)
-                 ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value",
+                "INSERT INTO meta(key, value) VALUES('number', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = value + ?1 RETURNING value",
             )?
-            .query_row([], |row| row.get(0))?)
+            .query_row([NUMBERS], |row| row.get(0))?;
+        *numbers = end - NUMBERS + 1..end;
+        Ok(end - NUMBERS)
     }
 
     pub fn records(&self) -> Result<BTreeMap<String, Record>> {
@@ -235,12 +248,10 @@ impl Store {
     }
 
     /// Both sides are seen to have this: what was under way to get there is over.
-    pub fn settled(&self, path: &str, record: &Record) -> Result<()> {
-        self.together(|| {
-            self.agree(path, record)?;
-            self.change("DELETE FROM intended WHERE path = ?1", [path])?;
-            self.change("DELETE FROM allowed WHERE path = ?1", [path])
-        })
+    pub fn settle(&self, path: &str, record: &Record) -> Result<()> {
+        self.agree(path, record)?;
+        self.change("DELETE FROM intended WHERE path = ?1", [path])?;
+        self.change("DELETE FROM allowed WHERE path = ?1", [path])
     }
 
     pub fn moved(&self, from: &str, to: &str, record: &Record) -> Result<()> {

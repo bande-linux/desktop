@@ -1,16 +1,24 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "simulator/random.rs"]
+mod random;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
 
 use bande_fs::Trash;
 use bande_sync::{
-    Folder, FolderBackend, Held, Keep, Look, Pair, Refusal, Report, Settings, State, Stop, Store,
-    new_id, refusal,
+    Answer, Folder, FolderBackend, Held, Keep, Look, Pair, Refusal, Report, Settings, State, Stop,
+    Store, new_id, refusal,
 };
+
+use random::Random;
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 
 type FolderPair = Pair<Folder, FolderBackend>;
 
@@ -143,4 +151,252 @@ fn real_folders_are_kept_the_same() {
         ),
         Some(Refusal::Within(here.canonicalize().unwrap()))
     );
+}
+
+struct Live {
+    root: PathBuf,
+    contents: HashMap<String, &'static str>,
+    number: u64,
+    writing: Vec<(File, String)>,
+    random: Random,
+}
+
+impl Live {
+    fn files(&self, place: &str) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        let mut folders = vec![self.root.join(place)];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if entry.file_name() == ".bande-sync" {
+                    continue;
+                }
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => folders.push(path),
+                    Ok(_) => files.push(path),
+                    Err(_) => {}
+                }
+            }
+        }
+        files
+    }
+
+    fn new_content(&mut self, how: &'static str) -> String {
+        self.number += 1;
+        let length = if self.random.chance(1000) {
+            3_000_000
+        } else {
+            self.random.below(2000)
+        };
+        let content = format!("{:08}{}", self.number, "x".repeat(length));
+        self.contents.insert(content.clone(), how);
+        content
+    }
+
+    fn took(&mut self, aside: &Path) {
+        if let Ok(old) = fs::read_to_string(aside) {
+            self.contents.remove(&old);
+        }
+        fs::remove_file(aside).unwrap();
+    }
+
+    fn edit(&mut self) {
+        let place = ["one", "two", "there"][self.random.below(3)];
+        let files = self.files(place);
+        let aside = self.root.join("aside");
+        let file = self.random.pick(&files).cloned();
+        match (self.random.between(0, 10), file) {
+            (0..=3, _) | (_, None) => {
+                let folder = ["", "sub", "sub/deep"][self.random.below(3)];
+                let folder = self.root.join(place).join(folder);
+                let name = format!("f{}", self.random.below(30));
+                let content = self.new_content("made");
+                fs::write(&aside, &content).unwrap();
+                let made = fs::create_dir_all(&folder).and_then(|()| {
+                    let flags = RenameFlags::NOREPLACE;
+                    Ok(renameat_with(CWD, &aside, CWD, folder.join(name), flags)?)
+                });
+                if made.is_err() {
+                    self.took(&aside);
+                }
+            }
+            (4..=5, Some(file)) => {
+                let content = self.new_content("saved");
+                fs::write(&aside, &content).unwrap();
+                if renameat_with(CWD, &aside, CWD, &file, RenameFlags::EXCHANGE).is_err() {
+                    self.contents.remove(&content);
+                }
+                self.took(&aside);
+            }
+            (6..=7, Some(file)) if place != "there" => {
+                let Ok(mut open) = OpenOptions::new().read(true).write(true).open(&file) else {
+                    return;
+                };
+                let mut old = String::new();
+                open.read_to_string(&mut old).unwrap();
+                self.contents.remove(&old);
+                open.set_len(0).unwrap();
+                open.rewind().unwrap();
+                let content = self.new_content("written");
+                open.write_all(&content.as_bytes()[..5]).unwrap();
+                self.writing.push((open, content));
+            }
+            (8, Some(file)) => {
+                if fs::rename(&file, &aside).is_ok() {
+                    self.took(&aside);
+                }
+            }
+            (_, Some(_)) => {
+                while let Some((mut open, content)) = self.writing.pop() {
+                    open.write_all(&content.as_bytes()[5..]).unwrap();
+                }
+            }
+        }
+    }
+}
+
+const KILLED: &str = "BANDE_SYNC_KILLED";
+
+#[test]
+#[ignore = "is started by the test below, which kills it"]
+fn one_that_is_killed() {
+    let Ok(root) = std::env::var(KILLED) else {
+        return;
+    };
+    let (root, computer) = root.rsplit_once(' ').unwrap();
+    let mut pair = pair(Path::new(root), computer);
+    loop {
+        let report = pair.run(&Look::default()).unwrap();
+        if let State::Braked(brake) = report.state {
+            pair.answer(&brake, Answer::Continue).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "takes long; RUST_SYNC_KILLS says how long, RUST_SYNC_IN where"]
+fn nothing_is_lost_when_it_is_killed() {
+    let place = std::env::var("RUST_SYNC_IN").unwrap_or_else(|_| "/var/tmp".to_owned());
+    let root = tempfile::tempdir_in(place).unwrap();
+    let path = root.path().to_owned();
+    for computer in ["one", "two"] {
+        pair(&path, computer);
+    }
+    let mut live = Live {
+        root: path.clone(),
+        contents: HashMap::new(),
+        number: 0,
+        writing: Vec::new(),
+        random: Random::new(1),
+    };
+    let start = |computer: &str| {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "one_that_is_killed", "--ignored"])
+            .env(KILLED, format!("{} {computer}", path.display()))
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut running = ["one", "two"].map(start);
+    let kills = std::env::var("RUST_SYNC_KILLS").map_or(20, |kills| kills.parse().unwrap());
+    for _ in 0..kills {
+        let until = Instant::now() + Duration::from_millis(live.random.below(5000) as u64);
+        while Instant::now() < until {
+            live.edit();
+            std::thread::sleep(Duration::from_millis(live.random.below(300) as u64));
+        }
+        let which = live.random.below(2);
+        running[which].kill().unwrap();
+        running[which].wait().unwrap();
+        running[which] = start(["one", "two"][which]);
+    }
+    for child in &mut running {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    while let Some((mut open, content)) = live.writing.pop() {
+        open.write_all(&content.as_bytes()[5..]).unwrap();
+    }
+    let mut still = 0;
+    let mut pairs = ["one", "two"].map(|computer| pair(&path, computer));
+    while still < 3 {
+        settle();
+        let mut moved = 0;
+        for pair in &mut pairs {
+            let report = pair.run(&Look::default()).unwrap();
+            let count = report.up + report.down + report.removed_here + report.removed_there;
+            moved += count + report.held.len() + usize::from(report.state != State::Done);
+            if let State::Braked(brake) = report.state {
+                pair.answer(&brake, Answer::Continue).unwrap();
+            }
+        }
+        still = if moved == 0 { still + 1 } else { 0 };
+    }
+    let held = ["one", "two", "there"].map(|place| {
+        let from = path.join(place);
+        live.files(place)
+            .into_iter()
+            .map(|file| (file.strip_prefix(&from).unwrap().to_owned(), text(&file)))
+            .collect::<BTreeMap<_, _>>()
+    });
+    assert_eq!(held[0], held[2]);
+    assert_eq!(held[1], held[2]);
+    let seen = held[2].values().collect::<HashSet<_>>();
+    let lost = live
+        .contents
+        .iter()
+        .filter(|(content, _)| !seen.contains(content))
+        .map(|(content, how)| (&content[..8], *how))
+        .collect::<Vec<_>>();
+    assert!(lost.is_empty(), "{lost:?} of {}", live.contents.len());
+    eprintln!("{} contents, {} files", live.number, held[2].len());
+}
+
+#[test]
+#[ignore = "takes long; RUST_SYNC_IN says where"]
+fn many_files_cost_little_when_nothing_changed() {
+    let place = std::env::var("RUST_SYNC_IN").unwrap_or_else(|_| "/var/tmp".to_owned());
+    let root = tempfile::tempdir_in(place).unwrap();
+    let path = root.path();
+    for folder in 0..1000 {
+        let folder = path.join(format!("one/{folder}"));
+        fs::create_dir_all(&folder).unwrap();
+        for file in 0..100 {
+            fs::write(
+                folder.join(format!("a file {file}")),
+                format!("{file}").repeat(500),
+            )
+            .unwrap();
+        }
+    }
+    let memory = || {
+        let status = text(Path::new("/proc/self/status"));
+        let lines = status.lines().filter(|line| line.starts_with("Vm"));
+        let wanted = lines.filter(|line| line.contains("RSS") || line.contains("HWM"));
+        wanted.collect::<Vec<_>>().join(" ")
+    };
+    let written = || {
+        let io = text(Path::new("/proc/self/io"));
+        let line = io.lines().find(|line| line.starts_with("wchar")).unwrap();
+        line.rsplit_once(' ').unwrap().1.parse::<u64>().unwrap()
+    };
+    settle();
+    let mut one = pair(path, "one");
+    for what in ["first", "second", "third", "fourth"] {
+        let (began, before) = (Instant::now(), written());
+        let report = sync(&mut one);
+        let (took, wrote) = (began.elapsed(), written() - before);
+        eprintln!(
+            "{what}: {took:?}, {wrote} bytes written, {}, {}",
+            report.up,
+            memory()
+        );
+        settle();
+        if matches!(what, "third" | "fourth") {
+            assert!(
+                took < Duration::from_secs(10) && wrote < 4096,
+                "{took:?} {wrote}"
+            );
+        }
+    }
 }

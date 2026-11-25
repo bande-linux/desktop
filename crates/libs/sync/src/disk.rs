@@ -47,6 +47,8 @@ pub trait Disk {
     fn make_folder(&self, path: &str) -> Result<()>;
     /// Makes a file's content, or a folder's names, survive a power cut.
     fn flush(&self, path: &str) -> Result<()>;
+    /// Makes these files' content and names survive a power cut.
+    fn flush_files(&self, paths: &[&str]) -> Result<()>;
     /// Whether some program has the file open for writing. `None` where that cannot be known.
     fn written_to(&self, path: &str) -> Result<Option<bool>>;
     fn trash(&self, path: &str) -> Result<Self::Trashed>;

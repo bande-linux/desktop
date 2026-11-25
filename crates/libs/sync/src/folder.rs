@@ -1,17 +1,19 @@
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bande_fs::{Trash, TrashItem, restore_to, with_runnable};
+use bande_fs::{Trash, TrashItem, forget, with_runnable};
 use rustix::fs::{
     AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, ResolveFlags, Stat, Timespec,
     Timestamps, XattrFlags, fchmod, fgetxattr, flistxattr, fsetxattr, fstat, fstatfs, fsync,
-    futimens, linkat, mkdirat, open, openat2, renameat, renameat_with, statat, unlinkat,
+    futimens, linkat, mkdirat, open, openat2, renameat, renameat_with, statat, syncfs, unlinkat,
 };
 use rustix::io::Errno;
+use rustix::path::Arg;
 use rustix::time::{ClockId, clock_gettime};
 
 use crate::backend::{Backend, Capabilities, Condition, Meta};
@@ -20,6 +22,7 @@ use crate::model::{Fault, Here, OWN, Result, SECOND, Stamp, There, Version, name
 use crate::watch::Watch;
 
 const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
+const MANY: usize = 100;
 const F_SETSIG: libc::c_int = 10;
 const NETWORKED: [i64; 9] = [
     0x6969,
@@ -97,10 +100,7 @@ impl Tree {
 
     fn file(&self, path: &str) -> Result<File> {
         let file = self.at(path, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty())?;
-        match FileType::from_raw_mode(fstat(&file)?.st_mode) {
-            FileType::RegularFile => Ok(file.into()),
-            _ => Err(Fault::Changed),
-        }
+        regular(file)
     }
 
     fn parent(&self, path: &str) -> Result<OwnedFd> {
@@ -181,11 +181,7 @@ impl Tree {
     fn rename(&self, from: &str, to: &str, flags: RenameFlags) -> Result<()> {
         let source = self.parent(from)?;
         let target = self.parent(to)?;
-        match renameat_with(&source, name(from), &target, name(to), flags) {
-            Ok(()) => Ok(()),
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => Err(Fault::Unsupported),
-            Err(error) => Err(error.into()),
-        }
+        rename_at(source, name(from), target, name(to), flags)
     }
 
     fn remove_file(&self, path: &str) -> Result<()> {
@@ -217,6 +213,21 @@ fn version(stat: &Stat) -> Version {
         exec: Some(runs(stat.st_mode)),
         id: Some(stamp.inode.to_string()),
     }
+}
+
+fn regular(file: OwnedFd) -> Result<File> {
+    match FileType::from_raw_mode(fstat(&file)?.st_mode) {
+        FileType::RegularFile => Ok(file.into()),
+        _ => Err(Fault::Changed),
+    }
+}
+
+fn open_trashed(trashed: &TrashItem) -> Result<File> {
+    regular(open(
+        trashed.path(),
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?)
 }
 
 fn written_to(file: &File) -> Result<Option<bool>> {
@@ -273,6 +284,19 @@ fn copy_attributes(from: &File, to: &File) -> Result<()> {
     Ok(())
 }
 
+fn rename_at(
+    from: impl AsFd,
+    name: impl Arg,
+    to: impl AsFd,
+    new: impl Arg,
+    flags: RenameFlags,
+) -> Result<()> {
+    match renameat_with(from, name, to, new, flags) {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => Err(Fault::Unsupported),
+        other => Ok(other?),
+    }
+}
+
 fn flush_done(folder: &OwnedFd) -> Result<()> {
     fsync(folder).map_err(|error| {
         tracing::warn!("cannot flush a folder: {error}");
@@ -287,11 +311,6 @@ pub struct Folder {
     watch: Option<Arc<Watch>>,
     tree: RefCell<Option<Arc<Tree>>>,
     exchanges: Cell<bool>,
-}
-
-pub struct TrashedFile {
-    item: TrashItem,
-    staged: RefCell<Option<String>>,
 }
 
 struct NewFile(File);
@@ -336,7 +355,7 @@ impl Folder {
 }
 
 impl Disk for Folder {
-    type Trashed = TrashedFile;
+    type Trashed = TrashItem;
 
     fn now(&self) -> i64 {
         clock(ClockId::Realtime)
@@ -438,55 +457,70 @@ impl Disk for Folder {
         Ok(fsync(&item)?)
     }
 
+    fn flush_files(&self, paths: &[&str]) -> Result<()> {
+        if paths.len() > MANY {
+            return Ok(syncfs(&self.tree()?.root)?);
+        }
+        let folders = paths.iter().map(|path| parent(path));
+        let folders = folders.collect::<BTreeSet<_>>();
+        let mut all = paths.iter().copied().chain(folders);
+        all.try_for_each(|path| self.flush(path))
+    }
+
     fn written_to(&self, path: &str) -> Result<Option<bool>> {
         written_to(&self.tree()?.file(path)?)
     }
 
-    fn trash(&self, path: &str) -> Result<TrashedFile> {
+    fn trash(&self, path: &str) -> Result<TrashItem> {
         let tree = self.tree()?;
         tree.parent(path)?;
         if statat(CWD, &self.path, AtFlags::empty())?.st_ino != fstat(&tree.root)?.st_ino {
             return Err(Fault::Gone);
         }
-        Ok(TrashedFile {
-            item: self.trash.put(&self.path.join(path))?,
-            staged: RefCell::new(None),
-        })
+        Ok(self.trash.put(&self.path.join(path))?)
     }
 
-    fn last_trashed(&self, path: &str) -> Result<Option<TrashedFile>> {
+    fn last_trashed(&self, path: &str) -> Result<Option<TrashItem>> {
         let path = self.path.join(path);
-        Ok(self
-            .trash
-            .items()
-            .into_iter()
-            .filter(|item| item.original == path && item.path().is_file())
-            .max_by_key(|item| item.deleted)
-            .map(|item| TrashedFile {
-                item,
-                staged: RefCell::new(None),
-            }))
-    }
-
-    fn trashed_written_to(&self, trashed: &TrashedFile) -> Result<Option<bool>> {
-        written_to(&File::open(trashed.item.path())?)
-    }
-
-    fn read_trashed<'a>(&'a self, trashed: &'a TrashedFile) -> Result<Box<dyn Read + 'a>> {
-        Ok(Box::new(File::open(trashed.item.path())?))
-    }
-
-    fn restore(&self, trashed: &TrashedFile, to: &str) -> Result<()> {
-        let mut staged = trashed.staged.borrow_mut();
-        let from = match &*staged {
-            Some(from) => from.clone(),
-            None => {
-                let from = format!("{OWN}/{}", crate::pair::new_id()?);
-                restore_to(&trashed.item, &self.path.join(&from))?;
-                staged.insert(from).clone()
+        let mut last = None;
+        for item in self.trash.items() {
+            if item.original != path {
+                continue;
             }
-        };
-        self.rename(&from, to)
+            let stat = match statat(CWD, item.path(), AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => stat,
+                Err(Errno::NOENT) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let changed = stamp(&stat).changed;
+            if last.as_ref().is_none_or(|(at, _)| *at < changed) {
+                last = Some((changed, item));
+            }
+        }
+        Ok(last.map(|(_, item)| item))
+    }
+
+    fn trashed_written_to(&self, trashed: &TrashItem) -> Result<Option<bool>> {
+        written_to(&open_trashed(trashed)?)
+    }
+
+    fn read_trashed<'a>(&'a self, trashed: &'a TrashItem) -> Result<Box<dyn Read + 'a>> {
+        Ok(Box::new(open_trashed(trashed)?))
+    }
+
+    fn restore(&self, trashed: &TrashItem, to: &str) -> Result<()> {
+        let target = self.tree()?.parent(to)?;
+        rename_at(
+            CWD,
+            trashed.path(),
+            &target,
+            name(to),
+            RenameFlags::NOREPLACE,
+        )?;
+        if let Err(error) = forget(trashed) {
+            tracing::warn!("cannot forget what was in Trash: {error}");
+        }
+        Ok(())
     }
 }
 
@@ -578,9 +612,6 @@ impl Backend for FolderBackend {
             renameat(&source, name(from), &target, name(to))?;
         } else {
             tree.rename(from, to, RenameFlags::NOREPLACE)?;
-        }
-        if parent(from) != parent(to) {
-            flush_done(&source)?;
         }
         flush_done(&target)
     }

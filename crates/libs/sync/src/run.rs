@@ -19,6 +19,7 @@ const SETTLE: i64 = 3 * SECOND;
 const REREAD: i64 = 30 * DAY;
 const PASSES: usize = 12;
 const ROOM: usize = 1000;
+const AT_ONCE: usize = 100;
 
 #[derive(Debug, Clone, Copy)]
 struct Seen {
@@ -42,6 +43,9 @@ pub struct Run<'a, D: Disk, B: Backend> {
     seen_there: HashMap<String, Version>,
     there_at: i64,
     again: bool,
+    touched: Vec<(String, Record)>,
+    flushed: BTreeSet<String>,
+    unsettled: Vec<(String, Record)>,
     stuck_here: BTreeSet<(String, Held)>,
     stuck_there: Vec<String>,
     pub report: Report,
@@ -70,6 +74,9 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             seen_there: HashMap::new(),
             there_at: 0,
             again: false,
+            touched: Vec::new(),
+            flushed: BTreeSet::new(),
+            unsettled: Vec::new(),
             stuck_here: BTreeSet::new(),
             stuck_there: Vec::new(),
             report: Report::default(),
@@ -82,10 +89,15 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         stopped: &dyn Fn() -> Result<Option<Stop>>,
     ) -> Result<()> {
         let ended = self.all(look, stopped);
+        let settled = self.settle_all();
         let released = self.server.release();
         let seen = &self.seen_here;
-        self.digests.retain(|path, _| seen.contains_key(path));
-        ended.and(released)
+        let records = &self.records;
+        self.digests.retain(|path, (stamp, ..)| {
+            let agreed = records.get(path).and_then(Record::file);
+            seen.contains_key(path) && agreed.and_then(|agreed| agreed.stamp) != Some(*stamp)
+        });
+        ended.and(settled).and(released)
     }
 
     fn all(&mut self, look: &Look, stopped: &dyn Fn() -> Result<Option<Stop>>) -> Result<()> {
@@ -114,6 +126,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 &self.here,
                 &self.there,
                 self.server.capabilities.ignores_case,
+                |name| self.server.backend.holds(name),
             );
             let mut allowed = self.store.allowed()?;
             if look.here.is_none() && !look.skip_there {
@@ -140,7 +153,18 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 .map(|(path, _)| (path.clone(), Held::Name))
                 .collect::<Vec<_>>();
             let mut blocked = BTreeSet::new();
+            self.flush_ahead(&plan)?;
+            let mut uploads = self.uploads(&plan).into_iter().peekable();
             for (path, action) in plan.actions {
+                if action == Action::Upload && uploads.peek().is_some_and(|(next, _)| *next == path)
+                {
+                    self.store.together(|| {
+                        uploads
+                            .by_ref()
+                            .take(AT_ONCE)
+                            .try_for_each(|(path, digest)| self.store.intend(&path, &digest))
+                    })?;
+                }
                 if ancestors(&path).any(|above| blocked.contains(above)) {
                     continue;
                 }
@@ -169,6 +193,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                     blocked.insert(path);
                 }
             }
+            self.settle_all()?;
             self.report.held.extend(waiting);
             if !self.again {
                 break;
@@ -203,9 +228,63 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn settled(&mut self, path: &str, record: Record) -> Result<()> {
-        self.store.settled(path, &record)?;
+        self.store.together(|| self.store.settle(path, &record))?;
         self.records.insert(path.to_owned(), record);
         Ok(())
+    }
+
+    fn settle_soon(&mut self, path: &str, record: Record) -> Result<()> {
+        self.unsettled.push((path.to_owned(), record.clone()));
+        self.records.insert(path.to_owned(), record);
+        if self.unsettled.len() < AT_ONCE {
+            return Ok(());
+        }
+        self.settle_all()
+    }
+
+    fn settle_all(&mut self) -> Result<()> {
+        if self.unsettled.is_empty() {
+            return Ok(());
+        }
+        self.store.together(|| {
+            let mut settled = self.unsettled.iter();
+            settled.try_for_each(|(path, record)| self.store.settle(path, record))
+        })?;
+        self.unsettled.clear();
+        Ok(())
+    }
+
+    fn uploads(&self, plan: &Plan) -> Vec<(String, Digest)> {
+        let uploads = plan
+            .actions
+            .iter()
+            .filter(|(_, action)| *action == Action::Upload);
+        uploads
+            .filter_map(|(path, _)| Some((path.clone(), self.seen_here.get(path)?.digest)))
+            .collect()
+    }
+
+    fn flush_ahead(&mut self, plan: &Plan) -> Result<()> {
+        let sent = plan
+            .actions
+            .iter()
+            .filter_map(|(path, action)| match action {
+                Action::Upload | Action::Take => Some(path),
+                Action::MoveThere(to) => Some(to),
+                _ => None,
+            });
+        self.flushed = sent
+            .filter(|path| self.seen_here.contains_key(*path))
+            .cloned()
+            .collect();
+        let paths = self.flushed.iter().map(String::as_str).collect::<Vec<_>>();
+        match self.disk.flush_files(&paths) {
+            Ok(()) => Ok(()),
+            Err(fault) => {
+                self.flushed.clear();
+                stopping(fault)
+            }
+        }
     }
 
     fn moved(&mut self, from: &str, to: &str, record: Record) -> Result<()> {
@@ -473,10 +552,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                     self.leave_here(path, Held::InUse);
                     continue;
                 }
-                if !self.server.backend.holds(&name) && !self.records.contains_key(&path) {
-                    self.leave_here(path, Held::Name);
-                    continue;
-                }
                 match item {
                     Here::Folder => {
                         self.here.items.insert(path.clone(), Node::Folder);
@@ -487,6 +562,26 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 }
             }
         }
+        self.agree_touched()
+    }
+
+    fn agree_touched(&mut self) -> Result<()> {
+        let touched = std::mem::take(&mut self.touched);
+        if touched.is_empty() {
+            return Ok(());
+        }
+        let paths = touched
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>();
+        if let Err(fault) = self.disk.flush_files(&paths) {
+            return stopping(fault);
+        }
+        self.store.together(|| {
+            let mut touched = touched.iter();
+            touched.try_for_each(|(path, record)| self.store.agree(path, record))
+        })?;
+        self.records.extend(touched);
         Ok(())
     }
 
@@ -637,25 +732,22 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             && (!keeps_exec || seen.exec == known.exec)
         {
             agreed = true;
-            match self.flush_file(&path) {
-                Ok(()) => {
-                    let known = Agreed {
-                        stamp: Some(seen.stamp),
-                        here_at: seen.at,
-                        ..known
-                    };
-                    self.agree(&path, Record::File(known))?;
-                }
-                Err(fault) => stopping(fault)?,
-            }
+            let known = Agreed {
+                stamp: Some(seen.stamp),
+                here_at: seen.at,
+                ..known
+            };
+            self.touched.push((path.clone(), Record::File(known)));
         }
         self.note_here(path, seen, agreed);
         Ok(())
     }
 
     fn flush_file(&self, path: &str) -> Result<()> {
-        self.disk.flush(path)?;
-        self.disk.flush(parent(path))
+        if self.flushed.contains(path) {
+            return Ok(());
+        }
+        self.disk.flush_files(&[path])
     }
 
     fn list_there(&mut self, skip: bool) -> Result<()> {
@@ -869,6 +961,9 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn act(&mut self, path: &str, action: Action, counted: bool) -> Result<()> {
+        if action != Action::Upload || self.there.items.contains_key(path) {
+            self.settle_all()?;
+        }
         match action {
             Action::Agree => self.settled(path, Record::Folder),
             Action::Forget => {
@@ -1043,8 +1138,10 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn end_trashing(&mut self, path: &str, digest: &Digest, trashed: &D::Trashed) -> Result<bool> {
-        let known = self.disk.trashed_written_to(trashed)? != Some(true)
-            && digest_of(self.disk.read_trashed(trashed)?)?.0 == *digest;
+        let known = match self.is_trashed(digest, trashed) {
+            Err(Fault::Changed) => false,
+            known => known?,
+        };
         if !known {
             self.restore(path, trashed)?;
         }
@@ -1054,12 +1151,17 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         }
     }
 
+    fn is_trashed(&self, digest: &Digest, trashed: &D::Trashed) -> Result<bool> {
+        Ok(self.disk.trashed_written_to(trashed)? != Some(true)
+            && digest_of(self.disk.read_trashed(trashed)?)?.0 == *digest)
+    }
+
     fn restore(&self, path: &str, trashed: &D::Trashed) -> Result<()> {
         let mut to = path.to_owned();
         let mut number = 1;
         loop {
             match self.disk.restore(trashed, &to) {
-                Ok(()) => return Ok(()),
+                Ok(()) => return self.disk.flush(parent(&to)),
                 Err(Fault::Exists) => {
                     to = names::conflict_path(path, self.label, number);
                     number += 1;
@@ -1139,6 +1241,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             }
         };
         self.report.up += 1;
+        let is_new = replaces.is_none() && version.is_some();
         let unchanged = sent == seen.digest
             && self.disk.look(path)?
                 == Some(Here::File {
@@ -1154,6 +1257,9 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             version,
             there_at: self.there_at,
         });
+        if is_new && unchanged {
+            return self.settle_soon(path, agreed);
+        }
         self.settled(path, agreed)
     }
 
@@ -1161,16 +1267,18 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         let file = self.disk.create(staged)?;
         let mut sink = Hashing::new(file);
         let version = self.server.backend.read(path, &mut sink)?;
-        let (file, digest, size) = sink.finish();
+        let (_, digest, size) = sink.finish();
         if size != version.size {
             return Err(Fault::Changed);
         }
-        file.finish()?;
         stage.fetched = Some(digest);
         Ok(version)
     }
 
     fn take(&mut self, path: &str, counted: bool) -> Result<()> {
+        if self.here.items.contains_key(path) {
+            self.seen(path)?;
+        }
         let number = self.store.next_number()?;
         let mut stage = Stage {
             name: format!("{}-{number}", self.settings.computer),
@@ -1192,7 +1300,9 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 return Err(fault);
             }
         };
-        self.store.stage(&stage)?;
+        if self.here.items.contains_key(path) {
+            self.store.stage(&stage)?;
+        }
         let ended = self.decide(path, &mut stage, &staged, version, counted);
         if let Err(fault) = ended {
             if !fault.stops() {
@@ -1317,7 +1427,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 self.place(staged, path)?;
             }
         }
-        self.disk.flush(parent(path))?;
         let stamp = match self.disk.look(path)? {
             Some(Here::File { stamp, .. }) if stamp.same_but_for_rename(&placed) => Some(stamp),
             _ => None,
@@ -1331,7 +1440,13 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             version: Some(version),
             there_at: self.there_at,
         };
-        self.settled(path, Record::File(agreed))
+        let record = Record::File(agreed);
+        self.store.together(|| {
+            self.store.settle(path, &record)?;
+            self.store.unstage(&stage.name)
+        })?;
+        self.records.insert(path.to_owned(), record);
+        Ok(())
     }
 
     fn has_copy(&self, path: &str, here: &Digest, there: &Digest) -> Result<bool> {

@@ -287,17 +287,25 @@ impl Disk for SimDisk {
             let inode = world.disks[self.actor].inode(path).ok_or(Fault::Missing)?;
             world.disks[self.actor].take_out(path);
             let token = world.number();
-            world.disks[self.actor].trash.push((token, inode));
+            world.disks[self.actor].trash.push((token, inode, path.to_owned()));
             world.inode_changed(self.actor, inode, None);
             Ok(token)
+        })
+    }
+
+    fn last_trashed(&self, path: &str) -> Result<Option<u64>> {
+        self.step(|world| {
+            let tree = &world.disks[self.actor];
+            let last = tree.trash.iter().rposition(|item| item.2 == path);
+            Ok(last.map(|last| tree.trash[last].0))
         })
     }
 
     fn trashed_written_to(&self, trashed: &u64) -> Result<Option<bool>> {
         self.step(|world| {
             let tree = &world.disks[self.actor];
-            let inode = tree.trash.iter().find(|(token, _)| token == trashed);
-            let file = inode.and_then(|(_, inode)| tree.files.get(inode));
+            let inode = tree.trash.iter().find(|(token, ..)| token == trashed);
+            let file = inode.and_then(|(_, inode, _)| tree.files.get(inode));
             Ok(Some(file.ok_or(Fault::Missing)?.writers > 0))
         })
     }
@@ -307,8 +315,8 @@ impl Disk for SimDisk {
             let tree = &world.disks[self.actor];
             tree.trash
                 .iter()
-                .find(|(token, _)| token == trashed)
-                .map(|(_, inode)| *inode)
+                .find(|(token, ..)| token == trashed)
+                .map(|(_, inode, _)| *inode)
         });
         self.reader(inode)
     }
@@ -320,7 +328,7 @@ impl Disk for SimDisk {
             let at = tree
                 .trash
                 .iter()
-                .position(|(token, _)| token == trashed)
+                .position(|(token, ..)| token == trashed)
                 .ok_or(Fault::Missing)?;
             let inode = tree.trash[at].1;
             tree.add(to, Entry::File(inode))?;

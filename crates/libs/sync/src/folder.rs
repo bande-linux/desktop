@@ -447,6 +447,20 @@ impl Disk for Folder {
         })
     }
 
+    fn last_trashed(&self, path: &str) -> Result<Option<TrashedFile>> {
+        let path = self.path.join(path);
+        Ok(self
+            .trash
+            .items()
+            .into_iter()
+            .filter(|item| item.original == path && item.path().is_file())
+            .max_by_key(|item| item.deleted)
+            .map(|item| TrashedFile {
+                item,
+                staged: RefCell::new(None),
+            }))
+    }
+
     fn trashed_written_to(&self, trashed: &TrashedFile) -> Result<Option<bool>> {
         written_to(&File::open(trashed.item.path())?)
     }

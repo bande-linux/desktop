@@ -43,6 +43,8 @@ pub trait Disk {
     /// Whether some program has the file open for writing. `None` where that cannot be known.
     fn written_to(&self, path: &str) -> Result<Option<bool>>;
     fn trash(&self, path: &str) -> Result<Self::Trashed>;
+    /// What was last moved to Trash from there, if it is still in it.
+    fn last_trashed(&self, path: &str) -> Result<Option<Self::Trashed>>;
     fn trashed_written_to(&self, trashed: &Self::Trashed) -> Result<Option<bool>>;
     fn read_trashed<'a>(&'a self, trashed: &'a Self::Trashed) -> Result<Box<dyn Read + 'a>>;
     /// Takes it out of Trash, refusing a name that exists.

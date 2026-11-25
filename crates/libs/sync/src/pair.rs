@@ -665,6 +665,18 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             }
             self.store.unstage(&stage.name)?;
         }
+        for (path, digest) in self.store.trashing()? {
+            if let Some(trashed) = self.disk.last_trashed(&path)? {
+                match self.end_trashing(&path, &digest, &trashed) {
+                    Ok(_) => {}
+                    Err(fault) => {
+                        stopping(fault)?;
+                        continue;
+                    }
+                }
+            }
+            self.store.trashed(&path)?;
+        }
         let staged = self
             .store
             .staged()?
@@ -834,7 +846,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
                     self.leave_here(path, Held::InUse);
                     continue;
                 }
-                if !self.server.backend.holds(&name) {
+                if !self.server.backend.holds(&name) && !self.records.contains_key(&path) {
                     self.leave_here(path, Held::Name);
                     continue;
                 }
@@ -1368,25 +1380,49 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
 
     /// Moves a file to Trash, and back if it was not what was seen.
     fn trash_here(&mut self, path: &str, digest: &Digest) -> Result<bool> {
-        let trashed = self.disk.trash(path)?;
-        let known = self.disk.trashed_written_to(&trashed)? != Some(true)
-            && digest_of(self.disk.read_trashed(&trashed)?)?.0 == *digest;
-        if !known {
-            let mut to = path.to_owned();
-            let mut number = 1;
-            loop {
-                match self.disk.restore(&trashed, &to) {
-                    Ok(()) => break,
-                    Err(Fault::Exists) => {
-                        to = names::conflict_path(path, self.label, number);
-                        number += 1;
-                    }
-                    Err(fault) => return Err(fault),
+        self.store.trash(path, digest)?;
+        let trashed = match self.disk.trash(path) {
+            Ok(trashed) => trashed,
+            Err(fault) => {
+                if !fault.stops() {
+                    self.store.trashed(path)?;
                 }
+                return Err(fault);
+            }
+        };
+        let known = self.end_trashing(path, digest, &trashed)?;
+        self.store.trashed(path)?;
+        Ok(known)
+    }
+
+    fn end_trashing(&mut self, path: &str, digest: &Digest, trashed: &D::Trashed) -> Result<bool> {
+        let known = self.disk.trashed_written_to(trashed)? != Some(true)
+            && digest_of(self.disk.read_trashed(trashed)?)?.0 == *digest;
+        if !known {
+            self.restore(path, trashed)?;
+        }
+        match self.disk.flush(parent(path)) {
+            Ok(()) | Err(Fault::Missing) => Ok(known),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    fn restore(&self, path: &str, trashed: &D::Trashed) -> Result<()> {
+        let mut to = path.to_owned();
+        let mut number = 1;
+        loop {
+            match self.disk.restore(trashed, &to) {
+                Ok(()) => return Ok(()),
+                Err(Fault::Exists) => {
+                    to = names::conflict_path(path, self.label, number);
+                    number += 1;
+                }
+                Err(Fault::Missing) if !parent(path).is_empty() => {
+                    return self.restore(name(path), trashed);
+                }
+                Err(fault) => return Err(fault),
             }
         }
-        self.disk.flush(parent(path))?;
-        Ok(known)
     }
 
     fn remove_there(&mut self, path: &str, counted: bool) -> Result<()> {
@@ -1412,7 +1448,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         self.disk.flush(path)?;
         self.disk.flush(parent(path))?;
         let reverts = replaces.is_some()
-            && (self.reverts_here(path) || self.store.is_past(path, &seen.digest)?);
+            && (self.reverts_here(path) || self.store.is_old(&seen.digest)?);
         if let Some(agreed) = &replaces
             && reverts
             && self.server.capabilities.conditions
@@ -1610,7 +1646,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             Some(seen) if same_here || seen.digest == fetched => {
                 let older = same_here
                     && (self.reverts_there(path, &version)
-                        || self.store.is_past(path, &fetched)?);
+                        || self.store.is_old(&fetched)?);
                 self.replace(stage, staged, path, &seen, older)?;
                 self.happened(Place::Here, Event::Replaced, counted)?;
                 if older && record.is_some_and(|record| record.version.is_some()) {

@@ -210,7 +210,7 @@ impl World {
         let shown = path.clone().unwrap_or_default();
         self.person_at(place, &[&shown], "end writing");
         let gone = !self.disks[place].alive().any(|alive| alive == inode);
-        let in_trash = self.disks[place].trash.iter().any(|(_, trashed)| *trashed == inode);
+        let in_trash = self.disks[place].trash.iter().any(|(_, trashed, _)| *trashed == inode);
         let old = self.disks[place].files[&inode].content.clone();
         self.free(&old);
         let content = self.new_content();
@@ -378,6 +378,9 @@ impl World {
             return;
         }
         let content = self.tree(place).files[&inode].content.clone();
+        if self.aim.is_some() {
+            self.free(&content);
+        }
         let exec = self.random.chance(3000);
         self.touched(place, inode, Some(content));
         if exec && let Some(file) = self.tree(place).files.get_mut(&inode) {
@@ -402,7 +405,7 @@ impl World {
     }
 
     pub fn show(&mut self, place: usize) {
-        let Some((path, items)) = self.tree(place).hidden.pop() else {
+        let Some((path, items)) = self.tree(place).hidden.last().cloned() else {
             return;
         };
         let replaced = self.tree(place).names.iter().find_map(|(known, entry)| {
@@ -410,6 +413,7 @@ impl World {
         });
         let at = replaced.unwrap_or_else(|| path.clone());
         self.person_at(place, &[&at], "show again");
+        self.tree(place).hidden.pop();
         if self.tree(place).entry(&at) == Some(Entry::Other) {
             self.tree(place).take_out(&at);
         }

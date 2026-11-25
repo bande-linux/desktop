@@ -34,7 +34,7 @@ pub struct File {
 pub struct Tree {
     pub names: BTreeMap<String, Entry>,
     pub files: HashMap<u64, File>,
-    pub trash: Vec<(u64, u64)>,
+    pub trash: Vec<(u64, u64, String)>,
     /// What is behind a link or a mount.
     pub hidden: Vec<(String, Vec<(String, Entry)>)>,
     pub ignores_case: bool,
@@ -182,7 +182,7 @@ impl Tree {
             });
         named
             .chain(hidden)
-            .chain(self.trash.iter().map(|(_, inode)| *inode))
+            .chain(self.trash.iter().map(|(_, inode, _)| *inode))
     }
 
     /// What is on its way to the server, or from it, does not count.
@@ -194,7 +194,7 @@ impl Tree {
             .filter(|(path, _)| !within(path, &on_its_way))
             .map(|(_, entry)| entry);
         let hidden = self.hidden.iter().flat_map(|(_, items)| items).map(|(_, entry)| entry);
-        let trashed = self.trash.iter().map(|(_, inode)| *inode);
+        let trashed = self.trash.iter().map(|(_, inode, _)| *inode);
         named
             .chain(hidden)
             .filter_map(|entry| match entry {

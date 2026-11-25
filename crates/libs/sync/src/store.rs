@@ -11,6 +11,7 @@ const SCHEMA_VERSION: i32 = 1;
 
 /// How many earlier versions of a file are known again.
 const PAST: i64 = 50;
+const PAST_GONE: i64 = 100_000;
 
 const SCHEMA: &str = "
 CREATE TABLE meta(key TEXT PRIMARY KEY, value) WITHOUT ROWID;
@@ -21,6 +22,8 @@ CREATE TABLE records(
     there_at INTEGER, read_at INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE TABLE past(id INTEGER PRIMARY KEY, path TEXT, digest BLOB, UNIQUE(path, digest));
+CREATE INDEX past_digest ON past(digest);
+CREATE INDEX records_digest ON records(digest);
 CREATE TABLE intended(path TEXT, digest BLOB, PRIMARY KEY(path, digest)) WITHOUT ROWID;
 CREATE TABLE staged(
     name TEXT PRIMARY KEY, path TEXT NOT NULL, fetched BLOB, displaced BLOB,
@@ -29,6 +32,7 @@ CREATE TABLE staged(
 CREATE TABLE taking(
     name TEXT PRIMARY KEY, path TEXT NOT NULL, target TEXT, digest BLOB, at INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE trashing(path TEXT PRIMARY KEY, digest BLOB NOT NULL) WITHOUT ROWID;
 CREATE TABLE conflicts(
     id INTEGER PRIMARY KEY, path TEXT NOT NULL, copy TEXT NOT NULL,
     here BLOB NOT NULL, there BLOB NOT NULL, at INTEGER NOT NULL
@@ -258,17 +262,33 @@ impl Store {
         })
     }
 
-    /// Whether both sides once agreed on this content.
-    pub fn is_past(&self, path: &str, digest: &Digest) -> Result<bool> {
+    /// Drops the oldest earlier versions of what is gone.
+    pub fn prune(&self) -> Result<()> {
+        self.change(
+            "DELETE FROM past WHERE path NOT IN (SELECT path FROM records) AND id <
+                (SELECT max(id) FROM past) - ?1",
+            [PAST_GONE],
+        )
+    }
+
+    /// Whether both sides have agreed on this content anywhere, now or before.
+    pub fn is_old(&self, digest: &Digest) -> Result<bool> {
         Ok(self
             .connection
-            .prepare_cached("SELECT 1 FROM past WHERE path = ?1 AND digest = ?2")?
-            .exists(params![path, digest])?)
+            .prepare_cached(
+                "SELECT 1 FROM past WHERE digest = ?1
+                 UNION ALL SELECT 1 FROM records WHERE digest = ?1",
+            )?
+            .exists([digest])?)
     }
 
     pub fn forget(&self, path: &str) -> Result<()> {
         self.together(|| {
-            self.change("DELETE FROM past WHERE path = ?1", [path])?;
+            self.change(
+                "INSERT OR REPLACE INTO past(path, digest)
+                 SELECT path, digest FROM records WHERE path = ?1 AND digest IS NOT NULL",
+                [path],
+            )?;
             self.change("DELETE FROM records WHERE path = ?1", [path])?;
             self.change("DELETE FROM allowed WHERE path = ?1", [path])
         })
@@ -375,6 +395,26 @@ impl Store {
 
     pub fn taken(&self, name: &str) -> Result<()> {
         self.change("DELETE FROM taking WHERE name = ?1", [name])
+    }
+
+    /// A file is about to be moved to Trash, if this is its content.
+    pub fn trash(&self, path: &str, digest: &Digest) -> Result<()> {
+        self.change(
+            "INSERT OR REPLACE INTO trashing(path, digest) VALUES(?1, ?2)",
+            params![path, digest],
+        )
+    }
+
+    pub fn trashing(&self) -> Result<Vec<(String, Digest)>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT path, digest FROM trashing")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn trashed(&self, path: &str) -> Result<()> {
+        self.change("DELETE FROM trashing WHERE path = ?1", [path])
     }
 
     pub fn add_conflict(

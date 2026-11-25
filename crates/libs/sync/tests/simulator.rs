@@ -53,8 +53,8 @@ fn connect(database: &str) -> Connection {
     .unwrap()
 }
 
-const TABLES: [&str; 8] = [
-    "meta", "records", "past", "intended", "staged", "taking", "conflicts", "events",
+const TABLES: [&str; 9] = [
+    "meta", "records", "past", "intended", "staged", "taking", "trashing", "conflicts", "events",
 ];
 
 impl Computer {
@@ -400,6 +400,14 @@ impl Simulation {
     fn busy_time(&mut self, rounds: usize) {
         self.world(|world| world.faults.on = true);
         for _ in 0..rounds {
+            if self.random.chance(400) {
+                self.world(|world| {
+                    world.faults = world::Faults {
+                        on: true,
+                        ..world::Faults::default()
+                    };
+                });
+            }
             match self.random.below(100) {
                 0..=14 => self.world(|world| {
                     world.numbers.steps += 1;
@@ -630,7 +638,7 @@ fn simulate(seed: u64, steps: u64, trace: bool) -> Numbers {
     let shared = Arc::clone(&simulation.shared);
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         while simulation.world(|world| world.numbers.steps) < steps {
-            let rounds = 300 + simulation.random.below(1700);
+            let rounds = 500 + simulation.random.below(2500);
             simulation.busy_time(rounds);
             simulation.quiet();
         }

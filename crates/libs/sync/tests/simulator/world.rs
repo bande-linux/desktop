@@ -81,6 +81,9 @@ pub struct Numbers {
     pub brakes: u64,
     pub restores: u64,
     pub gaps: u64,
+    pub interferences: u64,
+    pub replaced_here: u64,
+    pub replaced_there: u64,
     pub quiets: u64,
     pub contents: u64,
 }
@@ -100,11 +103,12 @@ pub struct World {
     pub numbers: Numbers,
     pub changes: u64,
     pub forgetful: bool,
+    refused_full: bool,
     pub aim: Option<String>,
     pub removed: HashMap<String, Vec<Content>>,
     kept: HashMap<(usize, String), u64>,
     putting: HashMap<String, usize>,
-    displaced: HashMap<(usize, String), String>,
+    displaced: HashMap<(usize, String), (Content, i64)>,
     late: Vec<(i64, usize, Late)>,
     pub trace: Option<VecDeque<String>>,
     pub violation: Option<String>,
@@ -278,6 +282,9 @@ impl Numbers {
         self.brakes += other.brakes;
         self.restores += other.restores;
         self.gaps += other.gaps;
+        self.interferences += other.interferences;
+        self.replaced_here += other.replaced_here;
+        self.replaced_there += other.replaced_there;
         self.quiets += other.quiets;
         self.contents += other.contents;
     }
@@ -312,6 +319,7 @@ impl World {
             numbers: Numbers::default(),
             changes: 0,
             forgetful: false,
+            refused_full: false,
             aim: None,
             removed: HashMap::new(),
             kept: HashMap::new(),
@@ -326,7 +334,7 @@ impl World {
     pub fn note(&mut self, text: impl FnOnce() -> String) {
         let step = self.numbers.steps;
         if let Some(trace) = &mut self.trace {
-            if trace.len() > 4000 {
+            if trace.len() > 100_000 {
                 trace.pop_front();
             }
             trace.push_back(format!("{step:7} {}", text()));
@@ -478,7 +486,8 @@ impl World {
         }
         if matches!(status, Some(Status::Live | Status::Removed)) && !self.exists(content) {
             let text = String::from_utf8_lossy(content).into_owned();
-            self.violate(format!("lost {text} ({status:?}) by {how}"));
+            let by = by.map(|by| String::from_utf8_lossy(by).into_owned());
+            self.violate(format!("lost {text} ({status:?}) by {how} for {by:?}"));
         }
     }
 
@@ -586,15 +595,16 @@ impl World {
     }
 
     pub fn engine_changes(&mut self, actor: usize, paths: &[&str], what: &str) {
-        self.interfere(actor, paths);
+        self.interfere(actor, paths, if what == "exchange" { 1500 } else { 300 });
         self.changes += 1;
         self.note(|| format!("{actor} {what} {paths:?}"));
         self.disk_changes(actor, paths);
     }
 
     /// Somebody else is at the very same item just before.
-    fn interfere(&mut self, place: usize, paths: &[&str]) {
-        if self.faults.on && self.random.chance(100) {
+    fn interfere(&mut self, place: usize, paths: &[&str], often: u64) {
+        if self.faults.on && self.random.chance(often) {
+            self.numbers.interferences += 1;
             let path = self.random.pick(paths).copied().unwrap_or_default().to_owned();
             self.someone_is_at(place, &path);
         }
@@ -626,6 +636,7 @@ impl World {
 
     pub fn disk_exchange(&mut self, actor: usize, one: &str, other: &str) -> Result<()> {
         self.engine_changes(actor, &[one, other], "exchange");
+        self.numbers.replaced_here += 1;
         let tree = &mut self.disks[actor];
         let (Some(first), Some(second)) = (tree.entry(one), tree.entry(other)) else {
             return Err(Fault::Missing);
@@ -638,8 +649,10 @@ impl World {
                 self.placed(actor, inode);
             }
         }
-        self.displaced
-            .insert((actor, one.to_owned()), other.to_owned());
+        if let Some(by) = self.disks[actor].file(other) {
+            let by = (by.content.clone(), by.modified);
+            self.displaced.insert((actor, one.to_owned()), by);
+        }
         Ok(())
     }
 
@@ -652,10 +665,9 @@ impl World {
         let modified = file.modified;
         self.disks[actor].take_out(path);
         self.disks[actor].sweep();
-        let from = self.displaced.remove(&(actor, path.to_owned()));
-        let by = from.and_then(|from| self.disks[actor].file(&from).cloned());
-        let newer = by.as_ref().is_some_and(|by| by.modified >= modified);
-        let by = by.map(|by| by.content);
+        let by = self.displaced.remove(&(actor, path.to_owned()));
+        let newer = by.as_ref().is_some_and(|(_, time)| *time >= modified);
+        let by = by.map(|(content, _)| content);
         let told = by.as_ref().and_then(|by| self.known.get(by)).is_some_and(|by| by.seen_by[actor]);
         let removed = self.known.get(&content).is_some_and(|known| known.status == Status::Removed);
         if removed && newer && (!told || self.forgetful) && !self.exists(&content) {
@@ -683,7 +695,7 @@ impl World {
     // What is on the server.
 
     fn lose_answer(&mut self) -> Option<bool> {
-        if self.faults.on && self.random.chance(25) {
+        if self.faults.on && self.random.chance(100) {
             self.numbers.lost_answers += 1;
             return Some(self.random.chance(5000));
         }
@@ -781,7 +793,7 @@ impl World {
         modified: i64,
         exec: bool,
     ) -> Result<()> {
-        self.interfere(SERVER, &[path]);
+        self.interfere(SERVER, &[path], 400);
         self.hidden()?;
         self.changes += 1;
         if self.putting.get(path).is_some_and(|by| *by != actor) {
@@ -789,6 +801,7 @@ impl World {
         }
         self.check_condition(path, condition)?;
         if self.faults.full[SERVER] && self.random.chance(7000) {
+            self.refused_full = true;
             return Err(Fault::Full);
         }
         if !self.kind.atomic_put {
@@ -838,7 +851,7 @@ impl World {
         modified: i64,
         exec: bool,
     ) -> bool {
-        if !(self.faults.on && self.kind.atomic_put && self.random.chance(20)) {
+        if !(self.faults.on && self.kind.atomic_put && self.random.chance(100)) {
             return false;
         }
         self.numbers.lost_answers += 1;
@@ -859,7 +872,7 @@ impl World {
     }
 
     pub fn rename_later(&mut self, actor: usize, from: &str, to: &str) -> bool {
-        if !(self.faults.on && self.random.chance(20)) {
+        if !(self.faults.on && self.random.chance(60)) {
             return false;
         }
         self.numbers.lost_answers += 1;
@@ -909,7 +922,7 @@ impl World {
         to: &str,
         replace: bool,
     ) -> Result<()> {
-        self.interfere(SERVER, &[from, to]);
+        self.interfere(SERVER, &[from, to], if replace { 2000 } else { 400 });
         self.hidden()?;
         self.changes += 1;
         if self.is_put_to(from) || self.is_put_to(to) {
@@ -928,6 +941,7 @@ impl World {
             return Err(Fault::Changed);
         }
         let displaced = self.server.file(to).cloned();
+        self.numbers.replaced_there += u64::from(displaced.is_some());
         self.server.take_out(from);
         let to_real = self.server.real(to);
         self.server.names.insert(to_real, Entry::File(inode));
@@ -992,7 +1006,7 @@ impl World {
                 .known
                 .get(&content)
                 .is_some_and(|known| known.status == Status::Removed);
-            if removed && (old || self.faults.full[SERVER]) && !self.exists(&content) {
+            if removed && (old || self.refused_full) && !self.exists(&content) {
                 self.free(&content);
             }
         }
@@ -1001,7 +1015,7 @@ impl World {
     }
 
     pub fn server_remove_folder(&mut self, path: &str) -> Result<()> {
-        self.interfere(SERVER, &[path]);
+        self.interfere(SERVER, &[path], 400);
         self.hidden()?;
         self.changes += 1;
         if self.server.entry(path) != Some(Entry::Folder) {

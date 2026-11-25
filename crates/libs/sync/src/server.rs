@@ -5,14 +5,14 @@ use std::io::Read;
 
 use crate::backend::{Backend, Capabilities, Condition, Meta};
 use crate::model::{
-    Agreed, DAY, Digest, Fault, Hashing, OWN, Result, SECOND, There, Version, ancestors, join, name, own, parent,
+    Agreed, DAY, Digest, Fault, Hashing, OWN, Result, SECOND, There, Version, ancestors, is_within, join, name, own, parent,
 };
 use crate::names;
 use crate::store::{Store, Taking};
 
 const FOLDERS: [&str; 3] = ["new", "replaced", "deleted"];
 const KEPT: i64 = 30 * DAY;
-const LATE: i64 = 3600 * SECOND;
+const LATE: i64 = DAY;
 const STALE_LOCK: i64 = 180 * SECOND;
 const RENEW: i64 = 20 * SECOND;
 const ID_LENGTH: usize = 32;
@@ -371,12 +371,17 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(())
     }
 
+    /// Gives what was taken away its name again, or a free one near it.
     fn put_back(&self, name: &str, path: &str) -> Result<()> {
-        match self.rename_to_free(name, path) {
-            Err(Fault::Missing) if self.backend.stat(name)?.is_some() => {
-                self.make_parents(path)?;
-                self.rename_to_free(name, path).map(drop)
+        let mut tried = self.rename_to_free(name, path);
+        if matches!(tried, Err(Fault::Missing)) && self.backend.stat(name)?.is_some() {
+            self.make_parents(path)?;
+            tried = self.rename_to_free(name, path);
+            if matches!(tried, Err(Fault::Missing)) {
+                tried = self.rename_to_free(name, crate::model::name(path));
             }
+        }
+        match tried {
             Ok(_) | Err(Fault::Missing) => Ok(()),
             Err(fault) => Err(fault),
         }
@@ -485,8 +490,13 @@ impl<'a, B: Backend> Server<'a, B> {
                 (None, There::Folder) => self.backend.list(&taking.name)?.is_empty(),
                 _ => false,
             };
+            let replacing = is_within(&taking.name, &format!("{OWN}/replaced"));
+            if replacing && !known && self.is_still_there(&taking.name, &taking.path)? {
+                self.store.taken(&taking.name)?;
+                continue;
+            }
             let file = taking.digest.is_some();
-            if self.end_taking(&taking, known)? && file {
+            if self.end_taking(&taking, known)? && file && !replacing {
                 removed.push(taking.path);
             }
         }
@@ -569,6 +579,7 @@ impl<'a, B: Backend> Server<'a, B> {
                 self.drop_kept(&path, &item)?;
             }
         }
+        self.store.prune()?;
         self.store.set_text("pruned", &now.to_string())
     }
 
@@ -691,16 +702,45 @@ impl<'a, B: Backend> Server<'a, B> {
         }
         self.hold()?;
         let kept = self.own_name("replaced", path)?;
-        self.backend.link(path, &kept)?;
-        if !self.is_known(&kept, agreed)? {
+        let taking = Taking {
+            name: kept.clone(),
+            path: path.to_owned(),
+            target: None,
+            digest: Some(agreed.digest),
+            at: self.now.get(),
+        };
+        self.store.take(&taking)?;
+        let replaced = self.replace_kept(temporary, path, agreed, &kept);
+        match &replaced {
+            Err(fault) if fault.stops() => {}
+            _ => self.store.taken(&kept)?,
+        }
+        replaced
+    }
+
+    fn replace_kept(
+        &self,
+        temporary: &str,
+        path: &str,
+        agreed: &Agreed,
+        kept: &str,
+    ) -> Result<()> {
+        self.backend.link(path, kept)?;
+        if !self.is_known(kept, agreed)? {
             return Err(Fault::Changed);
         }
         self.hold()?;
         self.backend.rename(temporary, path, true)?;
-        if !self.is_known(&kept, agreed)? {
-            self.put_back(&kept, path)?;
+        if !self.is_known(kept, agreed)? {
+            self.put_back(kept, path)?;
         }
         Ok(())
+    }
+
+    /// Whether what was kept is still under its name too.
+    fn is_still_there(&self, kept: &str, path: &str) -> Result<bool> {
+        Ok(matches!(self.backend.stat(path)?, Some(There::File(_)))
+            && self.digest(path)?.0 == self.digest(kept)?.0)
     }
 
     /// Moves the agreed version to the server's deleted folder. `false` when something else was

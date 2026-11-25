@@ -741,10 +741,11 @@ impl Store {
         Ok(())
     }
 
-    fn is_by_agent(&self, id: NoteId) -> Result<bool> {
+    fn is_by_agent(&self, folder: FolderId, uuid: &str) -> Result<bool> {
         Ok(self.connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM by_agent WHERE note = ?1)",
-            [id],
+            "SELECT EXISTS (SELECT 1 FROM notes JOIN by_agent ON by_agent.note = id \
+             WHERE folder = ?1 AND uuid = ?2)",
+            params![folder, uuid],
             |row| row.get(0),
         )?)
     }
@@ -770,18 +771,18 @@ impl Store {
                     |row| row.get(0),
                 )
                 .optional()?;
+            let note = Note {
+                by_agent: note.by_agent || self.is_by_agent(folder, &note.uuid)?,
+                ..note.clone()
+            };
             match replaced {
                 Some(id) => {
-                    let note = Note {
-                        by_agent: note.by_agent || self.is_by_agent(id)?,
-                        ..note.clone()
-                    };
                     self.write_row(id, &note, Some(uid), false)?;
                     self.connection
                         .execute("DELETE FROM trash WHERE note = ?1", [id])?;
                     Ok(())
                 }
-                None => self.insert(folder, note, Some(uid), false).map(drop),
+                None => self.insert(folder, &note, Some(uid), false).map(drop),
             }
         })
     }

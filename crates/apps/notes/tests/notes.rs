@@ -147,6 +147,26 @@ fn a_note_written_elsewhere_is_edited_here_and_a_conflicting_edit_keeps_both() {
     assert_ne!(texts[0].1, texts[1].1);
     assert_eq!(store.summaries(folder.id, "").unwrap().len(), 2);
 
+    let edited = store.summaries(folder.id, "eggs").unwrap()[0].id;
+    let before = store.stored(edited).unwrap().unwrap();
+    let theirs = note::Note {
+        rich: from_plain("Groceries\nbread\nsix eggs"),
+        modified: 1_700_000_300,
+        ..before.note.clone()
+    };
+    elsewhere
+        .append("Notes", &[Flag::Seen], &note::write(&theirs, "Ann", USER))
+        .unwrap();
+    elsewhere.expunge(&[before.uid.unwrap()]).unwrap();
+    worker.send(Command::Sync);
+    let deadline = Instant::now() + WAIT;
+    while store.summaries(folder.id, "six eggs").unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the edit never arrived");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let after = store.summaries(folder.id, "six eggs").unwrap();
+    assert_eq!(after[0].id, edited, "an edit elsewhere made another note");
+
     let shared = dovecot
         .command(
             "/usr/bin/doveadm",

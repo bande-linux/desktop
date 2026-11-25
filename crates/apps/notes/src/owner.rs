@@ -910,6 +910,17 @@ impl Deed {
         }
     }
 
+    fn is_still_needed(self, store: &Store, item: &Item, looked: &Stored) -> StoreResult<bool> {
+        let Some(stored) = store.note_named(item.note.token())? else {
+            return Ok(false);
+        };
+        Ok(stored.folder == looked.folder
+            && matches!(
+                self.is_needed(&stored, store.is_in_place(item.id)?, item.target),
+                Ok(true)
+            ))
+    }
+
     fn does(self, store: &Store, item: &Item) -> StoreResult<bool> {
         match self {
             Self::Move => store.move_note(item.id, item.target),
@@ -1086,19 +1097,20 @@ impl Notes {
         }
         let done = self.settled(&ids, move |store| {
             store.whole(|| {
-                let mut done = Vec::new();
-                for (item, looked) in needed {
-                    let there = store
-                        .note_named(item.note.token())?
-                        .is_some_and(|stored| stored.folder == looked.folder);
-                    if there && deed.does(store, &item)? {
-                        done.push(item.note);
+                for (item, looked) in &needed {
+                    if !deed.is_still_needed(store, item, looked)? {
+                        return Ok(None);
                     }
                 }
-                Ok(done)
+                let mut done = Vec::with_capacity(needed.len());
+                for (item, _) in needed {
+                    deed.does(store, &item)?;
+                    done.push(item.note);
+                }
+                Ok(Some(done))
             })
         });
-        match done {
+        match done.and_then(|done| done.ok_or_else(changed_since)) {
             Ok(done) => {
                 self.sync(&folders, touched);
                 Ok(done)

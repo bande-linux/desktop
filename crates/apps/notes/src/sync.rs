@@ -261,7 +261,6 @@ fn fetch_changes(
                 .map(|fetched| fetched.uid),
         );
     }
-    store.forget_clean(folder, &gone)?;
     let added = server
         .iter()
         .filter(|uid| !known.iter().any(|(known, _, _)| known == *uid))
@@ -278,5 +277,6 @@ fn fetch_changes(
             }
         }
     }
+    store.forget_clean(folder, &gone)?;
     Ok(!gone.is_empty() || !added.is_empty())
 }

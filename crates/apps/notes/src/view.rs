@@ -394,10 +394,11 @@ impl NotesView {
         if self.settle_at.is_some() || (self.composing && same) {
             return;
         }
+        let stored = match self.note.map(|id| self.store.stored(id)).transpose() {
+            Ok(stored) => stored.flatten(),
+            Err(error) => return tracing::warn!("cannot read the note: {error}"),
+        };
         self.composing = false;
-        let stored = self
-            .note
-            .and_then(|id| self.store.stored(id).ok().flatten());
         let version = stored
             .as_ref()
             .map(|stored| (stored.id, stored.note.modified));
@@ -449,7 +450,7 @@ impl NotesView {
             self.refresh_list();
             return false;
         }
-        let Some(id) = self.note else {
+        let Some((id, _)) = self.loaded.filter(|(id, _)| self.note == Some(*id)) else {
             return true;
         };
         let empty = self
@@ -519,7 +520,7 @@ impl NotesView {
     /// Keeps what is typed; it is tried again later when it fails.
     pub fn flush(&mut self) -> Result<()> {
         self.settle_at = None;
-        let Some(id) = self.note else {
+        let Some((id, base)) = self.loaded else {
             return Ok(());
         };
         let revision = self.revision();
@@ -533,18 +534,19 @@ impl NotesView {
         else {
             return Ok(());
         };
-        let base = self.loaded.map_or(0, |(_, modified)| modified);
         let edited = self
             .store
             .edit(id, self.folder, base, &rich, now())
             .inspect_err(|_| self.settle_at = Some(Instant::now() + SETTLE))?;
         self.seen = revision;
-        let (id, modified) = match edited {
+        let (kept, modified) = match edited {
             Edited::Saved(modified) => (id, modified),
-            Edited::Apart(id, modified) => (id, modified),
+            Edited::Apart(apart, modified) => (apart, modified),
         };
-        self.note = Some(id);
-        self.loaded = Some((id, modified));
+        if self.note == Some(id) {
+            self.note = Some(kept);
+        }
+        self.loaded = Some((kept, modified));
         self.changed_in(self.folder);
         self.refresh_list();
         Ok(())
@@ -567,7 +569,9 @@ impl NotesView {
             return Ok(false);
         };
         self.flush()?;
-        self.leave_note();
+        if self.note != Some(found.id) {
+            self.leave_note();
+        }
         self.clear_search();
         self.folder = found.folder;
         self.note = Some(found.id);
@@ -1164,6 +1168,9 @@ impl View for NotesView {
     fn tick(&mut self, _window: &mut Window, now: Instant) -> bool {
         if self.settle_at.is_some_and(|at| at <= now) {
             self.persist();
+            if self.note != self.loaded.map(|(id, _)| id) {
+                self.refresh_note();
+            }
         }
         true
     }

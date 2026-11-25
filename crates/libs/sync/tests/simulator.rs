@@ -273,9 +273,14 @@ impl Simulation {
         while !self.shared.has_ended(actor) {
             self.shared.grant_if_running(actor, Go::Steps(50));
         }
-        let (pair, answered) = thread.join().unwrap();
-        self.world(|world| world.note(|| format!("  answered: {answered:?}")));
-        self.computers[actor].pair = Some(pair);
+        match thread.join() {
+            Ok((pair, answered)) => {
+                self.world(|world| world.note(|| format!("  answered: {answered:?}")));
+                self.computers[actor].pair = Some(pair);
+            }
+            Err(payload) if payload.is::<Crash>() => {}
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
 
     fn some_look(&mut self, actor: usize) -> Look {
@@ -472,6 +477,7 @@ impl Simulation {
             world.numbers.quiets += 1;
             world.note(|| "everything is quiet".to_owned());
             world.faults = world::Faults::default();
+            world.crash_soon = [false; 2];
         });
         for actor in [0, 1] {
             self.finish_run(actor);

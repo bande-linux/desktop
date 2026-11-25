@@ -80,9 +80,9 @@ by the last sync.**
   put back if it is not the known one; the new one then takes the free name. That leaves no gap (a
   copy would) but the name is gone for a moment. A new file is put in place with a rename that
   refuses an existing name.
-- **What is older again** (its time goes backwards, or both sides once agreed on that content: a
-  backup was restored) replaces a newer version only after that one went to Trash here or to
-  `replaced` there, since nothing else would hold it.
+- **What may be no edit** (its time goes backwards, both sides once agreed on that content, or it is
+  empty: a restored backup, or what a power cut left) replaces a version only after that one went to
+  Trash here or to `replaced` there, since nothing else would hold it.
 - **Versions.** The version recorded is the one in the write's own answer. Without it the file is
   read back and its digest compared; on a difference only our upload is recorded and the server's is
   a new change. Every write's intended digest is stored first, so a server version with that content
@@ -101,7 +101,8 @@ by the last sync.**
 - **Interrupted anywhere** (crash, power, network, logout), the next run starts from the three
   states again; an action is done only when seen on both sides. What is here is flushed before it is
   recorded, so that a power cut does not look like a deletion. A request whose answer was lost may
-  still be carried out later, so what was to be moved away is looked for for another hour. A full disk, a quota or one
+  still be carried out later, so what was to be moved away is looked for for another day. Moving to Trash, into place and
+  to `deleted` or `replaced` is written down first and checked again by the next run. A full disk, a quota or one
   unacceptable file holds that file, not the pair.
 - **Names** the other side cannot hold are left out and listed, never renamed silently. Links,
   sockets and devices are left out; times and, over SFTP, the executable bit are kept.
@@ -111,7 +112,7 @@ by the last sync.**
   pairs, network and FUSE folders, Trash and the mount of the same server; a pair does not cross
   mounts.
 - **The server's `.bande-sync`** (id, lock, replaced, deleted) is made with no-replace, and who
-  loses the race takes the winner's id. Each computer prunes only what it put there, after 30 days
+  loses the race takes the winner's id. Each computer prunes only what it put there and its database says was seen, after 30 days
   by the server's clock, earliest first when the server is full.
 - **Two computers** need not know each other: each syncs with the server by the same rule.
 

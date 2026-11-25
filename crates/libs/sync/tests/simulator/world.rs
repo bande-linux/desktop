@@ -102,6 +102,8 @@ pub struct World {
     pub next: u64,
     pub numbers: Numbers,
     pub changes: u64,
+    grain: i64,
+    pub crash_soon: [bool; 2],
     pub forgetful: bool,
     refused_full: bool,
     pub aim: Option<String>,
@@ -162,6 +164,11 @@ impl Shared {
                             .wait(baton)
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                     }
+                }
+                Some(Go::Steps(_)) if baton.world.crash_soon[actor] => {
+                    baton.world.crash_soon[actor] = false;
+                    drop(baton);
+                    std::panic::resume_unwind(Box::new(Crash));
                 }
                 Some(Go::Steps(left)) => {
                     baton.go[actor] = Some(Go::Steps(left - 1));
@@ -304,6 +311,11 @@ impl World {
             ignores_case: kind.capabilities.ignores_case,
             ..Tree::default()
         };
+        let grain = if random.chance(5000) {
+            10_000_000
+        } else {
+            SECOND
+        };
         Self {
             power_cuts: random.chance(3000),
             random,
@@ -318,6 +330,8 @@ impl World {
             next: 1,
             numbers: Numbers::default(),
             changes: 0,
+            grain,
+            crash_soon: [false; 2],
             forgetful: false,
             refused_full: false,
             aim: None,
@@ -353,6 +367,7 @@ impl World {
         self.time += match self.random.below(100) {
             0 if self.faults.on => self.random.between(0, 60 * SECOND),
             1..=5 => self.random.between(0, SECOND),
+            6..=50 => 0,
             _ => self.random.between(0, 20_000_000),
         };
         self.run_late();
@@ -363,7 +378,7 @@ impl World {
     }
 
     fn stamp_time(&self, place: usize) -> i64 {
-        self.clock(place) / 10_000_000 * 10_000_000
+        self.clock(place) / self.grain * self.grain
     }
 
     pub fn server_time(&self) -> i64 {
@@ -395,7 +410,7 @@ impl World {
     /// New content nobody had.
     pub fn new_content(&mut self) -> Content {
         let number = self.number();
-        let length = self.random.below(40) + 1;
+        let length = self.random.below(3) + 1;
         let content: Content = format!("{number:08}{}", "x".repeat(length)).into_bytes().into();
         self.known.insert(
             content.clone(),
@@ -430,6 +445,7 @@ impl World {
             writers: 0,
             flushed: place == SERVER,
             placed: true,
+            by_engine: false,
             orphaned_by_person: false,
         };
         self.tree(place).files.insert(inode, file);
@@ -559,6 +575,7 @@ impl World {
             self.disks[actor] = back;
         }
         self.pending[actor].clear();
+        let mut emptied = Vec::new();
         let inodes = {
             let mut inodes = self.disks[actor].files.keys().copied().collect::<Vec<_>>();
             inodes.sort_unstable();
@@ -569,12 +586,15 @@ impl World {
             if let Some(file) = self.disks[actor].files.get_mut(&inode) {
                 file.writers = 0;
                 if !file.flushed && empty {
-                    file.content = Arc::from(&b""[..]);
+                    emptied.push(std::mem::replace(&mut file.content, Arc::from(&b""[..])));
                 }
                 file.flushed = true;
             }
         }
         self.disks[actor].sweep();
+        for content in emptied {
+            self.person_removed("", &content);
+        }
         let contents = self.known.keys().cloned().collect::<Vec<_>>();
         for content in contents {
             if !self.exists(&content) {
@@ -599,17 +619,49 @@ impl World {
 
     pub fn engine_changes(&mut self, actor: usize, paths: &[&str], what: &str) {
         self.interfere(actor, paths, if what == "exchange" { 1500 } else { 300 });
-        self.changes += 1;
-        self.note(|| format!("{actor} {what} {paths:?}"));
+        self.changed(actor);
+        let shown = paths.iter().map(|path| self.shown(actor, path)).collect::<Vec<_>>();
+        self.note(|| format!("{actor} {what} {paths:?} {shown:?}"));
         self.disk_changes(actor, paths);
     }
 
     /// Somebody else is at the very same item just before.
+    /// The engine may be cut off soon after it changed something.
+    fn changed(&mut self, actor: usize) {
+        self.changes += 1;
+        if self.faults.on && self.random.chance(60) {
+            self.crash_soon[actor] = true;
+        }
+    }
+
     fn interfere(&mut self, place: usize, paths: &[&str], often: u64) {
         if self.faults.on && self.random.chance(often) {
             self.numbers.interferences += 1;
             let path = self.random.pick(paths).copied().unwrap_or_default().to_owned();
             self.someone_is_at(place, &path);
+        }
+    }
+
+    pub fn shown(&self, place: usize, path: &str) -> String {
+        let tree = if place == SERVER {
+            &self.server
+        } else {
+            &self.disks[place]
+        };
+        let file = tree.file(path);
+        file.map_or_else(String::new, |file| {
+            String::from_utf8_lossy(&file.content).into_owned()
+        })
+    }
+
+    pub fn interfere_with_read(&mut self, actor: usize, inode: u64) {
+        let path = self.disks[actor]
+            .names
+            .iter()
+            .find(|(_, entry)| **entry == Entry::File(inode))
+            .map(|(path, _)| path.clone());
+        if let Some(path) = path {
+            self.interfere(actor, &[&path], 100);
         }
     }
 
@@ -783,6 +835,7 @@ impl World {
             file.exec = exec;
             file.tag = tag;
             file.step = step;
+            file.by_engine = true;
         }
         if let Some(old) = old {
             self.engine_destroyed(&old, Some(whole), "a write there");
@@ -802,7 +855,7 @@ impl World {
     ) -> Result<()> {
         self.interfere(SERVER, &[path], 400);
         self.hidden()?;
-        self.changes += 1;
+        self.changed(actor);
         if self.putting.get(path).is_some_and(|by| *by != actor) {
             return Err(Fault::Busy);
         }
@@ -931,15 +984,19 @@ impl World {
     ) -> Result<()> {
         self.interfere(SERVER, &[from, to], if replace { 2000 } else { 400 });
         self.hidden()?;
-        self.changes += 1;
+        self.changed(actor);
         if self.is_put_to(from) || self.is_put_to(to) {
             return Err(Fault::Busy);
         }
         if !replace {
+            let shown = self.shown(SERVER, from);
+            self.note(|| format!("  {from} is {shown}"));
             self.server.rename(from, to)?;
             self.renamed(to);
             return Ok(());
         }
+        let shown = self.shown(SERVER, from);
+        self.note(|| format!("  {from} is {shown}"));
         self.server.need_parent(to)?;
         let Some(inode) = self.server.inode(from) else {
             return Err(Fault::Missing);
@@ -954,7 +1011,9 @@ impl World {
         self.server.names.insert(to_real, Entry::File(inode));
         if let Some(displaced) = displaced {
             let kept = self.kept.get(&(actor, to.to_owned())).copied();
-            if kept.is_some_and(|kept| displaced.step > kept) && !self.exists(&displaced.content) {
+            if kept.is_some_and(|kept| displaced.step > kept)
+                && !displaced.by_engine
+                && !self.exists(&displaced.content) {
                 self.numbers.gaps += 1;
                 self.note(|| format!("  in the gap: {to}"));
                 self.free(&displaced.content);
@@ -980,7 +1039,7 @@ impl World {
 
     pub fn server_link(&mut self, actor: usize, from: &str, to: &str) -> Result<()> {
         self.hidden()?;
-        self.changes += 1;
+        self.changed(actor);
         let Some(inode) = self.server.inode(from) else {
             return Err(Fault::Missing);
         };

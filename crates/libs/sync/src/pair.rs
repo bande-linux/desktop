@@ -704,6 +704,7 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             Ok(_) | Err(Fault::Changed | Fault::Missing) => return Ok(()),
             Err(fault) => return Err(fault),
         };
+        self.disk.flush(parent(&stage.path))?;
         self.agree(
             &stage.path,
             Record::File(Agreed {
@@ -1448,7 +1449,9 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
         self.disk.flush(path)?;
         self.disk.flush(parent(path))?;
         let reverts = replaces.is_some()
-            && (self.reverts_here(path) || self.store.is_old(&seen.digest)?);
+            && (seen.stamp.size == 0
+                || self.reverts_here(path)
+                || self.store.is_old(&seen.digest)?);
         if let Some(agreed) = &replaces
             && reverts
             && self.server.capabilities.conditions
@@ -1645,7 +1648,8 @@ impl<D: Disk, B: Backend> Run<'_, D, B> {
             None => self.place(staged, path)?,
             Some(seen) if same_here || seen.digest == fetched => {
                 let older = same_here
-                    && (self.reverts_there(path, &version)
+                    && (version.size == 0
+                        || self.reverts_there(path, &version)
                         || self.store.is_old(&fetched)?);
                 self.replace(stage, staged, path, &seen, older)?;
                 self.happened(Place::Here, Event::Replaced, counted)?;

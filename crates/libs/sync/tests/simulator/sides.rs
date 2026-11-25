@@ -48,6 +48,7 @@ struct SimRead<'a> {
 impl Read for SimRead<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let content = self.disk.step(|world| {
+            world.interfere_with_read(self.disk.actor, self.inode);
             world.disks[self.disk.actor]
                 .files
                 .get(&self.inode)

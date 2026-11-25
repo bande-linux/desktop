@@ -24,10 +24,10 @@ impl World {
             return;
         }
         self.aim = Some(path.to_owned());
-        match self.random.below(8) {
+        match self.random.below(10) {
             0 => self.write_over(place),
             1 => self.save(place),
-            2 => self.begin_writing(place),
+            2 | 8 | 9 => self.begin_writing(place),
             3 => self.remove(place, true),
             4 => self.rename(place, true),
             5 => self.change_kind(place),
@@ -94,7 +94,8 @@ impl World {
         if place == SERVER && paths.iter().any(|path| self.is_put_to(path)) {
             return false;
         }
-        self.note(|| format!("person at {place}: {what} {paths:?}"));
+        let shown = paths.iter().map(|path| self.shown(place, path)).collect::<Vec<_>>();
+        self.note(|| format!("person at {place}: {what} {paths:?} {shown:?}"));
         if place != SERVER {
             self.disk_changes(place, paths);
         }
@@ -116,6 +117,7 @@ impl World {
             file.modified = time;
             file.tag = tag;
             file.step = step;
+            file.by_engine = false;
         }
     }
 
@@ -183,9 +185,11 @@ impl World {
         }
         let old = file.content.clone();
         self.person_at(place, &[&path], "begin writing");
-        self.free(&old);
-        let shown = self.random.below(old.len() + 1);
-        self.inode_changed(place, inode, Some(old[..shown].into()));
+        if self.random.chance(5000) {
+            self.free(&old);
+            let shown = self.random.below(old.len() + 1);
+            self.inode_changed(place, inode, Some(old[..shown].into()));
+        }
         if let Some(file) = self.disks[place].files.get_mut(&inode) {
             file.writers = 1;
         }
@@ -600,6 +604,8 @@ impl World {
         for content in contents {
             if !self.exists(&content) {
                 self.free(&content);
+            } else if current.holds(&content) && !self.tree(place).holds(&content) {
+                self.person_removed("", &content);
             }
         }
     }

@@ -27,6 +27,8 @@ pub struct File {
     pub flushed: bool,
     /// Has it ever been in view, rather than only on its way?
     pub placed: bool,
+    /// Is the content from a computer of this pair?
+    pub by_engine: bool,
     pub orphaned_by_person: bool,
 }
 

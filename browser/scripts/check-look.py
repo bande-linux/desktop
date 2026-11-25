@@ -187,7 +187,13 @@ def check_new_tab(browser, case):
     expect(case, "history", browser.js(SEED), True)
     browser.js("openTrustedLinkIn('about:newtab', 'tab');")
     wanted = {"tiles": 8, "sizes": 1, "rows": 2, "lines": 1, "names": 0, "tooltips": 8}
-    look = settle(lambda: browser.js(NEW_TAB), lambda look: look["tiles"] == wanted["tiles"])
+
+    def reloaded():
+        browser.js("gBrowser.reload();")
+        time.sleep(1)
+        return browser.js(NEW_TAB)
+
+    look = settle(reloaded, lambda look: look["tiles"] == wanted["tiles"])
     for name, value in wanted.items():
         expect(case, f"the New Tab page's {name}", look[name], value)
 

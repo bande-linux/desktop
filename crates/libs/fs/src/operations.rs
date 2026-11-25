@@ -59,6 +59,10 @@ fn items_in(task: &Task) -> usize {
         | Task::Trash { sources }
         | Task::Delete { sources }
         | Task::Compress { sources, .. } => sources.len(),
+        Task::CopyTo { .. }
+        | Task::MoveTo { .. }
+        | Task::NewFolder { .. }
+        | Task::ExtractAs { .. } => 1,
         Task::Extract { archives, .. } => archives.len(),
         Task::Restore { items } | Task::Erase { items } => items.len(),
         Task::Revert { changes } => changes.len(),
@@ -201,7 +205,7 @@ impl Operations {
                 Report::Progress(progress) => running.progress = progress,
                 Report::Conflict(conflict) => running.conflict = Some(conflict),
                 Report::Failure(failure) => running.failure = Some(failure),
-
+                Report::Landing(_) => {}
                 Report::Finished(finished) => outcome = Some(finished),
             }
         }

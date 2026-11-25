@@ -13,21 +13,21 @@ D1a, D1b.
 
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `files.find_location` | `text` | `read` |  | ready; saved servers, mounted volumes and standard folders, no discovery | A |
+| `files.find_location` | `text` | `read` |  | done; saved servers, mounted volumes and standard folders, no discovery | A |
 | `archives.get` | `archive`, `properties` | foreign |  | part: totals; names are new | A |
-| `files.find` | `name`, `text`, `kind`, `within`, `recursive`, `modified_after`, `modified_before`, `used_after`, `larger_than`, `duplicates`, `trash`, `order` (`name`, `modified`, `used`, `size`) | `read`; foreign with `text` or where what is in it is |  | part: names and text within a folder, and only with words to find; Trash is listed in `libs/fs/src/trash.rs`; duplicates are new | A |
-| `files.get` | `files`, `properties` | as `find` |  | part: digest is new | A |
+| `files.find` | `name`, `text`, `kind`, `within`, `recursive`, `modified_after`, `modified_before`, `used_after`, `larger_than`, `duplicates`, `trash`, `order` (`name`, `modified`, `used`, `size`) | `read`; foreign with `text` or where what is in it is |  | done | A |
+| `files.get` | `files`, `properties` | as `find` |  | done | A |
 | `files.find_sync` | `text` | `read` |  | new, with Synced folders | B |
-| `files.create_folder` | `within`, `name` | `change`; shared: `send` | `files.trash` | part: `new_folder` chooses the name | A |
-| `files.move`, `files.copy` | `files`, `to`, `new_folder`, `if_exists` (`keep-both`, `skip`) | `change`; shared: `send` | move back, trash the copies | ready | A |
-| `files.update` | `files`, `names` in the same order | `change`; shared: `send` | the old names | ready | A |
-| `files.trash`, `files.restore` | `files` | `change`; shared: `send` | each other | ready | A |
-| `files.reveal` | `file` | `show` |  | ready | A |
+| `files.create_folder` | `name`, `within` | `change`; shared: `send` | `files.trash` | done | A |
+| `files.move`, `files.copy` | `files`, `to`, `new_folder`, `if_exists` (`keep-both`, `skip`) | `change`; shared: `send` | move back, trash the copies | done | A |
+| `files.update` | `files`, `names` in the same order | `change`; shared: `send` | the old names | done | A |
+| `files.trash`, `files.restore` | `files` | `change`; shared: `send` | each other | done | A |
+| `files.reveal` | `file` | `show` |  | done | A |
 | `archives.create` | `files`, `name`, `format` (`zip`, `tar-gz`, `tar-bz2`, `tar-xz`), `within` | `change`; shared: `send` | `files.trash` | ready | A |
 | `archives.extract` | `archive`, `within` | `change`; shared: `send` | `files.trash` | part: one item gets no folder of its own, and hidden names, desktop entries and executable bits are kept | A |
-| `files.open` | `files`, `app` | `show` |  | ready | A |
-| `files.compute_usage` | `within`, `depth`; gives file and size | `read`; foreign for names outside own folders |  | app (`apps/settings/src/storage.rs`) | A |
-| `files.delete_trash` | `older_than` | `critical` |  | ready | A |
+| `files.open` | `files`, `app` | `show` |  | done | A |
+| `files.compute_usage` | `within`, `depth`; gives file and size | `read` |  | done | A |
+| `files.delete_trash` | `older_than` | `critical` |  | done | A |
 | `files.connect_location` | `location` (a saved server) | `send` | `files.disconnect_location` | ready, only with a remembered sign-in | B |
 | `files.disconnect_location` | `location` (a server) | `disrupt` |  | ready | B |
 | `files.create_link` | `file`, `within` | `change`; shared: `send` | `files.trash` | ready (`libs/fs/src/ops.rs`) | B |
@@ -42,7 +42,9 @@ D1a, D1b.
 Phrases in Search: "connect {location}".
 
 `kind` is `folder`, `picture`, `sound`, `video`, `document`, `spreadsheet`, `presentation`,
-`archive` or `other`. There is no `replace`. `delete` and `delete_trash` name the count, the size
+`archive` or `other`. `within` is the home folder when it is absent. `find` leaves out what is hidden;
+within a folder outside the home folder `text` matches names only. There is no `replace`; what
+`Register` replaces goes to the Trash. `delete` and `delete_trash` name the count, the size
 and the oldest and newest in the prompt, and an agent deletes only what it was granted. A move to a
 server that has to be connected first is one plan and one prompt; a password or a new host key is
 asked by Files, of the person. Moves between volumes are jobs, and cancelling leaves each file whole

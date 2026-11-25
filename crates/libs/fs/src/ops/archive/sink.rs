@@ -8,20 +8,36 @@ use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, ResolveFlags, fchmod, linkat, mkdirat, openat, openat2,
-    readlinkat, statat, symlinkat, unlinkat,
+    AtFlags, FileType, Mode, OFlags, ResolveFlags, XattrFlags, fchmod, fgetxattr, fsetxattr,
+    linkat, mkdirat, openat, openat2, readlinkat, statat, symlinkat, unlinkat,
 };
 use rustix::io::Errno;
 
 use super::Refusal;
+use crate::listing::is_hidden;
 
 const KEPT_MODE: u32 = 0o777;
 const OWNER_MODE: u32 = 0o700;
+const EXECUTE: u32 = 0o111;
+const ORIGIN: &str = "user.xdg.origin.url";
+const LONGEST_ORIGIN: usize = 8 << 10;
+const LAUNCHER: &str = "desktop";
 const BOMB_RATIO: u64 = 1000;
 const BOMB_FLOOR: u64 = 64 << 20;
 
-pub(super) fn kept(mode: u32) -> Permissions {
-    Permissions::from_mode(mode & KEPT_MODE)
+/// What becomes of what is in an archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unpacking {
+    Whole,
+    /// Hidden items and launchers are left out, and nothing can be run.
+    Plain,
+}
+
+pub(super) fn origin(file: &File) -> Option<Vec<u8>> {
+    let mut value = vec![0; LONGEST_ORIGIN];
+    let length = fgetxattr(file, ORIGIN, &mut value).ok()?;
+    value.truncate(length);
+    Some(value)
 }
 
 pub(super) fn entry_path(name: &Path) -> io::Result<Option<PathBuf>> {
@@ -103,10 +119,17 @@ pub(super) struct Sink {
     budget: Budget,
     folders: Vec<(PathBuf, u32)>,
     links: Vec<PathBuf>,
+    unpacking: Unpacking,
+    origin: Option<Vec<u8>>,
 }
 
 impl Sink {
-    pub(super) fn open(folder: &Path, budget: Budget) -> io::Result<Self> {
+    pub(super) fn open(
+        folder: &Path,
+        budget: Budget,
+        unpacking: Unpacking,
+        origin: Option<Vec<u8>>,
+    ) -> io::Result<Self> {
         let root = openat(
             rustix::fs::CWD,
             folder,
@@ -118,7 +141,20 @@ impl Sink {
             budget,
             folders: Vec::new(),
             links: Vec::new(),
+            unpacking,
+            origin,
         })
+    }
+
+    pub(super) fn leaves_out(&self, path: &Path) -> bool {
+        let is_launcher = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case(LAUNCHER));
+        self.unpacking == Unpacking::Plain
+            && (is_launcher
+                || path
+                    .components()
+                    .any(|part| is_hidden(&part.as_os_str().to_string_lossy())))
     }
 
     pub(super) fn budget(&self) -> &Budget {
@@ -253,18 +289,29 @@ impl Sink {
         }
         Ok(())
     }
-}
 
-pub(super) fn finish_file(
-    file: &File,
-    mode: Option<u32>,
-    modified: Option<SystemTime>,
-) -> io::Result<()> {
-    if let Some(mode) = mode {
-        file.set_permissions(kept(mode))?;
+    pub(super) fn finish_file(
+        &self,
+        file: &File,
+        mode: Option<u32>,
+        modified: Option<SystemTime>,
+    ) -> io::Result<()> {
+        if let Some(mode) = mode {
+            let kept = match self.unpacking {
+                Unpacking::Whole => mode & KEPT_MODE,
+                Unpacking::Plain => mode & KEPT_MODE & !EXECUTE,
+            };
+            file.set_permissions(Permissions::from_mode(kept))?;
+        }
+        if let Some(origin) = &self.origin {
+            match fsetxattr(file, ORIGIN, origin, XattrFlags::empty()) {
+                Ok(()) | Err(Errno::NOTSUP) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if let Some(modified) = modified {
+            file.set_modified(modified)?;
+        }
+        Ok(())
     }
-    if let Some(modified) = modified {
-        file.set_modified(modified)?;
-    }
-    Ok(())
 }

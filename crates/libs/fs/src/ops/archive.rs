@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -20,7 +21,8 @@ use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
-use super::{Change, Failure, Halt, Worker, claim, free_space, rename_new};
+use super::spot::{Item, Spot, children};
+use super::{Change, Failure, Halt, Place, Worker, claim, free_space, rename_new, special};
 use bande_xdg::sync_folder;
 
 use crate::naming::keep_both_name;
@@ -29,7 +31,7 @@ use crate::trash::remove_all;
 
 mod sink;
 
-use sink::{Budget, Sink, entry_path, finish_file, kept};
+use sink::{Budget, Sink, Unpacking, entry_path, origin};
 
 const BUFFER: usize = 256 * 1024;
 const ZIP_LIMIT: u64 = 0xFFFF_FFFF;
@@ -38,6 +40,7 @@ const XZ_PRESET: u32 = 6;
 const SEVEN_ZIP_UNIX: u32 = 0x8000;
 const MODE_TYPE: u32 = 0o170_000;
 const MODE_LINK: u32 = 0o120_000;
+const MOST_SCANNED: u64 = 4 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -128,14 +131,26 @@ pub struct Contents {
 
 pub fn archive_contents(path: &Path, most: u64) -> Option<Contents> {
     let format = Format::of(path)?;
-    let file = BufReader::new(File::open(path).ok()?);
+    list_archive(File::open(path).ok()?, format, most, |_, _| {})
+}
+
+/// Counts what is in the archive `file`, with `each` told the name and size of at most `most` items.
+pub fn list_archive(
+    file: File,
+    format: Format,
+    most: u64,
+    mut each: impl FnMut(&str, u64),
+) -> Option<Contents> {
+    let file = BufReader::new(file);
     let mut contents = Contents { items: 0, bytes: 0 };
     match format {
         Format::Zip => {
             let mut zip = ZipArchive::new(file).ok()?;
             contents.items = zip.len() as u64;
             for index in 0..zip.len().min(most as usize) {
-                contents.bytes += zip.by_index_raw(index).ok()?.size();
+                let entry = zip.by_index_raw(index).ok()?;
+                contents.bytes += entry.size();
+                each(&entry.name().ok()?, entry.size());
             }
         }
         Format::SevenZip => {
@@ -143,14 +158,19 @@ pub fn archive_contents(path: &Path, most: u64) -> Option<Contents> {
             let files = &reader.archive().files;
             contents.items = files.len() as u64;
             contents.bytes = files.iter().map(|entry| entry.size).sum();
+            for entry in files.iter().take(most as usize) {
+                each(&entry.name, entry.size);
+            }
         }
         format if format.single() => contents.items = 1,
         format => {
-            let mut tar = tar::Archive::new(format.decoder(file).ok()?);
+            let mut tar = tar::Archive::new(format.decoder(file).ok()?.take(MOST_SCANNED));
             for entry in tar.entries().ok()?.take(most as usize) {
                 let entry = entry.ok()?;
+                let size = entry.header().size().unwrap_or(0);
                 contents.items += 1;
-                contents.bytes += entry.header().size().unwrap_or(0);
+                contents.bytes += size;
+                each(&entry.path().ok()?.to_string_lossy(), size);
             }
         }
     }
@@ -361,20 +381,6 @@ fn link_target(reader: &mut (impl Read + ?Sized)) -> io::Result<PathBuf> {
     Ok(PathBuf::from(target))
 }
 
-fn claim_archive(archive: &Path, staged: &Path) -> io::Result<(PathBuf, ())> {
-    let folder = archive.parent().unwrap_or(Path::new("/"));
-    let name = archive.file_name().unwrap_or_default();
-    let mut first = Some(archive.to_path_buf());
-    claim(
-        || {
-            first
-                .take()
-                .unwrap_or_else(|| keep_both_name(folder, name, false))
-        },
-        |target| rename_new(staged, target),
-    )
-}
-
 fn settle(staging: &Path, destination: &Path, stem: &str) -> io::Result<PathBuf> {
     let entries = fs::read_dir(staging)?.collect::<Result<Vec<_>, _>>()?;
     if let [only] = entries.as_slice() {
@@ -448,55 +454,52 @@ impl Worker {
             Some(Format::Zip) | None => self.write_zip(file, sources),
             Some(format) => self.write_tar(file, sources, format),
         };
-        let landed = written.and_then(|()| {
-            anchor.settle()?;
-            let (target, ()) = claim_archive(archive, &staged)?;
-            sync_folder(folder)?;
-            Ok(target)
-        });
-        match landed {
-            Ok(target) => {
-                self.outcome.changes.push(Change::Created(target));
-                Ok(())
-            }
-            Err(stop) => {
-                let _ = fs::remove_file(&staged);
-                match stop {
-                    Stop::Halt(halt) => Err(halt),
-                    Stop::Io(error) => {
-                        self.fail(archive, error);
-                        Ok(())
-                    }
+        let written = written.and_then(|()| Ok(anchor.settle()?));
+        if let Err(stop) = written {
+            let _ = fs::remove_file(&staged);
+            return match stop {
+                Stop::Halt(halt) => Err(halt),
+                Stop::Io(error) => {
+                    self.fail(archive, error);
+                    Ok(())
                 }
-            }
+            };
         }
+        let name = archive.file_name().unwrap_or_default();
+        self.land_whole(staged, anchor, archive, |_, _| {
+            Ok(Some(Place::free(keep_both_name(folder, name, false))))
+        })
     }
 
+    /// Adds what `sources` hold, each item opened in the folder that was read, so that a link put
+    /// there meanwhile is not followed.
     fn each_source(
         &mut self,
         sources: &[PathBuf],
-        mut add: impl FnMut(&mut Self, &Path, String, &Metadata) -> Result<(), Stop>,
+        mut add: impl FnMut(&mut Self, Item, String, &Metadata) -> Result<(), Stop>,
     ) -> Result<(), Stop> {
         for source in sources {
             let base = source.parent().unwrap_or(Path::new("/"));
-            let mut pending = vec![source.clone()];
-            while let Some(path) = pending.pop() {
+            let mut pending = vec![Spot::of(source)?];
+            while let Some(spot) = pending.pop() {
                 self.check()?;
+                let path = spot.path();
                 let name = path
                     .strip_prefix(base)
-                    .unwrap_or(&path)
+                    .unwrap_or(path)
                     .to_string_lossy()
                     .into_owned();
-                let metadata = fs::symlink_metadata(&path)?;
-                if metadata.is_dir() {
-                    let mut children = fs::read_dir(&path)?
-                        .map(|entry| entry.map(|entry| entry.path()))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    children.sort();
-                    pending.extend(children.into_iter().rev());
+                let (metadata, item) = spot.open()?;
+                if let Item::Folder(folder) = &item {
+                    pending.extend(
+                        children(folder)?
+                            .iter()
+                            .rev()
+                            .map(|child| spot.enter(folder, child)),
+                    );
                 }
-                add(self, &path, name, &metadata)?;
-                self.step(&path);
+                add(self, item, name, &metadata)?;
+                self.step(path);
             }
         }
         Ok(())
@@ -504,7 +507,7 @@ impl Worker {
 
     fn write_zip(&mut self, file: File, sources: &[PathBuf]) -> Result<(), Stop> {
         let mut zip = ZipWriter::new(BufWriter::new(file));
-        self.each_source(sources, |worker, path, name, metadata| {
+        self.each_source(sources, |worker, item, name, metadata| {
             let options = SimpleFileOptions::default()
                 .compression_method(CompressionMethod::Deflated)
                 .unix_permissions(metadata.mode() & 0o7777)
@@ -513,14 +516,16 @@ impl Worker {
                         .modified()
                         .map_or_else(|_| DateTime::default(), zip_time),
                 );
-            if metadata.is_symlink() {
-                let target = fs::read_link(path)?;
-                zip.add_symlink(name, target.to_string_lossy(), options)?;
-            } else if metadata.is_dir() {
-                zip.add_directory(format!("{name}/"), options)?;
-            } else {
-                zip.start_file(name, options.large_file(metadata.len() >= ZIP_LIMIT))?;
-                worker.pump(&mut File::open(path)?, &mut zip)?;
+            match item {
+                Item::Link(target) => {
+                    zip.add_symlink(name, target.to_string_lossy(), options)?;
+                }
+                Item::Folder(_) => zip.add_directory(format!("{name}/"), options)?,
+                Item::File(mut file) => {
+                    zip.start_file(name, options.large_file(metadata.len() >= ZIP_LIMIT))?;
+                    worker.pump(&mut file, &mut zip)?;
+                }
+                Item::Special => return Err(special().into()),
             }
             Ok(())
         })?;
@@ -554,15 +559,14 @@ impl Worker {
     fn tar_into<W: Write>(&mut self, out: W, sources: &[PathBuf]) -> Result<W, Stop> {
         let mut tar = tar::Builder::new(out);
         tar.follow_symlinks(false);
-        self.each_source(sources, |worker, path, name, metadata| {
-            let added = match metadata.is_file() {
-                true => {
-                    let mut header = tar::Header::new_gnu();
-                    header.set_metadata(metadata);
-                    let inner = File::open(path)?;
-                    tar.append_data(&mut header, &name, Watched { inner, worker })
-                }
-                false => tar.append_path_with_name(path, &name),
+        self.each_source(sources, |worker, item, name, metadata| {
+            let mut header = tar::Header::new_gnu();
+            header.set_metadata(metadata);
+            let added = match item {
+                Item::Link(target) => tar.append_link(&mut header, &name, target),
+                Item::Folder(_) => tar.append_data(&mut header, &name, io::empty()),
+                Item::File(inner) => tar.append_data(&mut header, &name, Watched { inner, worker }),
+                Item::Special => return Err(special().into()),
             };
             if let Err(error) = added {
                 worker.check()?;
@@ -595,7 +599,7 @@ impl Worker {
                 return Ok(());
             }
         };
-        let unpacked = self.unpack(format, archive, &staging, &stem, password);
+        let unpacked = self.unpack(Unpacking::Whole, format, archive, &staging, &stem, password);
         let settled = match unpacked {
             Ok(()) => anchor
                 .settle()
@@ -617,8 +621,52 @@ impl Worker {
         Ok(())
     }
 
+    pub(super) fn extract_as(
+        &mut self,
+        archive: &Path,
+        format: Format,
+        folder: &Path,
+    ) -> Result<(), Halt> {
+        let staging = partial_path(folder.parent().unwrap_or(Path::new("/")));
+        let anchor = fs::create_dir(&staging).and_then(|()| Anchor::folder(&staging));
+        let anchor = match anchor {
+            Ok(anchor) => anchor,
+            Err(error) => {
+                self.fail(folder, error);
+                return Ok(());
+            }
+        };
+        let name = folder.file_name().map(OsStr::to_string_lossy);
+        let unpacked = self
+            .unpack(
+                Unpacking::Plain,
+                format,
+                archive,
+                &staging,
+                &name.unwrap_or_default(),
+                None,
+            )
+            .and_then(|()| Ok(anchor.settle()?));
+        match unpacked {
+            Ok(()) => self.land_whole(staging, anchor, folder, |worker, taken| {
+                worker.resolve(archive, taken)
+            }),
+            Err(stop) => {
+                let _ = remove_all(&staging);
+                match stop {
+                    Stop::Halt(halt) => Err(halt),
+                    Stop::Io(error) => {
+                        self.fail(folder, error);
+                        Ok(())
+                    }
+                }
+            }
+        }
+    }
+
     fn unpack(
         &mut self,
+        unpacking: Unpacking,
         format: Format,
         archive: &Path,
         into: &Path,
@@ -627,7 +675,12 @@ impl Worker {
     ) -> Result<(), Stop> {
         let file = File::open(archive)?;
         let metadata = file.metadata()?;
-        let mut sink = Sink::open(into, Budget::new(metadata.len(), free_space(into)))?;
+        let origin = match unpacking {
+            Unpacking::Whole => None,
+            Unpacking::Plain => origin(&file),
+        };
+        let budget = Budget::new(metadata.len(), free_space(into));
+        let mut sink = Sink::open(into, budget, unpacking, origin)?;
         match format {
             Format::Zip => self.unzip(file, &mut sink, password)?,
             Format::SevenZip => self.un_seven_zip(file, &mut sink, password)?,
@@ -660,9 +713,12 @@ impl Worker {
         let read = counted.read.clone();
         let mut reader = format.decoder(counted)?;
         let path = entry_path(Path::new(stem))?.ok_or(Refusal::Outside)?;
+        if sink.leaves_out(&path) {
+            return Ok(());
+        }
         let mut out = sink.file(&path)?;
         self.pump_counted(&mut reader, &mut sink.metered(&mut out), &read)?;
-        out.set_permissions(kept(mode))?;
+        sink.finish_file(&out, Some(mode), None)?;
         self.step(&path);
         Ok(())
     }
@@ -674,7 +730,8 @@ impl Worker {
         for entry in tar.entries()? {
             self.check()?;
             let mut entry = entry?;
-            let Some(path) = entry_path(&entry.path()?)? else {
+            let Some(path) = entry_path(&entry.path()?)?.filter(|path| !sink.leaves_out(path))
+            else {
                 continue;
             };
             let header = entry.header();
@@ -692,12 +749,15 @@ impl Worker {
                 EntryType::Link => {
                     let target = entry.link_name()?.ok_or(Refusal::Outside)?;
                     let target = entry_path(&target)?.ok_or(Refusal::Outside)?;
+                    if sink.leaves_out(&target) {
+                        continue;
+                    }
                     sink.hard_link(&path, &target)?;
                 }
                 EntryType::Regular | EntryType::Continuous | EntryType::GNUSparse => {
                     let mut out = sink.file(&path)?;
                     self.pump_counted(&mut entry, &mut sink.metered(&mut out), &read)?;
-                    finish_file(&out, mode, modified)?;
+                    sink.finish_file(&out, mode, modified)?;
                 }
                 _ => continue,
             }
@@ -725,7 +785,8 @@ impl Worker {
                 Some(password) => zip.by_index_decrypt(index, password.as_bytes())?,
                 None => zip.by_index(index)?,
             };
-            let Some(path) = entry_path(Path::new(&*entry.name()?))? else {
+            let path = entry_path(Path::new(&*entry.name()?))?;
+            let Some(path) = path.filter(|path| !sink.leaves_out(path)) else {
                 continue;
             };
             if entry.is_dir() {
@@ -741,7 +802,7 @@ impl Worker {
                     }
                     poured => poured?,
                 }
-                finish_file(
+                sink.finish_file(
                     &out,
                     entry.unix_mode(),
                     entry.last_modified().and_then(system_time),
@@ -788,7 +849,8 @@ impl Worker {
         if entry.is_anti_item {
             return Ok(());
         }
-        let Some(path) = entry_path(Path::new(&entry.name))? else {
+        let path = entry_path(Path::new(&entry.name))?;
+        let Some(path) = path.filter(|path| !sink.leaves_out(path)) else {
             return Ok(());
         };
         let mode = (entry.windows_attributes & SEVEN_ZIP_UNIX != 0)
@@ -803,7 +865,7 @@ impl Worker {
             let modified = entry
                 .has_last_modified_date
                 .then(|| SystemTime::from(entry.last_modified_date));
-            finish_file(&out, mode, modified)?;
+            sink.finish_file(&out, mode, modified)?;
         }
         self.step(&path);
         Ok(())

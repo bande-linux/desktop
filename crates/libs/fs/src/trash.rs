@@ -184,6 +184,16 @@ impl TrashDir {
     }
 
     pub fn put(&self, path: &Path, deleted: DateTime) -> io::Result<TrashItem> {
+        self.put_from(path, path, deleted, |_| Ok(()))
+    }
+
+    fn put_from(
+        &self,
+        item: &Path,
+        path: &Path,
+        deleted: DateTime,
+        mut landing: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<TrashItem> {
         let deleted = deleted
             .with()
             .subsec_nanosecond(0)
@@ -191,7 +201,8 @@ impl TrashDir {
             .unwrap_or(deleted);
         let id = loop {
             let (id, info) = self.reserve(path, deleted)?;
-            match rename_new(path, &self.files().join(&id)) {
+            let target = self.files().join(&id);
+            match landing(&target).and_then(|()| rename_new(item, &target)) {
                 Ok(()) => break id,
                 Err(error) => {
                     let _ = fs::remove_file(info);
@@ -218,18 +229,21 @@ impl TrashDir {
             .filter_map(|entry| {
                 let file_name = entry.file_name();
                 let id = file_name.as_bytes().strip_suffix(INFO_SUFFIX.as_bytes())?;
-                let id = OsString::from(std::ffi::OsStr::from_bytes(id));
-                let text = fs::read_to_string(entry.path()).ok()?;
-                let (stored, deleted) = parse_info(&text)?;
-                self.files().join(&id).symlink_metadata().ok()?;
-                Some(TrashItem {
-                    trash: self.clone(),
-                    original: self.original_path(stored)?,
-                    id,
-                    deleted,
-                })
+                self.item(OsString::from(OsStr::from_bytes(id)))
             })
             .collect()
+    }
+
+    fn item(&self, id: OsString) -> Option<TrashItem> {
+        let text = fs::read_to_string(self.info_path(&id)).ok()?;
+        let (stored, deleted) = parse_info(&text)?;
+        self.files().join(&id).symlink_metadata().ok()?;
+        Some(TrashItem {
+            trash: self.clone(),
+            original: self.original_path(stored)?,
+            id,
+            deleted,
+        })
     }
 }
 
@@ -378,6 +392,17 @@ fn mount_points() -> Vec<PathBuf> {
     }
 }
 
+fn volume_of(root: &Path, uid: u32) -> Option<&Path> {
+    let parent = root.parent()?;
+    let name = root.file_name()?.to_str()?;
+    if name == format!(".Trash-{uid}") {
+        return Some(parent);
+    }
+    (name == uid.to_string() && parent.file_name()? == ".Trash")
+        .then(|| parent.parent())
+        .flatten()
+}
+
 fn topdir(path: &Path) -> io::Result<PathBuf> {
     let device = fs::symlink_metadata(path)?.dev();
     let mut top = path
@@ -456,6 +481,32 @@ impl Trash {
         let path = std::path::absolute(path)?;
         self.dir_for(&path)?
             .put(&path, bande_datetime::now().datetime())
+    }
+
+    /// Puts `item` in the trash of where `original` is, as what was there. `landing` is told the
+    /// place it gets just before it gets it, and stops it with an error.
+    pub fn put_held(
+        &self,
+        item: &Path,
+        original: &Path,
+        landing: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<TrashItem> {
+        self.dir_for(original)?
+            .put_from(item, original, bande_datetime::now().datetime(), landing)
+    }
+
+    /// The item kept at `path` in a trash.
+    pub fn item_at(&self, path: &Path) -> Option<TrashItem> {
+        let root = path.parent()?.parent()?;
+        let dir = match root == self.home.root {
+            true => self.home.clone(),
+            false => TrashDir {
+                root: root.to_path_buf(),
+                topdir: Some(volume_of(root, self.uid)?.to_path_buf()),
+            },
+        };
+        let own = dir.files() == path.parent()? && usable_root(root, self.uid);
+        own.then(|| dir.item(path.file_name()?.to_os_string()))?
     }
 
     fn dirs(&self) -> Vec<TrashDir> {

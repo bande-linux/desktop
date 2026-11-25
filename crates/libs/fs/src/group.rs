@@ -162,26 +162,24 @@ thread_local! {
     static OPENERS: RefCell<HashMap<&'static str, AppGroup>> = RefCell::new(HashMap::new());
 }
 
-fn mime_of(entry: &Entry) -> Option<&'static str> {
-    let key = match entry.name.split_once('.') {
+fn mime_of(name: &str) -> Option<&'static str> {
+    let key = match name.split_once('.') {
         Some((stem, suffix)) if !stem.is_empty() => suffix,
-        _ => &entry.name,
+        _ => name,
     };
     MIMES.with_borrow_mut(|mimes| match mimes.get(key) {
         Some(mime) => *mime,
         None => {
-            let mime = MIME.for_name(&entry.name);
+            let mime = MIME.for_name(name);
             mimes.insert(key.to_owned(), mime);
             mime
         }
     })
 }
 
-fn kind_group(entry: &Entry) -> KindGroup {
-    if entry.is_folder() {
-        return KindGroup::Folders;
-    }
-    let Some(mime) = mime_of(entry) else {
+/// The kind of a file with the name `name`.
+pub fn kind_of(name: &str) -> KindGroup {
+    let Some(mime) = mime_of(name) else {
         return KindGroup::Other;
     };
     match mime {
@@ -203,7 +201,7 @@ fn app_group(entry: &Entry) -> AppGroup {
     if entry.is_folder() {
         return AppGroup::Other;
     }
-    let Some(mime) = mime_of(entry) else {
+    let Some(mime) = mime_of(&entry.name) else {
         return AppGroup::Other;
     };
     OPENERS.with_borrow_mut(|openers| {
@@ -306,7 +304,8 @@ fn date_group(time: Option<SystemTime>) -> DateGroup {
 
 pub fn group_of(entry: &Entry, by: GroupBy) -> Group {
     match by {
-        GroupBy::Kind => Group::Kind(kind_group(entry)),
+        GroupBy::Kind if entry.is_folder() => Group::Kind(KindGroup::Folders),
+        GroupBy::Kind => Group::Kind(kind_of(&entry.name)),
         GroupBy::Application => Group::Application(app_group(entry)),
         GroupBy::Modified => Group::Date(date_group(entry.modified)),
         GroupBy::Created => Group::Date(date_group(entry.created.or(entry.modified))),

@@ -1,29 +1,38 @@
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, FileTimes, Metadata, OpenOptions};
+use std::fs::{self, File, FileTimes, Metadata};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bande_l10n::tr;
 use bande_xdg::sync_folder;
-use rustix::fs::{XattrFlags, fgetxattr, flistxattr, fsetxattr, fstatfs};
+use rustix::fs::{
+    AtFlags, Mode, OFlags, XattrFlags, fgetxattr, flistxattr, fsetxattr, fstatfs, mkdirat, openat,
+    symlinkat, unlinkat,
+};
 use rustix::io::Errno;
 
 mod archive;
+mod spot;
 
 use crate::listing::same_volume;
 use crate::naming::{alias_name, duplicate_name, keep_both_name, untitled_folder};
 use crate::partial::{Anchor, partial_path};
 use crate::trash::{Trash, TrashItem, erase, forget, remove_all, restore_to};
-pub use archive::{Contents, Format, Refusal, archive_contents, archive_path, can_extract};
+pub use archive::{
+    Contents, Format, Refusal, archive_contents, archive_path, can_extract, list_archive,
+};
+use spot::open_folder;
+pub(crate) use spot::{Item, Spot, children};
 use zeroize::Zeroizing;
 
 const CHUNK: u64 = 8 * 1024 * 1024;
@@ -50,6 +59,14 @@ pub enum Task {
         sources: Vec<PathBuf>,
         destination: PathBuf,
     },
+    CopyTo {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    MoveTo {
+        from: PathBuf,
+        to: PathBuf,
+    },
     Duplicate {
         sources: Vec<PathBuf>,
     },
@@ -72,6 +89,17 @@ pub enum Task {
     Compress {
         sources: Vec<PathBuf>,
         archive: PathBuf,
+    },
+    /// Makes `folder`, or one beside it when the name is taken.
+    NewFolder {
+        folder: PathBuf,
+    },
+    /// Puts what is in `archive` into the new folder `folder`, without hidden items, launchers and
+    /// the right to run.
+    ExtractAs {
+        archive: PathBuf,
+        format: Format,
+        folder: PathBuf,
     },
     Extract {
         archives: Vec<PathBuf>,
@@ -99,6 +127,13 @@ pub struct Answer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
     pub source: PathBuf,
+    pub target: PathBuf,
+}
+
+/// What is about to get its place: `staged` is the item itself when it only gets another name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Landing {
+    pub staged: PathBuf,
     pub target: PathBuf,
 }
 
@@ -214,6 +249,7 @@ pub enum Report {
     Progress(Progress),
     Conflict(Conflict),
     Failure(Failure),
+    Landing(Landing),
     Finished(Outcome),
 }
 
@@ -227,6 +263,17 @@ pub struct Job {
 
 impl Job {
     pub fn start(task: Task, trash: Trash, asks: bool) -> io::Result<Self> {
+        Self::spawn(task, trash, asks, false)
+    }
+
+    /// Starts `task` with a [`Report::Landing`] before each item gets its place, which goes on when
+    /// it is answered with anything but [`Resolution::Stop`]. A taken name is asked about; failures
+    /// are not.
+    pub fn announcing(task: Task, trash: Trash) -> io::Result<Self> {
+        Self::spawn(task, trash, false, true)
+    }
+
+    fn spawn(task: Task, trash: Trash, asks: bool, announces: bool) -> io::Result<Self> {
         let (wake, signal) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         signal.set_nonblocking(true)?;
@@ -246,6 +293,7 @@ impl Job {
             stage: None,
             unflushed: 0,
             asks,
+            announces,
             skip_failures: false,
             delete_without_trash: false,
             skipped: 0,
@@ -281,6 +329,15 @@ impl Job {
         }
     }
 
+    /// The next report, within `patience`.
+    pub fn next(&self, patience: Duration) -> Option<Report> {
+        match self.reports.recv_timeout(patience) {
+            Ok(report) => Some(report),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some(Report::Finished(Outcome::default())),
+        }
+    }
+
     pub fn answer(&self, answer: Answer) {
         let _ = self.answers.send(answer);
     }
@@ -313,6 +370,7 @@ struct Worker {
     stage: Option<Stage>,
     unflushed: u64,
     asks: bool,
+    announces: bool,
     skip_failures: bool,
     delete_without_trash: bool,
     skipped: usize,
@@ -323,12 +381,12 @@ struct Stage {
     anchor: Option<Anchor>,
 }
 
-struct Landing {
+struct Place {
     target: PathBuf,
     replaces: bool,
 }
 
-impl Landing {
+impl Place {
     fn free(target: PathBuf) -> Self {
         Self {
             target,
@@ -436,11 +494,19 @@ fn link_refused(error: io::Error) -> io::Error {
     }
 }
 
+fn special() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        tr!("Special files can’t be copied."),
+    )
+}
+
 fn taken(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::AlreadyExists
 }
 
-pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+/// Renames `from` to `to`, unless something is there.
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Err(Errno::INVAL) if to.symlink_metadata().is_ok() => Err(io::Error::from(Errno::EXIST)),
@@ -585,6 +651,22 @@ impl Worker {
         Ok(answer.resolution)
     }
 
+    fn announce(&mut self, staged: &Path, target: &Path) -> Result<(), Halt> {
+        if !self.announces {
+            return Ok(());
+        }
+        self.send(Report::Landing(Landing {
+            staged: staged.to_path_buf(),
+            target: target.to_path_buf(),
+        }));
+        let answer = self.answers.recv().map_err(|_| Halt::Cancelled)?;
+        self.check()?;
+        match answer.resolution {
+            Resolution::Stop => Err(Halt::Stopped),
+            _ => Ok(()),
+        }
+    }
+
     fn run(&mut self, task: Task) {
         let halted = self.perform(task);
         let mut outcome = std::mem::take(&mut self.outcome);
@@ -629,6 +711,20 @@ impl Worker {
                     self.move_into(source, &destination)?;
                 }
             }
+            Task::CopyTo { from, to } => {
+                let sources = std::slice::from_ref(&from);
+                self.count(sources);
+                let folder = to.parent().unwrap_or(Path::new("/"));
+                self.ensure_space(folder, self.progress.bytes_total, sources)?;
+                self.copy_item(&from, Place::free(to), true, |worker, target| {
+                    worker.resolve(&from, target)
+                })?;
+            }
+            Task::MoveTo { from, to } => {
+                if let Some(change) = self.relocate(&from, Place::free(to))? {
+                    self.outcome.changes.push(change);
+                }
+            }
             Task::Duplicate { sources } => {
                 self.count(&sources);
                 if let Some(folder) = sources.first().and_then(|source| source.parent()) {
@@ -667,6 +763,12 @@ impl Worker {
                 self.erase_all(&items)?;
             }
             Task::Compress { sources, archive } => self.compress(&sources, &archive)?,
+            Task::NewFolder { folder } => self.make_folder(&folder)?,
+            Task::ExtractAs {
+                archive,
+                format,
+                folder,
+            } => self.extract_as(&archive, format, &folder)?,
             Task::Extract {
                 archives,
                 into,
@@ -761,9 +863,9 @@ impl Worker {
         }
     }
 
-    fn resolve(&mut self, source: &Path, target: PathBuf) -> Result<Option<Landing>, Halt> {
+    fn resolve(&mut self, source: &Path, target: PathBuf) -> Result<Option<Place>, Halt> {
         if target.symlink_metadata().is_err() {
-            return Ok(Some(Landing::free(target)));
+            return Ok(Some(Place::free(target)));
         }
         let resolution = self.ask(Conflict {
             source: source.to_path_buf(),
@@ -773,7 +875,7 @@ impl Worker {
             Resolution::KeepBoth => {
                 let folder = target.parent().unwrap_or(Path::new("/"));
                 let name = target.file_name().unwrap_or_default();
-                Ok(Some(Landing::free(keep_both_name(
+                Ok(Some(Place::free(keep_both_name(
                     folder,
                     name,
                     source.is_dir(),
@@ -790,7 +892,7 @@ impl Worker {
                     )?;
                     return Ok(None);
                 }
-                Ok(Some(Landing {
+                Ok(Some(Place {
                     target,
                     replaces: true,
                 }))
@@ -824,7 +926,7 @@ impl Worker {
             return self.copy_duplicate(source, destination, &name);
         }
         match self.resolve(source, target)? {
-            Some(landing) => self.copy_item(source, landing, |worker, target| {
+            Some(landing) => self.copy_item(source, landing, false, |worker, target| {
                 worker.resolve(source, target)
             }),
             None => Ok(()),
@@ -838,9 +940,9 @@ impl Worker {
         name: &OsString,
     ) -> Result<(), Halt> {
         let is_dir = source.is_dir();
-        let landing = Landing::free(duplicate_name(folder, name, is_dir));
-        self.copy_item(source, landing, |_, _| {
-            Ok(Some(Landing::free(duplicate_name(folder, name, is_dir))))
+        let landing = Place::free(duplicate_name(folder, name, is_dir));
+        self.copy_item(source, landing, false, |_, _| {
+            Ok(Some(Place::free(duplicate_name(folder, name, is_dir))))
         })
     }
 
@@ -880,7 +982,12 @@ impl Worker {
             });
             self.unflushed = 0;
             let skipped = self.skipped;
-            let placed = match self.copy_tree(source, &path) {
+            let spots = Spot::of(source).and_then(|from| Ok((from, Spot::of(&path)?)));
+            let copied = match spots {
+                Ok((from, to)) => self.copy_tree(&from, &to),
+                Err(error) => self.trouble(source, error).map(|_| false),
+            };
+            let placed = match copied {
                 Ok(placed) => placed,
                 Err(halt) => {
                     self.discard_stage();
@@ -910,8 +1017,8 @@ impl Worker {
 
     fn land(
         &mut self,
-        landing: Landing,
-        elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Landing>, Halt>,
+        landing: Place,
+        elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Place>, Halt>,
     ) -> Result<Option<(PathBuf, io::Result<()>)>, Halt> {
         let landed = self.land_stage(landing, elsewhere);
         if matches!(landed, Ok(Some(_))) {
@@ -924,8 +1031,8 @@ impl Worker {
 
     fn land_stage(
         &mut self,
-        mut landing: Landing,
-        mut elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Landing>, Halt>,
+        mut landing: Place,
+        mut elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Place>, Halt>,
     ) -> Result<Option<(PathBuf, io::Result<()>)>, Halt> {
         let Some(staged) = self.stage.as_ref().map(|stage| stage.path.clone()) else {
             return Ok(None);
@@ -936,6 +1043,7 @@ impl Worker {
                 return Ok(None);
             }
             landing.replaces = false;
+            self.announce(&staged, &landing.target)?;
             match rename_new(&staged, &landing.target) {
                 Ok(()) => {
                     let folder = landing.target.parent().unwrap_or(Path::new("/"));
@@ -958,11 +1066,12 @@ impl Worker {
     fn copy_item(
         &mut self,
         source: &Path,
-        landing: Landing,
-        elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Landing>, Halt>,
+        landing: Place,
+        whole: bool,
+        elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Place>, Halt>,
     ) -> Result<(), Halt> {
         let folder = landing.target.parent().unwrap_or(Path::new("/"));
-        if !self.stage_copy(source, folder, false)? {
+        if !self.stage_copy(source, folder, whole)? {
             return Ok(());
         }
         if let Some((target, settled)) = self.land(landing, elsewhere)? {
@@ -986,12 +1095,12 @@ impl Worker {
         self.copy_duplicate(source, folder, &name.to_os_string())
     }
 
-    fn copy_tree(&mut self, source: &Path, target: &Path) -> Result<bool, Halt> {
+    fn copy_tree(&mut self, source: &Spot, target: &Spot) -> Result<bool, Halt> {
         self.check()?;
-        self.progress.current = Some(source.to_path_buf());
+        self.progress.current = Some(source.path().to_path_buf());
         let mut placed = true;
         while let Err(error) = self.copy_entry(source, target)? {
-            if !self.trouble(source, error)? {
+            if !self.trouble(source.path(), error)? {
                 placed = false;
                 break;
             }
@@ -1001,99 +1110,95 @@ impl Worker {
         Ok(placed)
     }
 
-    fn copy_entry(&mut self, source: &Path, target: &Path) -> Result<io::Result<()>, Halt> {
-        let metadata = match fs::symlink_metadata(source) {
-            Ok(metadata) => metadata,
+    fn copy_entry(&mut self, source: &Spot, target: &Spot) -> Result<io::Result<()>, Halt> {
+        let (metadata, item) = match source.open() {
+            Ok(opened) => opened,
             Err(error) => return Ok(Err(error)),
         };
-        let file_type = metadata.file_type();
-        Ok(if file_type.is_symlink() {
-            fs::read_link(source).and_then(|link| symlink(link, target).map_err(link_refused))
-        } else if file_type.is_dir() {
-            self.copy_folder(source, target, &metadata)?
-        } else if file_type.is_file() {
-            self.copy_file(source, target, &metadata)?
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                tr!("Special files can’t be copied."),
-            ))
+        Ok(match item {
+            Item::Link(link) => symlinkat(&link, target.folder(), target.name())
+                .map_err(|error| link_refused(error.into())),
+            Item::Folder(folder) => self.copy_folder(&folder, source, target, &metadata)?,
+            Item::File(file) => self.copy_file(&file, target, &metadata)?,
+            Item::Special => Err(special()),
         })
     }
 
     fn copy_folder(
         &mut self,
-        source: &Path,
-        target: &Path,
+        original: &Rc<File>,
+        source: &Spot,
+        target: &Spot,
         metadata: &Metadata,
     ) -> Result<io::Result<()>, Halt> {
-        let listed = fs::read_dir(source).and_then(|entries| {
-            entries
-                .map(|entry| entry.map(|entry| entry.file_name()))
-                .collect::<io::Result<Vec<_>>>()
+        let made = children(original).and_then(|children| {
+            mkdirat(target.folder(), target.name(), Mode::from_raw_mode(0o777))?;
+            let made = open_folder(target.folder(), target.name())?;
+            Ok((children, Rc::new(File::from(made))))
         });
-        let mut children = match listed {
-            Ok(children) => children,
+        let (children, made) = match made {
+            Ok(made) => made,
             Err(error) => return Ok(Err(error)),
         };
-        if let Err(error) = fs::create_dir(target) {
-            return Ok(Err(error));
-        }
-        self.anchor_stage(target, || Anchor::folder(target));
-        children.sort();
+        self.anchor_stage(target.path(), || Anchor::folder_of(&made));
         for child in children {
-            self.copy_tree(&source.join(&child), &target.join(&child))?;
+            self.copy_tree(
+                &source.enter(original, &child),
+                &target.enter(&made, &child),
+            )?;
         }
-        if let Ok(folder) = File::open(target) {
-            if let Ok(original) = File::open(source) {
-                copy_attributes(&original, &folder);
-            }
-            if let Err(error) = keep_metadata(&folder, metadata) {
-                tracing::warn!("cannot keep the permissions and dates of {target:?}: {error}");
-            }
+        copy_attributes(original, &made);
+        if let Err(error) = keep_metadata(&made, metadata) {
+            tracing::warn!(
+                "cannot keep the permissions and dates of {}: {error}",
+                target.path().display()
+            );
         }
         Ok(Ok(()))
     }
 
     fn copy_file(
         &mut self,
-        source: &Path,
-        target: &Path,
+        input: &File,
+        target: &Spot,
         metadata: &Metadata,
     ) -> Result<io::Result<()>, Halt> {
+        let discard = || {
+            let _ = unlinkat(target.folder(), target.name(), AtFlags::empty());
+        };
         if self
             .stage
             .as_ref()
-            .is_some_and(|stage| target.starts_with(&stage.path))
+            .is_some_and(|stage| target.path().starts_with(&stage.path))
         {
-            let _ = fs::remove_file(target);
+            discard();
         }
-        let opened = File::open(source).and_then(|input| {
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(target)
-                .map(|output| (input, output))
-        });
-        let (input, mut output) = match opened {
-            Ok(files) => files,
-            Err(error) => return Ok(Err(error)),
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let opened = openat(
+            target.folder(),
+            target.name(),
+            flags,
+            Mode::from_raw_mode(0o600),
+        );
+        let mut output = match opened {
+            Ok(output) => File::from(output),
+            Err(error) => return Ok(Err(error.into())),
         };
         if beyond_format_limit(&output, metadata.len()) {
             drop(output);
-            let _ = fs::remove_file(target);
+            discard();
             return Ok(Err(io::Error::from(Errno::FBIG)));
         }
-        self.anchor_stage(target, || Anchor::file(&output));
+        self.anchor_stage(target.path(), || Anchor::file(&output));
         let mut written = 0;
         loop {
             if self.check().is_err() {
                 drop(output);
-                let _ = fs::remove_file(target);
+                discard();
                 return Err(Halt::Cancelled);
             }
-            let chunk = io::copy(&mut (&input).take(CHUNK), &mut output);
+            let chunk = io::copy(&mut input.take(CHUNK), &mut output);
             let chunk = chunk.and_then(|copied| self.flush_stage(copied).map(|()| copied));
             match chunk {
                 Ok(0) => break,
@@ -1105,19 +1210,57 @@ impl Worker {
                 Err(error) => {
                     self.progress.bytes_done -= written;
                     drop(output);
-                    let _ = fs::remove_file(target);
+                    discard();
                     return Ok(Err(error));
                 }
             }
         }
-        copy_attributes(&input, &output);
+        copy_attributes(input, &output);
         if let Err(error) = keep_metadata(&output, metadata) {
-            tracing::warn!("cannot keep the permissions and dates of {target:?}: {error}");
+            tracing::warn!(
+                "cannot keep the permissions and dates of {}: {error}",
+                target.path().display()
+            );
         }
         Ok(Ok(()))
     }
 
-    fn relocate(&mut self, from: &Path, mut landing: Landing) -> Result<Option<Change>, Halt> {
+    fn make_folder(&mut self, folder: &Path) -> Result<(), Halt> {
+        let staged = partial_path(folder.parent().unwrap_or(Path::new("/")));
+        let made = fs::create_dir(&staged).and_then(|()| Anchor::folder(&staged));
+        match made {
+            Ok(anchor) => self.land_whole(staged, anchor, folder, |worker, taken| {
+                worker.resolve(folder, taken)
+            }),
+            Err(error) => {
+                self.trouble(folder, error)?;
+                Ok(())
+            }
+        }
+    }
+
+    fn land_whole(
+        &mut self,
+        staged: PathBuf,
+        anchor: Anchor,
+        target: &Path,
+        elsewhere: impl FnMut(&mut Self, PathBuf) -> Result<Option<Place>, Halt>,
+    ) -> Result<(), Halt> {
+        self.stage = Some(Stage {
+            path: staged,
+            anchor: Some(anchor),
+        });
+        let landed = self.land(Place::free(target.to_path_buf()), elsewhere)?;
+        if let Some((target, settled)) = landed {
+            self.outcome.changes.push(Change::Created(target.clone()));
+            if let Err(error) = settled {
+                self.fail(&target, error);
+            }
+        }
+        Ok(())
+    }
+
+    fn relocate(&mut self, from: &Path, mut landing: Place) -> Result<Option<Change>, Halt> {
         if crosses_volumes(from, &landing.target) {
             return self.copy_across(from, landing);
         }
@@ -1126,6 +1269,7 @@ impl Worker {
                 return Ok(None);
             }
             landing.replaces = false;
+            self.announce(from, &landing.target)?;
             match rename_new(from, &landing.target) {
                 Ok(()) => {
                     return Ok(Some(Change::Moved {
@@ -1147,7 +1291,7 @@ impl Worker {
         }
     }
 
-    fn copy_across(&mut self, from: &Path, landing: Landing) -> Result<Option<Change>, Halt> {
+    fn copy_across(&mut self, from: &Path, landing: Place) -> Result<Option<Change>, Halt> {
         let (items, bytes) = tree_size(from);
         self.progress.items_total += items;
         self.progress.bytes_total += bytes;
@@ -1213,7 +1357,7 @@ impl Worker {
         self.put_back(item, landing)
     }
 
-    fn put_back(&mut self, item: &TrashItem, mut landing: Landing) -> Result<(), Halt> {
+    fn put_back(&mut self, item: &TrashItem, mut landing: Place) -> Result<(), Halt> {
         let placed = loop {
             if crosses_volumes(&item.path(), &landing.target) {
                 break self.put_back_across(item, landing)?;
@@ -1247,7 +1391,7 @@ impl Worker {
     fn put_back_across(
         &mut self,
         item: &TrashItem,
-        landing: Landing,
+        landing: Place,
     ) -> Result<Option<PathBuf>, Halt> {
         Ok(match self.copy_across(&item.path(), landing)? {
             Some(Change::Moved { to, .. }) => {
@@ -1270,13 +1414,13 @@ impl Worker {
             Change::Moved { from, to } => {
                 if from.symlink_metadata().is_ok() {
                     self.trouble(from, io::Error::from(Errno::EXIST))?;
-                } else if let Some(back) = self.relocate(to, Landing::free(from.clone()))? {
+                } else if let Some(back) = self.relocate(to, Place::free(from.clone()))? {
                     self.outcome.changes.push(back);
                 }
                 self.step(from);
             }
             Change::Trashed(item) => {
-                self.put_back(item, Landing::free(item.original.clone()))?;
+                self.put_back(item, Place::free(item.original.clone()))?;
                 self.step(&item.original);
             }
         }
@@ -1293,7 +1437,8 @@ pub enum RenameError {
     Io(io::Error),
 }
 
-pub fn rename(path: &Path, new_name: &str) -> Result<Option<Change>, RenameError> {
+/// Whether an item may have the name `new_name`.
+pub fn check_name(new_name: &str) -> Result<(), RenameError> {
     if new_name.is_empty() {
         return Err(RenameError::Empty);
     }
@@ -1303,6 +1448,11 @@ pub fn rename(path: &Path, new_name: &str) -> Result<Option<Change>, RenameError
     if new_name == "." || new_name == ".." {
         return Err(RenameError::Reserved);
     }
+    Ok(())
+}
+
+pub fn rename(path: &Path, new_name: &str) -> Result<Option<Change>, RenameError> {
+    check_name(new_name)?;
     let target = path.with_file_name(new_name);
     let unchanged = path
         .file_name()

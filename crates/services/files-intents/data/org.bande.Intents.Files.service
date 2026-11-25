@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.bande.Intents.Files
+Exec=/usr/libexec/bande-files-intents
+SystemdService=bande-files-intents.service

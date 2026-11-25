@@ -8,7 +8,7 @@ import sys
 src = sys.argv[1]
 theme = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'theme')
 ours = set()
-for name in ('bande.css', 'pages.css'):
+for name in ('bande.css', 'pages.css', 'private.css'):
     with open(os.path.join(theme, name)) as sheet:
         ours.update(name for name in re.findall(r'(--[\w-]+)\s*:', sheet.read()) if not name.startswith('--bande-'))
 read = set()

@@ -43,6 +43,8 @@
 }
 
 menupopup, panel {
+  --badge-background-color-filled: var(--bande-accent-fill) !important;
+  --badge-text-color-filled: var(--bande-on-accent) !important;
   --panel-separator-zap-gradient: none !important;
   --panel-separator-color: var(--bande-hairline) !important;
   --text-color: var(--bande-ink) !important;
@@ -204,3 +206,5 @@ panelview toolbarbutton.subviewbutton:not([disabled]):is(:hover, :focus-visible)
   font-size: 12.5px;
   > .text-link { color: var(--bande-accent) !important; text-decoration: none !important; }
 }
+
+#context_askChat, #context_askChat + menuseparator { display: none !important; }

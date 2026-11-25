@@ -7,9 +7,26 @@ bande-search-choice-description = Ord du skriver i adressfältet skickas till s�
 bande-search-choice-none = Använd ingen sökmotor just nu
 
 bande-newtab-title = Ny flik
-bande-newtab-empty = Webbplatserna du besöker mest visas här.
-bande-newtab-favorites = Favoriter
-bande-newtab-frequent = Ofta besökta
+bande-newtab-search =
+    .placeholder = Sök eller ange adress
+    .aria-label = Sök eller ange adress
+bande-newtab-address =
+    .placeholder = Ange adress
+    .aria-label = Ange adress
+bande-newtab-sites =
+    .aria-label = Webbplatser du ofta besöker
+bande-newtab-more =
+    .aria-label = Mer för { $name }
+    .title = Mer
+bande-newtab-pinned-site =
+    .aria-label = { $name }, fäst
+bande-newtab-open-tab = Öppna i ny flik
+bande-newtab-open-private = Öppna i nytt privat fönster
+bande-newtab-pin = Fäst
+bande-newtab-unpin = Lossa
+bande-newtab-remove = Ta bort
+bande-newtab-removed = { $name } togs bort
+bande-newtab-undo = Ångra
 
 bande-rights-title = Dina rättigheter
 bande-rights-licence = { -brand-product-name } är fri programvara, byggd på källkoden till Mozilla Firefox. Det mesta av den omfattas av Mozilla Public License 2.0. Hela listan över licenser finns på <a data-l10n-name="licence">about:license</a>, och källkoden till våra ändringar finns på <a data-l10n-name="source">github.com/bande-linux/desktop</a>.

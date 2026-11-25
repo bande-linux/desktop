@@ -133,6 +133,7 @@ python3 "$repo/scripts/gut.py" . browser/components/asrouter browser/components/
     browser/components/reportbrokensite toolkit/components/reportbrokensite browser/components/messagepreview
 cp "$repo"/theme/pages/* browser/base/content/
 cat "$repo/theme/colors.css" >> browser/base/content/bande-newtab.css
+cat "$repo/theme/colors.css" "$repo/theme/private.css" >> browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
 cp "$repo/l10n/en-US/bande.ftl" browser/locales/en-US/browser/
 for lang in $(cat "$repo/l10n/languages"); do
     [ ! -f "$repo/l10n/$lang/bande.ftl" ] || cp "$repo/l10n/$lang/bande.ftl" "l10n-$lang/browser/browser/"

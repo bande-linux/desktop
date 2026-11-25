@@ -7,9 +7,26 @@ bande-search-choice-description = Was Sie in die Adressleiste eingeben, geht an 
 bande-search-choice-none = Vorerst keine Suchmaschine verwenden
 
 bande-newtab-title = Neuer Tab
-bande-newtab-empty = Hier erscheinen die Websites, die Sie am häufigsten besuchen.
-bande-newtab-favorites = Favoriten
-bande-newtab-frequent = Häufig besucht
+bande-newtab-search =
+    .placeholder = Suchen oder Adresse eingeben
+    .aria-label = Suchen oder Adresse eingeben
+bande-newtab-address =
+    .placeholder = Adresse eingeben
+    .aria-label = Adresse eingeben
+bande-newtab-sites =
+    .aria-label = Websites, die Sie oft besuchen
+bande-newtab-more =
+    .aria-label = Mehr zu { $name }
+    .title = Mehr
+bande-newtab-pinned-site =
+    .aria-label = { $name }, angeheftet
+bande-newtab-open-tab = In neuem Tab öffnen
+bande-newtab-open-private = In neuem privaten Fenster öffnen
+bande-newtab-pin = Anheften
+bande-newtab-unpin = Lösen
+bande-newtab-remove = Entfernen
+bande-newtab-removed = { $name } entfernt
+bande-newtab-undo = Rückgängig
 
 bande-rights-title = Ihre Rechte
 bande-rights-licence = { -brand-product-name } ist freie Software auf Grundlage des Quellcodes von Mozilla Firefox. Der größte Teil davon steht unter der Mozilla Public License 2.0. Die vollständige Liste der Lizenzen finden Sie unter <a data-l10n-name="licence">about:license</a>, den Quellcode unserer Änderungen unter <a data-l10n-name="source">github.com/bande-linux/desktop</a>.

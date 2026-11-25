@@ -1,0 +1,77 @@
+Description: Choose the home page and whether the New Tab page shows sites, in Settings
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-25
+
+--- a/browser/components/preferences/preferences.js
++++ b/browser/components/preferences/preferences.js
+@@ -315,7 +315,7 @@
+   home: {
+     l10nId: "home-section",
+     iconSrc: "chrome://browser/skin/home.svg",
+-    groupIds: ["defaultBrowserHome", "startupHome", "homepage", "home"],
++    groupIds: ["defaultBrowserHome", "startupHome", "bandeHome"],
+     module: "chrome://browser/content/preferences/config/home-startup.mjs",
+     replaces: "home",
+   },
+--- a/browser/components/preferences/config/home-startup.mjs
++++ b/browser/components/preferences/config/home-startup.mjs
+@@ -25,11 +25,41 @@
+   { id: "pref.browser.homepage.disable_button.bookmark_page", type: "bool" },
+   { id: "pref.browser.homepage.disable_button.restore_default", type: "bool" },
+   { id: "browser.newtabpage.enabled", type: "bool" },
++  { id: "bande.newtab.sites", type: "bool" },
+ ]);
++
++const NEW_TAB_URL = "about:newtab";
++
++Preferences.addSetting({
++  id: "bandeHomePage",
++  pref: "browser.startup.homepage",
++  get: url => (url == NEW_TAB_URL || url == "about:home" ? "" : url),
++  set: url => url.trim() || NEW_TAB_URL,
++});
++
++Preferences.addSetting({
++  id: "bandeNewTabSites",
++  pref: "bande.newtab.sites",
++});
+ 
+ if (Services.prefs.getBoolPref("browser.settings-redesign.enabled")) {
+   SettingGroupManager.registerGroups({
+     defaultBrowserHome: window.createDefaultBrowserConfig(),
+     startupHome: window.createStartupConfig(),
++    bandeHome: {
++      l10nId: "bande-home-group",
++      headingLevel: 2,
++      items: [
++        {
++          id: "bandeHomePage",
++          l10nId: "bande-home-page",
++          control: "moz-input-text",
++        },
++        {
++          id: "bandeNewTabSites",
++          l10nId: "bande-home-newtab-sites",
++        },
++      ],
++    },
+   });
+ }
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -929,6 +929,14 @@
+ 
+ home-section =
+     .heading = Home and startup
++
++bande-home-group =
++    .label = New windows and tabs
++bande-home-page =
++    .label = Home page
++    .description = Leave empty for the New Tab page.
++bande-home-newtab-sites =
++    .label = Show sites you visit often on the New Tab page
+ 
+ home-new-windows-tabs-header = New Windows and Tabs
+ 

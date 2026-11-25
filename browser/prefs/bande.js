@@ -7,3 +7,5 @@ pref("browser.ai.control.translations", "available", locked);
 pref("distribution.searchplugins.defaultLocale", "en-US");
 pref("spellchecker.dictionary_path", "/usr/share/hunspell");
 pref("browser.theme.dark-private-windows", false);
+pref("bande.newtab.sites", true);
+pref("dom.ipc.keepProcessesAlive.privilegedabout", 0);

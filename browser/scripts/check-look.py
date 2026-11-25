@@ -3,7 +3,8 @@
 anything but empty title bar lies under the compositor's control well, or when the menu button isn't
 beside it, or when full screen leaves the well room or has no button to leave it: light and dark, buttons
 on each side the desktop offers, changed while the browser runs, in both writing directions, with vertical
-tabs and full screen."""
+tabs and full screen. Also fails when the New Tab page isn't Datum's or its sites aren't an even grid of short
+names."""
 import os
 import re
 import subprocess
@@ -47,6 +48,29 @@ const style = getComputedStyle(row);
 return {
   space: Math.max(parseFloat(style.paddingLeft), parseFloat(style.paddingRight)) >= arguments[1],
   restore: row.querySelector(".titlebar-restore").getBoundingClientRect().width > 0,
+};
+"""
+SEED = """
+const done = arguments[arguments.length - 1];
+const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+const visits = [...Array(5).keys()].map(hours => ({ date: new Date(Date.now() - 3600000 * (hours + 1)) }));
+PlacesUtils.history.insertMany([...Array(12).keys()].map(site => ({
+  url: `https://site${site}.example/page`, title: "A very long title ".repeat(20), visits,
+}))).then(() => done(true), error => done(String(error)));
+"""
+NEW_TAB = """
+const page = gBrowser.contentDocument;
+const tiles = [...page.querySelectorAll("#sites li")].filter(tile => tile.getClientRects().length);
+const boxes = tiles.map(tile => tile.getBoundingClientRect());
+return {
+  background: page.body && gBrowser.contentWindow.getComputedStyle(page.body).backgroundColor,
+  field: page.querySelectorAll("input").length,
+  tiles: tiles.length,
+  sizes: new Set(boxes.map(box => `${box.width}x${box.height}`)).size,
+  rows: new Set(boxes.map(box => box.top)).size,
+  lines: Math.max(0, ...tiles.map(tile => tile.querySelector(".name").getClientRects().length)),
+  names: tiles.filter(tile => tile.querySelector(".name").textContent.length > 24).length,
+  tooltips: tiles.filter(tile => tile.querySelector("a").title).length,
 };
 """
 PAGE = "return getComputedStyle(document.documentElement).backgroundColor;"
@@ -154,6 +178,20 @@ def check_full_screen(browser, case, row):
     time.sleep(1)
 
 
+def check_new_tab(browser, case):
+    browser.js("openTrustedLinkIn('about:newtab', 'tab');")
+    empty = settle(lambda: browser.js(NEW_TAB), lambda look: look["field"] == 1)
+    expect(case, "the number of fields on an empty New Tab page", empty["field"], 1)
+    expect(case, "the number of sites on an empty New Tab page", empty["tiles"], 0)
+    expect(case, "the New Tab page's background", empty["background"], rgb(declared("colors.css")[1]["sheet"]))
+    expect(case, "history", browser.js(SEED), True)
+    browser.js("openTrustedLinkIn('about:newtab', 'tab');")
+    wanted = {"tiles": 8, "sizes": 1, "rows": 2, "lines": 1, "names": 0, "tooltips": 8}
+    look = settle(lambda: browser.js(NEW_TAB), lambda look: look["tiles"] == wanted["tiles"])
+    for name, value in wanted.items():
+        expect(case, f"the New Tab page's {name}", look[name], value)
+
+
 def check(direction, shots):
     prefs = {"bande.search.asked": True}
     if direction == "rtl":
@@ -181,6 +219,7 @@ def check(direction, shots):
             check_full_screen(browser, f"{direction}, buttons {side}, full screen with vertical tabs", "nav-bar")
             browser.js("Services.prefs.setBoolPref('sidebar.verticalTabs', false);")
             check_full_screen(browser, f"{direction}, buttons {side}, full screen", "TabsToolbar")
+        check_new_tab(browser, direction)
     finally:
         browser.quit()
 

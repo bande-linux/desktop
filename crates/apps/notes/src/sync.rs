@@ -3,7 +3,7 @@ use bande_mail_core::error::{Error, Result};
 use bande_mail_core::imap::{Flag, Folder, Role, Selected, Session};
 
 use crate::note::{self, Note};
-use crate::store::{FolderState, Store};
+use crate::store::{FolderState, Found, Store};
 
 pub const ROOT: &str = "Notes";
 const FETCH_BATCH: usize = 50;
@@ -11,7 +11,7 @@ const FETCH_BATCH: usize = 50;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     pub root: String,
-    pub folders: Vec<(String, String, usize)>,
+    pub folders: Vec<Found>,
     pub trash: Option<String>,
 }
 
@@ -33,16 +33,23 @@ pub fn tree(folders: &[Folder]) -> Option<Tree> {
         .iter()
         .filter(|folder| folder.selectable && is_root(folder))
         .min_by_key(|folder| folder.path.len())?;
-    let mut tree = vec![(root.path.clone(), ROOT.to_owned(), 0)];
+    let mut tree = vec![Found {
+        path: root.path.clone(),
+        name: ROOT.to_owned(),
+        depth: 0,
+        shared: false,
+    }];
     if let Some(delimiter) = root.delimiter {
         let prefix = format!("{}{delimiter}", root.path);
         tree.extend(
             folders
                 .iter()
                 .filter(|folder| folder.selectable && folder.path.starts_with(&prefix))
-                .map(|folder| {
-                    let depth = folder.path[prefix.len()..].matches(delimiter).count() + 1;
-                    (folder.path.clone(), folder.name.clone(), depth)
+                .map(|folder| Found {
+                    path: folder.path.clone(),
+                    name: folder.name.clone(),
+                    depth: folder.path[prefix.len()..].matches(delimiter).count() + 1,
+                    shared: false,
                 }),
         );
     }
@@ -91,6 +98,15 @@ pub fn find_tree(session: &mut Session) -> Result<Option<Tree>> {
     }
 }
 
+fn mark_shared(session: &mut Session, folders: &mut [Found], user: &str) -> Result<()> {
+    let namespaces = session.namespaces()?;
+    for folder in folders {
+        folder.shared =
+            !namespaces.is_personal(&folder.path) || session.is_shared(&folder.path, user)?;
+    }
+    Ok(())
+}
+
 fn state_of(selected: &Selected) -> FolderState {
     FolderState {
         uid_validity: Some(selected.uid_validity),
@@ -105,9 +121,10 @@ pub fn sync_account(
     store: &mut Store,
     account: &Account,
 ) -> Result<Option<bool>> {
-    let Some(tree) = find_tree(session)? else {
+    let Some(mut tree) = find_tree(session)? else {
         return Ok(None);
     };
+    mark_shared(session, &mut tree.folders, &account.user)?;
     store.replace_folders(account.id, &tree.folders)?;
     let mut changed = false;
     for folder in store
@@ -186,11 +203,14 @@ fn sync_folder(
         if let Some(base) = stored.uid.filter(|_| on_server) {
             session.expunge(&[base])?;
         }
-        store.uploaded(stored.id, &uuid, uid, stored.note.modified)?;
+        store.uploaded(&stored, &uuid, uid)?;
         changed = true;
     }
     let state = match changed {
-        true => FolderState::default(),
+        true => FolderState {
+            uid_validity: Some(selected.uid_validity),
+            ..FolderState::default()
+        },
         false => state_of(&selected),
     };
     store.set_folder_state(folder, state)?;

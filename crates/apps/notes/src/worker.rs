@@ -1,14 +1,15 @@
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use bande_inbox::Outbox;
+use bande_inbox::{Inbox, Outbox};
 use bande_keyring::Keyring;
 use bande_l10n::tr;
-use bande_mail_core::accounts::{Account, AccountId};
+use bande_mail_core::accounts::{self, Account, AccountId};
 use bande_mail_core::error::{Error, Result};
 use bande_mail_core::imap::Session;
 use bande_mail_core::net::{Closer, Network};
@@ -97,6 +98,140 @@ impl Worker {
 
     pub fn send(&self, command: Command) {
         let _ = self.commands.send(command);
+    }
+}
+
+/// Keeps the accounts' notes the same as on their servers, for the whole program: its windows, and
+/// the intents it serves without one.
+pub struct Workers(Mutex<Syncing>);
+
+struct Syncing {
+    inbox: Option<Inbox<Event>>,
+    outbox: Option<Outbox<Event>>,
+    accounts: Vec<Account>,
+    running: Vec<Worker>,
+}
+
+pub static WORKERS: Workers = Workers(Mutex::new(Syncing {
+    inbox: None,
+    outbox: None,
+    accounts: Vec::new(),
+    running: Vec::new(),
+}));
+
+impl Syncing {
+    fn outbox(&mut self) -> io::Result<Outbox<Event>> {
+        if let Some(outbox) = &self.outbox {
+            return Ok(outbox.clone());
+        }
+        let inbox = Inbox::new()?;
+        let outbox = inbox.outbox();
+        self.inbox = Some(inbox);
+        self.outbox = Some(outbox.clone());
+        Ok(outbox)
+    }
+
+    fn start(&mut self, account: Account, password: Option<String>, store: &Path) -> Result<()> {
+        let events = self.outbox()?;
+        self.running.push(Worker::spawn(
+            account,
+            password,
+            store.to_owned(),
+            Network::default(),
+            events,
+        ));
+        Ok(())
+    }
+}
+
+impl Workers {
+    fn syncing(&self) -> MutexGuard<'_, Syncing> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the workers tell, since the first of them started; the program takes it once.
+    pub fn inbox(&self) -> io::Result<Inbox<Event>> {
+        let mut syncing = self.syncing();
+        syncing.outbox()?;
+        syncing
+            .inbox
+            .take()
+            .ok_or_else(|| io::ErrorKind::AlreadyExists.into())
+    }
+
+    pub fn outbox(&self) -> io::Result<Outbox<Event>> {
+        self.syncing().outbox()
+    }
+
+    /// The accounts used for notes; forgets the notes of others and stops their workers.
+    pub fn read_accounts(&self, store: &Path) -> Result<Vec<Account>> {
+        let mail = accounts::open_store()?;
+        let used = accounts::notes(&mail)?;
+        let used: Vec<Account> = accounts::list(&mail)?
+            .into_iter()
+            .filter(|account| used.contains(&account.id))
+            .collect();
+        let ids: Vec<AccountId> = used.iter().map(|account| account.id).collect();
+        Store::open(store)?.keep_accounts(&ids)?;
+        let mut syncing = self.syncing();
+        let previous = std::mem::replace(&mut syncing.accounts, used.clone());
+        syncing.running.retain(|worker| {
+            used.iter().any(|account| {
+                account.id == worker.account && previous.iter().any(|known| known == account)
+            })
+        });
+        Ok(used)
+    }
+
+    /// Follows every account used for notes, and gives them.
+    pub fn follow(&self, store: &Path, fresh: Option<(AccountId, String)>) -> Result<Vec<Account>> {
+        let used = self.read_accounts(store)?;
+        let mut syncing = self.syncing();
+        for account in &used {
+            let password = fresh
+                .as_ref()
+                .filter(|(id, _)| *id == account.id)
+                .map(|(_, password)| password.clone());
+            match syncing
+                .running
+                .iter()
+                .find(|worker| worker.account == account.id)
+            {
+                Some(worker) => {
+                    if let Some(password) = password {
+                        worker.send(Command::Password(password));
+                    }
+                }
+                None => syncing.start(account.clone(), password, store)?,
+            }
+        }
+        Ok(used)
+    }
+
+    /// Syncs an account now, and starts following it if nothing does.
+    pub fn sync(&self, store: &Path, account: AccountId) -> Result<()> {
+        let mut syncing = self.syncing();
+        if let Some(worker) = syncing
+            .running
+            .iter()
+            .find(|worker| worker.account == account)
+        {
+            worker.send(Command::Sync);
+            return Ok(());
+        }
+        match syncing
+            .accounts
+            .iter()
+            .find(|known| known.id == account)
+            .cloned()
+        {
+            Some(account) => syncing.start(account, None, store),
+            None => Ok(()),
+        }
+    }
+
+    pub fn accounts(&self) -> Vec<Account> {
+        self.syncing().accounts.clone()
     }
 }
 

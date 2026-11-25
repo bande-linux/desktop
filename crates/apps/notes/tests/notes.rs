@@ -83,12 +83,16 @@ fn a_note_written_elsewhere_is_edited_here_and_a_conflicting_edit_keeps_both() {
         .unwrap();
     worker.send(Command::Sync);
     wait_for(&mut events, |event| *event == Event::Changed(account.id));
-    let folder = store
-        .folders()
-        .unwrap()
-        .into_iter()
-        .find(|folder| folder.account == account.id)
-        .unwrap();
+    let synced = || {
+        store
+            .folders()
+            .unwrap()
+            .into_iter()
+            .find(|folder| folder.account == account.id)
+            .unwrap()
+    };
+    let folder = synced();
+    assert!(!folder.shared, "a folder nobody else is named on");
     let listed = store.summaries(folder.id, "bread").unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].title, "Groceries");
@@ -138,4 +142,21 @@ fn a_note_written_elsewhere_is_edited_here_and_a_conflicting_edit_keeps_both() {
     assert_eq!(texts[1].0, "Groceries\nbread\neggs");
     assert_ne!(texts[0].1, texts[1].1);
     assert_eq!(store.summaries(folder.id, "").unwrap().len(), 2);
+
+    let shared = dovecot
+        .command(
+            "/usr/bin/doveadm",
+            &[
+                "acl", "set", "-u", USER, "Notes", "user=bob", "lookup", "read",
+            ],
+        )
+        .status()
+        .unwrap();
+    assert!(shared.success());
+    worker.send(Command::Sync);
+    let deadline = Instant::now() + WAIT;
+    while !synced().shared {
+        assert!(Instant::now() < deadline, "the sharing was never seen");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

@@ -1,7 +1,9 @@
 use std::hash::{BuildHasher, RandomState};
 
 use bande_mail_core::mime::{encoded_words, quoted_printable, unique_token};
-use bande_rich_text::{heading, heading_level, html, link, paragraphs};
+use bande_rich_text::{
+    Builder, Paragraph, allowed_link, heading, heading_level, html, link, markdown, paragraphs,
+};
 use bande_toolkit::ui::{ListMarker, ParagraphAttributes, RichText, TextAttributes};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -12,8 +14,9 @@ pub const MAX_NOTE_BYTES: usize = 16 << 20;
 const MAX_DEPTH: usize = 16;
 const MAX_HEADING: usize = 3;
 const MAX_LEVEL: u8 = 8;
+const MAX_HTML_BYTES: usize = MAX_NOTE_BYTES / 4;
 const SNIPPET_CHARS: usize = 120;
-const LINK_SCHEMES: [&str; 3] = ["http:", "https:", "mailto:"];
+const BY_AGENT: &str = "X-Bande-By-Agent";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Note {
@@ -22,6 +25,20 @@ pub struct Note {
     pub modified: i64,
     pub rich: RichText,
     pub extras: bool,
+    pub by_agent: bool,
+}
+
+impl Note {
+    pub fn new(rich: RichText, now: i64) -> Self {
+        Self {
+            uuid: new_uuid(),
+            created: now,
+            modified: now,
+            rich,
+            extras: false,
+            by_agent: false,
+        }
+    }
 }
 
 pub fn new_uuid() -> String {
@@ -48,21 +65,18 @@ fn valid_uuid(uuid: &str) -> bool {
             .all(|character| character.is_ascii_hexdigit() || character == '-')
 }
 
-fn allowed_link(url: &str) -> bool {
-    let lower = url.trim().to_ascii_lowercase();
-    LINK_SCHEMES.iter().any(|scheme| lower.starts_with(scheme))
-}
-
 fn sanitised(rich: RichText) -> RichText {
     let runs = rich
         .runs
         .into_iter()
         .filter_map(|(range, attributes)| {
             let level = heading_level(&attributes).filter(|level| *level <= MAX_HEADING);
-            let base = match &attributes.link {
-                Some(url) if allowed_link(url) => link(url),
-                _ => TextAttributes::default(),
-            };
+            let base = attributes
+                .link
+                .as_deref()
+                .and_then(allowed_link)
+                .map(link)
+                .unwrap_or_default();
             let kept = TextAttributes {
                 bold: attributes.bold,
                 italic: attributes.italic,
@@ -95,6 +109,94 @@ fn sanitised(rich: RichText) -> RichText {
 
 pub fn from_html(body: &str) -> RichText {
     sanitised(html::read(body))
+}
+
+pub fn from_markdown(text: &str) -> RichText {
+    sanitised(markdown::read_sanitised(text))
+}
+
+pub fn is_too_long(rich: &RichText) -> bool {
+    to_html(rich).len() > MAX_HTML_BYTES
+}
+
+fn of_paragraphs(all: &[Paragraph<'_>]) -> RichText {
+    let mut builder = Builder::default();
+    for (index, paragraph) in all.iter().enumerate() {
+        match index {
+            0 => *builder.paragraph() = paragraph.attributes,
+            _ => builder.end_paragraph(paragraph.attributes),
+        }
+        for (text, attributes) in &paragraph.spans {
+            builder.text(text, attributes);
+        }
+    }
+    builder.finish()
+}
+
+fn is_blank(paragraph: &Paragraph<'_>) -> bool {
+    paragraph
+        .spans
+        .iter()
+        .all(|(text, _)| text.trim().is_empty())
+}
+
+fn after_title(all: &[Paragraph<'_>]) -> usize {
+    all.iter()
+        .position(|paragraph| !is_blank(paragraph))
+        .map_or(0, |title| title + 1)
+}
+
+pub fn body(rich: &RichText) -> RichText {
+    let all = paragraphs(rich);
+    of_paragraphs(&all[after_title(&all)..])
+}
+
+pub fn with_body(rich: &RichText, body: &RichText) -> RichText {
+    let mut all = paragraphs(rich);
+    all.truncate(after_title(&all));
+    all.extend(paragraphs(body));
+    of_paragraphs(&all)
+}
+
+pub fn with_title(rich: &RichText, title: &str) -> RichText {
+    let mut all = paragraphs(rich);
+    let after = after_title(&all);
+    let (attributes, style) = match after.checked_sub(1).map(|at| &all[at]) {
+        Some(titled) => (titled.attributes, titled.first()),
+        None => Default::default(),
+    };
+    let kept = match after {
+        0 if all.iter().all(is_blank) => all.len(),
+        kept => kept,
+    };
+    let style = match style.link {
+        Some(_) => TextAttributes::default(),
+        None => style,
+    };
+    all.splice(
+        ..kept,
+        [Paragraph {
+            attributes,
+            spans: vec![(title, style)],
+        }],
+    );
+    of_paragraphs(&all)
+}
+
+pub fn added_first(rich: &RichText, body: &RichText) -> RichText {
+    let mut all = paragraphs(rich);
+    let after = after_title(&all);
+    all.splice(after..after, paragraphs(body));
+    of_paragraphs(&all)
+}
+
+pub fn added_last(rich: &RichText, body: &RichText) -> RichText {
+    let mut all = paragraphs(rich);
+    while all.last().is_some_and(is_blank) {
+        all.pop();
+    }
+    all.extend(paragraphs(body));
+    of_paragraphs(&all)
 }
 
 pub fn from_plain(text: &str) -> RichText {
@@ -164,7 +266,7 @@ pub fn to_html(rich: &RichText) -> String {
                 continue;
             }
             let mut close = Vec::new();
-            if let Some(url) = span.link.as_ref().filter(|url| allowed_link(url)) {
+            if let Some(url) = span.link.as_deref().and_then(allowed_link) {
                 let mut href = String::new();
                 escape(url, &mut href);
                 out.push_str(&format!("<a href=\"{href}\">"));
@@ -253,13 +355,17 @@ pub fn write(note: &Note, name: &str, email: &str) -> Vec<u8> {
         "<html><head></head><body>{}</body></html>",
         to_html(&note.rich)
     );
+    let by_agent = match note.by_agent {
+        true => format!("{BY_AGENT}: yes\r\n"),
+        false => String::new(),
+    };
     format!(
         "From: {from}\r\n\
          Date: {}\r\n\
          X-Uniform-Type-Identifier: {NOTE_TYPE}\r\n\
          X-Universally-Unique-Identifier: {}\r\n\
          X-Mail-Created-Date: {}\r\n\
-         Subject: {}\r\n\
+         {by_agent}Subject: {}\r\n\
          Message-Id: <{}@{domain}>\r\n\
          MIME-Version: 1.0\r\n\
          Content-Type: text/html; charset=utf-8\r\n\
@@ -341,6 +447,7 @@ pub fn read(raw: &[u8]) -> Option<Note> {
         modified,
         rich,
         extras,
+        by_agent: headers.get_first_value(BY_AGENT).is_some(),
     })
 }
 

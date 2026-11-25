@@ -1,18 +1,20 @@
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Settings, View, WindowId};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Settings, View, WindowId};
 use bande_app_menu::{Entry, edit_submenu};
 use bande_inbox::Inbox;
+use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_mail_core::accounts::{self, Account, AccountId};
-use bande_mail_core::net::Network;
 use bande_mail_core::sheet::Mode;
-use bande_notes::settings::{AccountsSettings, CHANGES, SETTINGS_SIZE};
+use bande_notes::owner::{self, Desk, Errand, SHOW_NOTE};
+use bande_notes::settings::{AccountsSettings, SETTINGS_SIZE};
 use bande_notes::store::{Store, store_path};
 use bande_notes::view::{NotesView, Request, WINDOW_SIZE};
-use bande_notes::worker::{Command, Event, Worker};
+use bande_notes::worker::{Event, WORKERS};
 use bande_toolkit::Appearance;
 use bande_toolkit::ui::ListMarker;
 
@@ -29,6 +31,7 @@ static INFO: Info = Info {
     }),
 };
 
+const PROGRAM: &str = "/usr/bin/bande-notes";
 const NEW_NOTE: &str = "--new-note";
 
 fn settings_window(appearance: Appearance) -> Box<dyn View> {
@@ -42,7 +45,6 @@ fn item(label: Text, action: &str) -> Entry {
 struct Notes {
     store: PathBuf,
     inbox: Inbox<Event>,
-    workers: Vec<Worker>,
     accounts: Vec<Account>,
 }
 
@@ -81,53 +83,13 @@ impl Notes {
     }
 
     fn reconcile(&mut self, cx: &mut Cx<Self>, fresh: Option<(AccountId, String)>) {
-        let found = accounts::open_store()
-            .and_then(|mail| Ok((accounts::list(&mail)?, accounts::notes(&mail)?)));
-        let (all, used) = match found {
-            Ok(found) => found,
-            Err(error) => return tracing::warn!("cannot read the accounts: {error}"),
-        };
-        let used = all
-            .into_iter()
-            .filter(|account| used.contains(&account.id))
-            .collect::<Vec<_>>();
-        if let Err(error) = Store::open(&self.store).and_then(|store| {
-            store.keep_accounts(&used.iter().map(|account| account.id).collect::<Vec<_>>())
-        }) {
-            tracing::warn!("cannot forget unused accounts: {error}");
-        }
-        let previous = std::mem::take(&mut self.accounts);
-        self.workers.retain(|worker| {
-            used.iter().any(|account| {
-                account.id == worker.account && previous.iter().any(|known| known == account)
-            })
-        });
-        for account in &used {
-            let password = fresh
-                .as_ref()
-                .filter(|(id, _)| *id == account.id)
-                .map(|(_, password)| password.clone());
-            match self
-                .workers
-                .iter()
-                .find(|worker| worker.account == account.id)
-            {
-                Some(worker) => {
-                    if let Some(password) = password {
-                        worker.send(Command::Password(password));
-                    }
-                }
-                None => self.workers.push(Worker::spawn(
-                    account.clone(),
-                    password,
-                    self.store.clone(),
-                    Network::default(),
-                    self.inbox.outbox(),
-                )),
+        match WORKERS.follow(&self.store, fresh) {
+            Ok(used) => {
+                self.accounts = used.clone();
+                Self::with_view(cx, |view| view.set_accounts(used));
             }
+            Err(error) => tracing::warn!("cannot read the accounts: {error}"),
         }
-        self.accounts = used.clone();
-        Self::with_view(cx, |view| view.set_accounts(used));
         cx.refresh_menus();
     }
 
@@ -138,10 +100,8 @@ impl Notes {
         for request in view.take_requests() {
             match request {
                 Request::Sync(account) => {
-                    if let Some(worker) =
-                        self.workers.iter().find(|worker| worker.account == account)
-                    {
-                        worker.send(Command::Sync);
+                    if let Err(error) = WORKERS.sync(&self.store, account) {
+                        tracing::warn!("cannot sync the notes: {error}");
                     }
                 }
                 Request::Accounts(fresh) => self.reconcile(cx, fresh),
@@ -249,14 +209,10 @@ impl Program for Notes {
 
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let store = store_path()?;
-        let inbox = Inbox::new()?;
-        if CHANGES.set(inbox.outbox()).is_err() {
-            tracing::warn!("the settings already report their changes");
-        }
+        let inbox = WORKERS.inbox()?;
         let mut notes = Self {
             store,
             inbox,
-            workers: Vec::new(),
             accounts: Vec::new(),
         };
         notes.reconcile(cx, None);
@@ -267,6 +223,17 @@ impl Program for Notes {
     fn open(&mut self, cx: &mut Cx<Self>, arguments: Vec<String>, _directory: &Path) {
         if arguments.iter().any(|argument| argument == NEW_NOTE) {
             self.command(cx, None, "new");
+        }
+        for token in arguments
+            .iter()
+            .filter_map(|argument| argument.strip_prefix(SHOW_NOTE))
+        {
+            self.open_window(cx);
+            Self::with_view(cx, |view| match view.show(token) {
+                Ok(true) => {}
+                Ok(false) => tracing::warn!("the note to show is gone"),
+                Err(error) => tracing::warn!("cannot show the note: {error}"),
+            });
         }
     }
 
@@ -338,12 +305,25 @@ impl Program for Notes {
     }
 
     fn window_closed(&mut self, _cx: &mut Cx<Self>, _window: WindowId, mut view: NotesView) {
-        view.flush();
+        if let Err(error) = view.flush() {
+            tracing::warn!("cannot keep the note: {error}");
+        }
     }
 
     fn should_quit(&mut self, cx: &mut Cx<Self>) -> bool {
-        Self::with_view(cx, NotesView::flush);
+        Self::with_view(cx, |view| {
+            if let Err(error) = view.flush() {
+                tracing::warn!("cannot keep the note: {error}");
+            }
+        });
         true
+    }
+
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        Some(
+            Owner::new(INFO.id, PROGRAM)
+                .with(owner::domain(Arc::new(OpenWindow(main_loop.clone())))),
+        )
     }
 
     fn sources(&self) -> Vec<BorrowedFd<'_>> {
@@ -357,6 +337,31 @@ impl Program for Notes {
         if let Some(window) = Self::main_window(cx) {
             self.serve(cx, window);
         }
+    }
+}
+
+struct OpenWindow(MainLoop<Notes>);
+
+impl Desk for OpenWindow {
+    fn with_window(&self, errand: Errand) -> Result<bool, Refusal> {
+        let ran = self.0.run(move |notes, cx| {
+            let window = Notes::main_window(cx);
+            match window.and_then(|window| cx.window(window)) {
+                Some((shown, view)) => {
+                    errand(Some(view));
+                    shown.request_redraw();
+                }
+                None => errand(None),
+            }
+            if let Some(window) = window {
+                notes.serve(cx, window);
+            }
+        })?;
+        Ok(ran.is_some())
+    }
+
+    fn show(&self, token: &str) -> Result<(), Refusal> {
+        self.0.launch(vec![format!("{SHOW_NOTE}{token}")])
     }
 }
 

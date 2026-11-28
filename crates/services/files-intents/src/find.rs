@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bande_fs::{hidden_names, is_hidden, natural_order};
-use bande_intents::{Found, IN_SET, Limits, Refusal};
+use bande_intents::{Found, IN_SET, Limits, Ref, Refusal};
 use bande_search::{FUZZY, IndexProxyBlocking, Query, fold};
 
 use crate::intents::{File, Find, Order};
@@ -154,7 +154,7 @@ fn walk(folder: &Path, recursive: bool, collected: &mut Collected<'_>) {
     }
 }
 
-fn listed_hidden(path: &Path, root: &Path) -> bool {
+pub fn listed_hidden(path: &Path, root: &Path) -> bool {
     path.ancestors()
         .take_while(|ancestor| *ancestor != root)
         .any(|ancestor| match (ancestor.parent(), ancestor.file_name()) {
@@ -220,8 +220,13 @@ impl Files {
             .collect())
     }
 
-    fn roots(&self, asked: &Find, scope: &Scope) -> Result<Vec<PathBuf>, Refusal> {
-        if let Some(within) = &asked.within {
+    /// The folders to look in: `within`, else those the caller may reach, else the home folder.
+    pub fn roots(
+        &self,
+        within: Option<&Ref<File>>,
+        scope: &Scope,
+    ) -> Result<Vec<PathBuf>, Refusal> {
+        if let Some(within) = within {
             let folder = self.reach(within, scope)?;
             return match folder.at.metadata.is_dir() && folder.trashed.is_none() {
                 true => Ok(vec![folder.at.path]),
@@ -257,7 +262,7 @@ impl Files {
         let recursive = asked
             .recursive
             .unwrap_or(asked.name.is_some() || asked.text.is_some() || duplicates);
-        for root in self.roots(asked, scope)? {
+        for root in self.roots(asked.within.as_ref(), scope)? {
             let Some(text) = &asked.text else {
                 walk(&root, recursive, collected);
                 continue;

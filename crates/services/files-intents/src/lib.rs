@@ -1,11 +1,13 @@
 mod archives;
 mod audience;
 mod change;
+mod documents;
 mod find;
 mod intents;
 mod locations;
 mod look;
 mod opening;
+mod photos;
 mod reach;
 mod store;
 mod tokens;
@@ -17,7 +19,7 @@ use bande_intents::{Domain, Owner};
 const BUS: &str = "org.bande.Intents.Files";
 const PROGRAM: &str = "/usr/libexec/bande-files-intents";
 
-/// The domains of the person's files and archives.
+/// The domains of the person's files, archives, photos and documents.
 pub fn owner() -> Owner {
     Owner::new(BUS, PROGRAM).with(
         Domain::new(store::Files::open)
@@ -38,6 +40,9 @@ pub fn owner() -> Owner {
             .get::<archives::Get, archives::Archive>()
             .perform::<archives::Create>()
             .perform::<archives::Extract>()
+            .find::<photos::Find>()
+            .get::<photos::Get, photos::Photo>()
+            .get::<documents::Get, documents::Document>()
             .files(),
     )
 }

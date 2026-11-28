@@ -1,6 +1,6 @@
 [package]
 name = "bande-files-intents"
-description = "Files and archives as Bande Intents"
+description = "Files, archives, photos and documents as Bande Intents"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,10 +8,12 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+bande-content.workspace = true
 bande-fs.workspace = true
 bande-intents.workspace = true
 bande-l10n.workspace = true
 bande-log.workspace = true
+bande-rich-text.workspace = true
 bande-search.workspace = true
 bande-volumes.workspace = true
 bande-xdg.workspace = true

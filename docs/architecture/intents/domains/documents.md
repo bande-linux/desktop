@@ -13,7 +13,7 @@ Part of [Bande Intents](../../intents.md). Main nouns `document`, `workbook`, `p
 
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `documents.get` | `document` or a `mail.attachment`, `properties` | foreign |  | part: text, in the confined importer (`bande-content`) | A |
+| `documents.get` | `document` or a `mail.attachment`, `properties` | foreign |  | done for text, title, author, outline (PDF, Markdown, RTF, HTML), pages (PDF) and words, in the confined reader (`bande-content`); `fields`, `picture` and an attachment not yet | A |
 | `spreadsheets.get` | `workbook`, `sheet`, `range` | foreign |  | part: text only, in the confined importer | B |
 | `presentations.get` | `presentation`, `properties` | foreign |  | part: text only, in the confined importer | B |
 | `documents.create` | `name`, `within`, `format` (`txt`, `md`, `rtf`, `odt`, `docx`), `body` | `change`; shared: `send` | `files.trash` | app | A |

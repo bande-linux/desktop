@@ -1,4 +1,4 @@
-use crate::client::Service;
+use crate::client::{Component, Service};
 use crate::http::{Error, join, same_resource};
 
 pub const DAV: &str = "DAV:";
@@ -251,9 +251,10 @@ pub fn multiget(service: Service, hrefs: &[String]) -> String {
     )
 }
 
-pub fn calendar_query_events() -> String {
+pub fn calendar_query(component: Component) -> String {
     format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:calendar-query {NAMESPACES}><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"/></c:comp-filter></c:filter></c:calendar-query>"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:calendar-query {NAMESPACES}><d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"{}\"/></c:comp-filter></c:filter></c:calendar-query>",
+        component.name()
     )
 }
 
@@ -264,11 +265,12 @@ pub fn set_property(element: &str, value: &str) -> String {
     )
 }
 
-pub fn mkcalendar(name: &str, color: &str) -> String {
+pub fn mkcalendar(name: &str, color: &str, component: Component) -> String {
     format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:mkcalendar {NAMESPACES}><d:set><d:prop><d:displayname>{}</d:displayname><ic:calendar-color>{}</ic:calendar-color><c:supported-calendar-component-set><c:comp name=\"VEVENT\"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:mkcalendar {NAMESPACES}><d:set><d:prop><d:displayname>{}</d:displayname><ic:calendar-color>{}</ic:calendar-color><c:supported-calendar-component-set><c:comp name=\"{}\"/></c:supported-calendar-component-set></d:prop></d:set></c:mkcalendar>",
         escape(name),
-        escape(color)
+        escape(color),
+        component.name()
     )
 }
 

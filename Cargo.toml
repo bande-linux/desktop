@@ -138,9 +138,11 @@ bande-compositor = { path = "crates/platform/compositor" }
 bande-config = { path = "crates/services/config" }
 bande-content = { path = "crates/libs/content" }
 bande-content-lines = { path = "crates/libs/content-lines" }
+bande-icalendar = { path = "crates/libs/icalendar" }
 bande-crash-reports = { path = "crates/services/crash-reports" }
 bande-datetime = { path = "crates/libs/datetime" }
 bande-dav = { path = "crates/libs/dav" }
+bande-dav-sheet = { path = "crates/libs/dav-sheet" }
 bande-design = { path = "crates/toolkit/design" }
 bande-desktop-surface = { path = "crates/shell/desktop" }
 bande-dict = { path = "crates/libs/dict" }

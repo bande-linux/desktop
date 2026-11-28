@@ -83,10 +83,27 @@ impl Service {
     }
 }
 
+/// What a CalDAV client keeps of a calendar: Calendar's events or Tasks' to-dos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Component {
+    Event,
+    Todo,
+}
+
+impl Component {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Event => "VEVENT",
+            Self::Todo => "VTODO",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Client {
     http: Http,
     service: Service,
+    component: Component,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +183,16 @@ impl Client {
         Self {
             http: Http::new(service.app(), credentials),
             service,
+            component: Component::Event,
+        }
+    }
+
+    /// A CalDAV client for the to-dos of Tasks.
+    pub fn tasks(credentials: Option<&Credentials>) -> Self {
+        Self {
+            http: Http::new("tasks", credentials),
+            service: Service::CalDav,
+            component: Component::Todo,
         }
     }
 
@@ -308,7 +335,8 @@ impl Client {
     }
 
     /// Signs in at `server` and follows `current-user-principal` → `calendar-home-set` → the
-    /// calendars there.
+    /// calendars there that hold the client's component; for to-dos a home without any is found
+    /// too, so a list can be made there.
     pub fn discover_calendars(&self, server: &str) -> Result<Discovered, Error> {
         self.discover_with(server, |url| self.calendars_at(url))
     }
@@ -317,7 +345,7 @@ impl Client {
         let (principal, home) =
             self.principal_and_home(url, (CALDAV, "calendar-home-set", "c:calendar-home-set"))?;
         let calendars = self.calendars(&home)?;
-        if calendars.is_empty() {
+        if calendars.is_empty() && self.component == Component::Event {
             return Err(Error::NotFound(home));
         }
         let addresses = self
@@ -373,9 +401,9 @@ impl Client {
                     .is_none_or(|set| {
                         set.children.is_empty()
                             || set.children.iter().any(|component| {
-                                component
-                                    .attribute("name")
-                                    .is_some_and(|name| name.eq_ignore_ascii_case("VEVENT"))
+                                component.attribute("name").is_some_and(|name| {
+                                    name.eq_ignore_ascii_case(self.component.name())
+                                })
                             })
                     })
             })
@@ -460,7 +488,7 @@ impl Client {
 
     pub fn etags(&self, collection: &str) -> Result<Vec<(String, Option<String>)>, Error> {
         let (method, body) = match self.service {
-            Service::CalDav => ("REPORT", xml::calendar_query_events()),
+            Service::CalDav => ("REPORT", xml::calendar_query(self.component)),
             Service::CardDav => ("PROPFIND", xml::propfind(&["d:resourcetype", "d:getetag"])),
         };
         let (url, status) = self.multistatus(method, collection, "1", &body)?;
@@ -594,9 +622,8 @@ impl Client {
     }
 
     pub fn make_calendar(&self, url: &str, name: &str, color: &str) -> Result<(), Error> {
-        let response =
-            self.http
-                .send("MKCALENDAR", url, &[], Some(&xml::mkcalendar(name, color)))?;
+        let body = xml::mkcalendar(name, color, self.component);
+        let response = self.http.send("MKCALENDAR", url, &[], Some(&body))?;
         match response.success() {
             true => Ok(()),
             false => Err(Error::Status {

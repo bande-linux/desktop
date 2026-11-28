@@ -4,12 +4,8 @@ use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-use super::rule::Rule;
-use super::tz::{Zones, vtimezone};
-use super::value::{Duration, InstanceKey, Moment};
-use bande_content_lines::{
-    self as lines, Component, ParseError, Property, escape, split_list, unescape,
-};
+use bande_content_lines::{self as lines, Component, ParseError, Property, escape, unescape};
+use bande_icalendar::{Alarm, Duration, InstanceKey, Moment, Rule, Zones, moments, vtimezone};
 
 pub(super) const PRODUCT: &str = "-//Bande//Calendar 0.1//EN";
 const FROM_OUTSIDE: &str = "-//Bande//Calendar 0.1 import//EN";
@@ -34,100 +30,6 @@ const MANAGED: [&str; 15] = [
 ];
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Trigger {
-    Relative { offset: Duration, from_end: bool },
-    Absolute(Timestamp),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Alarm {
-    pub trigger: Trigger,
-    pub action: String,
-    pub description: String,
-    pub component: Component,
-}
-
-impl Alarm {
-    pub fn before(offset: Duration) -> Self {
-        Self {
-            trigger: Trigger::Relative {
-                offset,
-                from_end: false,
-            },
-            action: "DISPLAY".to_owned(),
-            description: String::new(),
-            component: Component::new("VALARM"),
-        }
-    }
-
-    /// Whether it tells the person here, and is not a mail.
-    pub fn is_shown(&self) -> bool {
-        ["DISPLAY", "AUDIO"]
-            .iter()
-            .any(|action| self.action.eq_ignore_ascii_case(action))
-    }
-
-    fn parse(component: &Component) -> Option<Self> {
-        let trigger = component.property("TRIGGER")?;
-        let absolute = trigger
-            .param("VALUE")
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("DATE-TIME"));
-        let trigger = match absolute {
-            true => Trigger::Absolute(
-                Moment::parse_text(&trigger.value, None, None, &Zones::default())?
-                    .timestamp(&TimeZone::UTC),
-            ),
-            false => Trigger::Relative {
-                offset: Duration::parse(&trigger.value)?,
-                from_end: trigger
-                    .param("RELATED")
-                    .is_some_and(|related| related.eq_ignore_ascii_case("END")),
-            },
-        };
-        Some(Self {
-            trigger,
-            action: component
-                .value("ACTION")
-                .unwrap_or("DISPLAY")
-                .trim()
-                .to_owned(),
-            description: component
-                .value("DESCRIPTION")
-                .map(unescape)
-                .unwrap_or_default(),
-            component: component.clone(),
-        })
-    }
-
-    fn to_component(&self, summary: &str) -> Component {
-        let mut component = self.component.clone();
-        component.properties.retain(|property| {
-            !["TRIGGER", "ACTION", "DESCRIPTION"].contains(&property.name.as_str())
-        });
-        let trigger = match &self.trigger {
-            Trigger::Relative { offset, from_end } => {
-                let property = Property::new("TRIGGER", offset.to_text());
-                match from_end {
-                    true => property.with_param("RELATED", "END"),
-                    false => property,
-                }
-            }
-            Trigger::Absolute(at) => Moment::utc(*at)
-                .property("TRIGGER")
-                .with_param("VALUE", "DATE-TIME"),
-        };
-        component.push(trigger);
-        component.push(Property::new("ACTION", self.action.clone()));
-        let description = match self.description.is_empty() {
-            true => summary,
-            false => self.description.as_str(),
-        };
-        component.push(Property::new("DESCRIPTION", escape(description)));
-        component
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     pub uid: String,
     pub summary: String,
@@ -143,25 +45,6 @@ pub struct Event {
     pub alarms: Vec<Alarm>,
     pub sequence: u32,
     pub component: Component,
-}
-
-fn moments(component: &Component, name: &str, zones: &Zones) -> Vec<Moment> {
-    component
-        .all(name)
-        .flat_map(|property| {
-            split_list(&property.value)
-                .into_iter()
-                .filter_map(|value| {
-                    Moment::parse_text(
-                        value,
-                        property.param("TZID"),
-                        property.param("VALUE"),
-                        zones,
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 impl Event {

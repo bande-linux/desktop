@@ -369,6 +369,99 @@ fn pull(
     Ok(())
 }
 
+/// What a sync of one collection did, for its app: each conflict and refusal named for the
+/// person, and each conflicting edit as a copy to keep beside the server's version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Synced {
+    /// The app's id of the collection.
+    pub collection: String,
+    pub ctag: Option<String>,
+    pub sync_token: Option<String>,
+    pub upserts: Vec<Upsert>,
+    pub removed: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub copies: Vec<KeptCopy>,
+    pub refused: Vec<(String, u16)>,
+    pub shared: Option<bool>,
+    pub error: Option<Error>,
+}
+
+impl Synced {
+    /// Merges it into the offline copy `items`, after the app took the tags; see [`merge`].
+    pub fn merge_into<T: Cached>(self, items: &mut Vec<T>) -> Applied {
+        let moved = merge(items, &self.removed, self.upserts, self.copies);
+        Applied {
+            conflicts: self.conflicts,
+            moved,
+        }
+    }
+}
+
+/// The offline copy of one collection, as [`sync_named`] syncs it.
+pub struct Offline<'a> {
+    pub collection: &'a str,
+    pub url: &'a str,
+    pub ctag: Option<&'a str>,
+    pub sync_token: Option<&'a str>,
+    pub items: &'a [Local<'a>],
+}
+
+/// Syncs a collection with [`sync_collection`]. `name` names a resource's data for the person;
+/// `copy` gives a conflicting edit's data as a resource of its own (a new address and data with
+/// a new UID), kept beside the server's version so that nothing typed is lost.
+pub fn sync_named(
+    client: &Client,
+    offline: &Offline<'_>,
+    name: impl Fn(&str) -> String,
+    copy: impl Fn(&str) -> Option<(String, String)>,
+) -> Synced {
+    let synced = sync_collection(
+        client,
+        offline.url,
+        offline.ctag,
+        offline.sync_token,
+        offline.items,
+    );
+    let copies = synced
+        .conflicts
+        .iter()
+        .filter(|conflict| conflict.pending != Pending::Delete)
+        .filter_map(|conflict| {
+            let (href, data) = copy(&conflict.data)?;
+            Some(KeptCopy {
+                replaces: conflict.href.clone(),
+                href,
+                data,
+                sent: Sent {
+                    pending: conflict.pending,
+                    data: conflict.data.clone(),
+                    taken: false,
+                },
+            })
+        })
+        .collect();
+    Synced {
+        collection: offline.collection.to_owned(),
+        conflicts: synced
+            .conflicts
+            .iter()
+            .map(|conflict| name(&conflict.data))
+            .collect(),
+        copies,
+        refused: synced
+            .refused
+            .iter()
+            .map(|refused| (name(&refused.data), refused.status))
+            .collect(),
+        ctag: synced.ctag,
+        sync_token: synced.sync_token,
+        upserts: synced.upserts,
+        removed: synced.removed,
+        shared: synced.shared,
+        error: synced.error,
+    }
+}
+
 /// A resource of an app's offline copy, which [`merge`] updates from a sync's outcome.
 pub trait Cached: Sized {
     fn fresh(href: String, etag: Option<String>, data: String, pending: Option<Pending>) -> Self;

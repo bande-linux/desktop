@@ -184,9 +184,9 @@ impl Describe<Entry> for Dictionary {
         Ok(Entry {
             reference: entry.clone(),
             title: Name::new(&known.word),
-            word: Some(known.word.into()),
-            text: Some(known.text.into()),
-            language: Some(known.language.into()),
+            word: Some(Text::clipped(&known.word)),
+            text: Some(Text::clipped(&known.text)),
+            language: Some(Text::clipped(&known.language)),
             source: Some(Name::new(&known.source)),
             foreign: match known.is_foreign {
                 true => vec!["title", "word", "text"],

@@ -21,7 +21,6 @@ const BLOCKERS: &str = "blockers";
 const BLOCK: &str = "block";
 const BLOCKED: [&str; 2] = ["sleep", "shutdown"];
 const LISTED: usize = 100;
-const BLOCKER_TEXT: usize = 255;
 
 /// The session, and the computer it is on.
 #[derive(Thing)]
@@ -38,7 +37,7 @@ pub struct Session {
     pub awake: Option<bool>,
     pub version: Option<Text<255>>,
     /// What keeps the computer from sleeping, shutting down or restarting.
-    pub blockers: Option<List<Text<BLOCKER_TEXT>, LISTED>>,
+    pub blockers: Option<List<Text<255>, LISTED>>,
     pub computer: Option<Name>,
     pub processor: Option<Name>,
     /// Bytes.
@@ -147,18 +146,14 @@ fn known<T>(what: &str, answer: zbus::Result<T>) -> Option<T> {
         .ok()
 }
 
-fn blockers(system: &Connection) -> zbus::Result<List<Text<BLOCKER_TEXT>, LISTED>> {
+fn blockers(system: &Connection) -> zbus::Result<List<Text<255>, LISTED>> {
     let inhibitors = ManagerProxyBlocking::new(system)?.list_inhibitors()?;
     let shown = inhibitors
         .into_iter()
         .filter(|(what, _, _, mode, ..)| {
             mode == BLOCK && what.split(':').any(|what| BLOCKED.contains(&what))
         })
-        .map(|(_, who, why, ..)| {
-            let mut shown = format!("{who}: {why}");
-            shown.truncate(shown.floor_char_boundary(BLOCKER_TEXT));
-            Text::from(shown)
-        })
+        .map(|(_, who, why, ..)| Text::clipped(&format!("{who}: {why}")))
         .take(LISTED);
     Ok(List(shown.collect()))
 }
@@ -205,7 +200,7 @@ impl Describe<Session> for Sessions {
                 true => known("staying awake", is_awake(&self.connection)),
                 false => None,
             },
-            version: Some(about.system.into()),
+            version: Some(Text::clipped(&about.system)),
             blockers: system
                 .filter(|_| wanted.has(BLOCKERS))
                 .and_then(|system| known("what keeps the computer on", blockers(&system))),

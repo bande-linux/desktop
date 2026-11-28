@@ -202,11 +202,12 @@ impl<P: Program> Intents<P> {
             }
             session.release_name(id)?;
             std::thread::sleep(LATE_CALLS);
+            let busy = self.serving.get().is_some_and(|serving| serving.is_busy());
             if let Some(request) = self.take_launch(instance) {
                 session.request_name(id)?;
                 return Ok(Some(request));
             }
-            if !self.serving.get().is_some_and(|serving| serving.is_busy()) {
+            if !busy {
                 return Ok(None);
             }
             session.request_name(id)?;

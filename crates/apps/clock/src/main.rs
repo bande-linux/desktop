@@ -193,6 +193,7 @@ impl ClockApp {
         cx: &mut Cx<Self>,
         work: impl FnOnce(&mut intents::State) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
+        self.dirty |= self.ring_due();
         self.take_changes(cx);
         if self.dirty {
             self.settle(cx);
@@ -240,11 +241,15 @@ impl ClockApp {
     }
 
     fn check(&mut self) {
-        let (now, boot) = (Timestamp::now(), boot_now());
         self.dirty |= self.clock.keeps_running();
+        self.dirty |= self.ring_due();
+    }
+
+    fn ring_due(&mut self) -> bool {
+        let (now, boot) = (Timestamp::now(), boot_now());
         let alarms = self.clock.take_due_alarms(now, &self.zone);
         let timers = self.clock.take_due_timers(boot);
-        self.dirty |= !alarms.is_empty() || !timers.is_empty();
+        let due = !alarms.is_empty() || !timers.is_empty();
         let time = clock_time(&self.formats, &now.to_zoned(self.zone.clone()));
         let rings = alarms
             .into_iter()
@@ -274,6 +279,7 @@ impl ClockApp {
             self.next_ring = Some(Instant::now() + RING_EVERY);
             self.notices.ring(ring);
         }
+        due
     }
 
     fn summary(&self) -> Summary {

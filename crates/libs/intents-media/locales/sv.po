@@ -46,14 +46,17 @@ msgstr "Visa spelare"
 msgid "No player is open"
 msgstr "Ingen spelare är öppen"
 
-msgid "{player} cannot do that now"
-msgstr "{player} kan inte göra det nu"
-
 msgid "That player is not open"
 msgstr "Den spelaren är inte öppen"
 
+msgid "{player} cannot do that now"
+msgstr "{player} kan inte göra det nu"
+
 msgid "Play in {player}"
 msgstr "Spela upp i {player}"
+
+msgid "Nothing is playing"
+msgstr "Inget spelas"
 
 msgid "Pause {player}"
 msgstr "Pausa {player}"
@@ -69,6 +72,9 @@ msgstr "Volym i {player}: {from} % till {to} %"
 
 msgid "Go to {position} in {player}"
 msgstr "Gå till {position} i {player}"
+
+msgid "{player} has gone on to another track"
+msgstr "{player} har gått vidare till ett annat spår"
 
 msgid "Show {player}"
 msgstr "Visa {player}"

@@ -6,7 +6,7 @@ use bande_intents::{
     Refusal, Row, RowKind, Store, Text, Undo, Wanted, Words,
 };
 use bande_l10n::tr;
-use bande_xdg::{Locale, applications, current_desktops, data_dirs};
+use bande_xdg::{DesktopEntry, Locale, applications, current_desktops, data_dirs};
 use jiff::Span;
 use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
@@ -69,6 +69,14 @@ fn not_open() -> Refusal {
 
 fn cannot(playing: &Playing) -> Refusal {
     Refusal::unavailable(tr!("{player} cannot do that now", player = playing.name()))
+}
+
+fn installed_apps() -> Vec<DesktopEntry> {
+    applications(
+        &data_dirs(),
+        Locale::from_env().as_ref(),
+        &current_desktops(),
+    )
 }
 
 fn unique_of(reference: &Ref<Player>) -> Option<String> {
@@ -136,17 +144,12 @@ impl Players {
         Self { connection }
     }
 
-    fn app_of(&self, unique: &str) -> Option<String> {
+    fn app_of(&self, unique: &str, apps: &[DesktopEntry]) -> Option<String> {
         let name = BusName::try_from(unique).ok()?;
         let process = bande_bus::connected_process(&self.connection, name)
             .inspect_err(|error| tracing::debug!("cannot tell whose player {unique} is: {error}"))
             .ok()??;
-        let apps = applications(
-            &data_dirs(),
-            Locale::from_env().as_ref(),
-            &current_desktops(),
-        );
-        bande_xdg::find_app_for_process(&apps, Path::new("/proc"), process.pid)
+        bande_xdg::find_app_for_process(apps, Path::new("/proc"), process.pid)
             .map(|entry| entry.app_id().to_owned())
     }
 
@@ -171,21 +174,22 @@ impl Players {
         Ok(uniques)
     }
 
-    fn playing(&self, unique: String) -> Option<Playing> {
+    fn playing(&self, unique: String, apps: &[DesktopEntry]) -> Option<Playing> {
         let player = mpris::fetch(&self.connection, &unique)?;
         Some(Playing {
             reference: Ref::new(unique.trim_start_matches(':')),
-            app: self.app_of(&unique),
+            app: self.app_of(&unique, apps),
             unique,
             player,
         })
     }
 
     fn all(&self, limits: &Limits) -> Result<Vec<Playing>, Refusal> {
+        let apps = installed_apps();
         Ok(self
             .uniques()?
             .into_iter()
-            .filter_map(|unique| self.playing(unique))
+            .filter_map(|unique| self.playing(unique, &apps))
             .filter(|playing| limits.covers(DOMAIN, playing.reference.as_str()))
             .collect())
     }
@@ -195,7 +199,7 @@ impl Players {
         if !limits.covers(DOMAIN, reference.as_str()) || !self.uniques()?.contains(&unique) {
             return Err(not_open());
         }
-        self.playing(unique).ok_or_else(not_open)
+        self.playing(unique, &installed_apps()).ok_or_else(not_open)
     }
 
     fn chosen(&self, player: Option<&Ref<Player>>, limits: &Limits) -> Result<Playing, Refusal> {
@@ -305,6 +309,9 @@ impl Perform<Players> for Pause {
 
     fn prepare(self, owner: &Players, limits: &Limits) -> Result<Plan<Order>, Refusal> {
         let playing = owner.chosen(self.player.as_ref(), limits)?;
+        if self.player.is_none() && playing.player.playback != Playback::Playing {
+            return Err(Refusal::not_found(tr!("Nothing is playing")));
+        }
         if !playing.player.can_pause {
             return Err(cannot(&playing));
         }
@@ -376,7 +383,7 @@ impl Perform<Players> for SetVolume {
         let summary = tr!(
             "Volume of {player}: {from} % to {to} %",
             player = playing.name(),
-            from = level(volume).0,
+            from = (volume * PERCENT).round() as i64,
             to = self.level.0
         );
         let order = playing.order(Command::Volume(self.level.0 as f64 / PERCENT), undo);
@@ -430,13 +437,17 @@ impl Perform<Players> for SetPosition {
     }
 
     fn perform(mut order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        if let Command::SetPosition {
-            track: None, from, ..
-        } = &mut order.command
-        {
-            *from = mpris::fetch(&owner.connection, &order.unique)
-                .and_then(|player| player.position_at(Instant::now()))
-                .ok_or_else(not_open)?;
+        if let Command::SetPosition { track, from, .. } = &mut order.command {
+            let player = mpris::fetch(&owner.connection, &order.unique).ok_or_else(not_open)?;
+            if player.track != *track {
+                return Err(Refusal::conflict(tr!(
+                    "{player} has gone on to another track",
+                    player = Name::new(&player.identity).as_str().to_owned()
+                )));
+            }
+            if track.is_none() {
+                *from = player.position_at(Instant::now()).ok_or_else(not_open)?;
+            }
         }
         owner.send(&order, job)
     }

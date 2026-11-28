@@ -46,6 +46,7 @@ const FARTHEST_TEXEL: f64 = 4e6;
 const PLACEABLE: f64 = 32_000.0;
 const FARTHEST_ON_SCREEN: f64 = 1e12;
 const RELATIVE_TOLERANCE: f64 = 1e-6;
+const ZOOM_STEP_SLACK: f64 = 1e-6;
 const ANTIALIASING_PIXEL: f64 = 1.0;
 const LYING_MARGIN: f64 = 2.0;
 const SHADOW_DEVIATIONS: f64 = 2.5;
@@ -550,7 +551,7 @@ impl Reach<'_> {
 }
 
 fn zoom_step(scale: f64) -> i32 {
-    scale.log2().ceil().clamp(-64.0, 64.0) as i32
+    (scale.log2() - ZOOM_STEP_SLACK).ceil().clamp(-64.0, 64.0) as i32
 }
 
 fn record_picture(picture: &Picture, step: i32, caches: &mut Caches) {

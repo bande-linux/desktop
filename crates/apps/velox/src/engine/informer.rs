@@ -267,13 +267,7 @@ fn run(
                     return;
                 }
             }
-            Probe::Blocked(state) => {
-                let starting = !matches!(
-                    state,
-                    Readiness::TooOld | Readiness::NoAccess | Readiness::Relogin
-                ) && candidates
-                    .iter()
-                    .any(|socket| socket.symlink_metadata().is_ok());
+            Probe::Blocked { state, starting } => {
                 let state = match remote {
                     Some((host, failure)) => Readiness::Unreachable {
                         host: host.clone(),

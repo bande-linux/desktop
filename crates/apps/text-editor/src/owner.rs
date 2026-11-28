@@ -254,7 +254,13 @@ impl Documents {
         Ok((fs::File::from(opened.file), opened.name, effects))
     }
 
-    fn edited(&self, file: String, edit: Edit, limits: &Limits) -> Result<Editing, Refusal> {
+    fn edited(
+        &self,
+        file: String,
+        edit: Edit,
+        source: &str,
+        limits: &Limits,
+    ) -> Result<Editing, Refusal> {
         let client = self.client(limits)?;
         let (opened, name, _) = self.opened(&client, &file, Access::Read)?;
         let identity = identity(&opened)?;
@@ -293,8 +299,8 @@ impl Documents {
                 text: format!("\n{}", markdown::write_sanitised(&body)),
                 ..Rich::default()
             }),
-            (Edit::Append(body), Kind::Plain) => Edit::Append(Rich {
-                text: markdown::write_sanitised(&body),
+            (Edit::Append(_), Kind::Plain) => Edit::Append(Rich {
+                text: plain(source),
                 ..Rich::default()
             }),
             (edit, _) => edit,
@@ -440,6 +446,14 @@ enum Placed {
     InWindow,
 }
 
+fn plain(source: &str) -> String {
+    source
+        .replace("\r\n", "\n")
+        .chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+        .collect()
+}
+
 fn named(name: &str, format: Option<Format>) -> Result<(String, Kind), Refusal> {
     let name = name.trim();
     let bad = name.is_empty()
@@ -470,10 +484,13 @@ impl Perform<Documents> for Create {
         let (name, kind) = named(&self.name.0, self.format)?;
         let body = self
             .body
+            .as_ref()
             .map(|body| markdown::read_sanitised(&body.0))
             .unwrap_or_default();
         let content = match kind {
-            Kind::Plain => Content::Plain(Arc::new(markdown::write_sanitised(&body))),
+            Kind::Plain => Content::Plain(Arc::new(plain(
+                self.body.as_ref().map_or("", |body| body.0.as_str()),
+            ))),
             _ => Content::Rich(body),
         };
         let bytes =
@@ -563,7 +580,12 @@ impl Perform<Documents> for Append {
         if body.text.trim().is_empty() {
             return Err(Refusal::invalid("body", vec![tr!("text")]));
         }
-        let editing = owner.edited(file_of(&self.document), Edit::Append(body), limits)?;
+        let editing = owner.edited(
+            file_of(&self.document),
+            Edit::Append(body),
+            &self.body.0,
+            limits,
+        )?;
         let summary = tr!("Add to {name}", name = editing.name.clone());
         Ok(owner.plan(editing, summary))
     }
@@ -588,7 +610,7 @@ impl Perform<Documents> for Update {
             return Err(Refusal::invalid("find", vec![tr!("text")]));
         }
         let edit = Edit::Replace(self.find.0, self.replace.0);
-        let editing = owner.edited(file_of(&self.document), edit, limits)?;
+        let editing = owner.edited(file_of(&self.document), edit, "", limits)?;
         let summary = tr!("Change {name}", name = editing.name.clone());
         let mut plan = owner.plan(editing, summary);
         plan.effects.push(Effect::ReadForeign);

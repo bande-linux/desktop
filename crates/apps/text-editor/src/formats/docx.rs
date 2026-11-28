@@ -22,7 +22,25 @@ const UNREAD_PARTS: [&str; 9] = [
     "word/charts/",
     "word/glossary/",
 ];
-const UNREAD_MARKS: [&str; 5] = ["del", "moveFrom", "moveTo", "txbxContent", "object"];
+const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+const UNREAD_MARKS: [&str; 16] = [
+    "ins",
+    "del",
+    "moveFrom",
+    "moveTo",
+    "rPrChange",
+    "pPrChange",
+    "sectPrChange",
+    "tblPrChange",
+    "trPrChange",
+    "tcPrChange",
+    "numberingChange",
+    "txbxContent",
+    "drawing",
+    "pict",
+    "object",
+    "sym",
+];
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const BASE_HALF_POINTS: f32 = 22.0;
 const BASE_SIZE: f32 = 14.0;
@@ -144,6 +162,8 @@ impl Reader {
                                 .builder
                                 .text(piece.text().unwrap_or_default(), &attributes),
                             "tab" => self.builder.text("\t", &attributes),
+                            "noBreakHyphen" => self.builder.text("\u{2011}", &attributes),
+                            "softHyphen" => self.builder.text("\u{ad}", &attributes),
                             "br" | "cr" => self.builder.line_break(),
                             "drawing" | "pict" | "object" => {
                                 self.lossy = true;
@@ -335,7 +355,9 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
         })
     });
     let unread_marks = parsed.descendants().any(|node| {
-        node.tag_name().namespace() == Some(MAIN) && UNREAD_MARKS.contains(&node.tag_name().name())
+        let tag = node.tag_name();
+        tag.namespace() == Some(MATH)
+            || tag.namespace() == Some(MAIN) && UNREAD_MARKS.contains(&tag.name())
     });
     Ok(Opened {
         rich: reader.builder.finish(),

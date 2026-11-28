@@ -16,6 +16,19 @@ const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
+const UNREAD_MARKS: [(&str, &str); 10] = [
+    (TEXT, "note"),
+    (TEXT, "tracked-changes"),
+    (OFFICE, "annotation"),
+    (TEXT, "table-of-content"),
+    (TEXT, "alphabetical-index"),
+    (TEXT, "illustration-index"),
+    (TEXT, "table-index"),
+    (TEXT, "object-index"),
+    (TEXT, "user-index"),
+    (TEXT, "bibliography"),
+];
 const BASE_POINTS: f32 = 12.0;
 const BASE_SIZE: f32 = 14.0;
 const MIMETYPE: &str = "application/vnd.oasis.opendocument.text";
@@ -291,24 +304,17 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
             name.starts_with("Pictures/") || name.starts_with("Object")
         })
     });
-    let unread = |xml: &str, marks: &[(&str, &str)]| {
-        Document::parse_with_options(xml, super::options()).map_or(true, |parsed| {
+    let unread_marks = document.descendants().any(|node| {
+        node.tag_name().namespace() == Some(DRAW)
+            || UNREAD_MARKS
+                .iter()
+                .any(|&(namespace, name)| node.has_tag_name((namespace, name)))
+    }) || (!shared.is_empty()
+        && Document::parse_with_options(&shared, super::options()).map_or(true, |parsed| {
             parsed.descendants().any(|node| {
-                marks
-                    .iter()
-                    .any(|&(namespace, name)| node.has_tag_name((namespace, name)))
+                node.has_tag_name((STYLE, "header")) || node.has_tag_name((STYLE, "footer"))
             })
-        })
-    };
-    let unread_marks = unread(
-        &content,
-        &[
-            (TEXT, "note"),
-            (TEXT, "tracked-changes"),
-            (OFFICE, "annotation"),
-        ],
-    ) || (!shared.is_empty()
-        && unread(&shared, &[(STYLE, "header"), (STYLE, "footer")]));
+        }));
     Ok(Opened {
         rich: reader.builder.finish(),
         lossy: reader.lossy || unread_parts || unread_marks,

@@ -64,7 +64,7 @@ fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
             agent.name.clone(),
         ]),
         true => Err(tr!(
-            "Agents cannot run in a sandbox on this computer yet. Turn off Run in a Sandbox to connect it."
+            "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to connect it."
         )),
         false => Ok(vec![
             SHELL.to_owned(),

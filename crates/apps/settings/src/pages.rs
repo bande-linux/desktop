@@ -1004,6 +1004,7 @@ impl SettingsView {
             List::Permissions(permission) => self.permission_rows(permission),
             List::Passwords => self.saved_password_rows(),
             List::Activity => self.activity_rows(),
+            List::Agents => self.agent_rows(),
         }
     }
 
@@ -1624,6 +1625,11 @@ impl SettingsView {
             && let Some(account) = self.account_page()
         {
             return self.page(account);
+        }
+        if pane.id == PaneId::Agents
+            && let Some(agent) = self.agent_page()
+        {
+            return self.page(agent);
         }
         page.push(self.header(&pane));
         if pane.id == PaneId::Bluetooth

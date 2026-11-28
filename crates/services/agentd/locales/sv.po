@@ -1,0 +1,347 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "{agent} has changed as much as it may this hour. Try again later."
+msgstr "{agent} har ändrat så mycket den får den här timmen. Försök igen senare."
+
+msgid "No handle can be made: {error}"
+msgstr "Inget handtag kan skapas: {error}"
+
+msgid "Your agents cannot be saved: {error}"
+msgstr "Dina agenter kan inte sparas: {error}"
+
+msgid "There is no agent called “{name}”."
+msgstr "Det finns ingen agent som heter ”{name}”."
+
+msgid "Give the agent a name of one line, at most 80 characters."
+msgstr "Ge agenten ett namn på en rad, högst 80 tecken."
+
+msgid "There already is an agent called “{name}”."
+msgstr "Det finns redan en agent som heter ”{name}”."
+
+msgid "Type the command that starts the agent, on one line."
+msgstr "Skriv kommandot som startar agenten, på en rad."
+
+msgid "Type the host its model is on, such as localhost:11434, or leave it empty."
+msgstr "Skriv värden som modellen finns på, till exempel localhost:11434, eller lämna tomt."
+
+msgid "There is no permission called “{name}”."
+msgstr "Det finns ingen behörighet som heter ”{name}”."
+
+msgid "Folders cannot be given."
+msgstr "Mappar kan inte ges."
+
+msgid "A program in a sandbox cannot change agents"
+msgstr "Ett program i en sandlåda kan inte ändra agenter"
+
+msgid "A permission is off, read or change."
+msgstr "En behörighet är av, läsa eller ändra."
+
+msgid "Only the sandbox can start a run"
+msgstr "Bara sandlådan kan starta en körning"
+
+msgid "{agent} does not run in a sandbox."
+msgstr "{agent} körs inte i en sandlåda."
+
+msgid "This was being done when it ended, and may be done in part or whole. Look at what it names; repeat it with again only if it is not there."
+msgstr "Detta pågick när det avbröts och kan vara gjort delvis eller helt. Titta på det som nämns; upprepa med again bara om det inte finns där."
+
+msgid "Your home folder is not known."
+msgstr "Din hemmapp är okänd."
+
+msgid "Choose a folder inside your home folder; the home folder itself cannot be given."
+msgstr "Välj en mapp i din hemmapp; själva hemmappen kan inte ges."
+
+msgid "Files cannot be given now, since Bande’s file service is not installed."
+msgstr "Filer kan inte ges nu, eftersom Bandes filtjänst inte är installerad."
+
+msgid "Choose a folder by its own name, without links."
+msgstr "Välj en mapp med dess eget namn, utan länkar."
+
+msgid "“{folder}” cannot be given: hidden folders and what is in them are never shown to agents."
+msgstr "”{folder}” kan inte ges: dolda mappar och det som finns i dem visas aldrig för agenter."
+
+msgid "Choose a folder inside your home folder."
+msgstr "Välj en mapp i din hemmapp."
+
+msgid "{agent} was stopped. Start it again in Settings."
+msgstr "{agent} stoppades. Starta den igen i Inställningar."
+
+msgid "{agent} is not connected the way it was added."
+msgstr "{agent} är inte ansluten på det sätt den lades till."
+
+msgid "The permissions of {agent} cannot be passed on."
+msgstr "Behörigheterna för {agent} kan inte skickas vidare."
+
+msgid "The connection cannot be kept: {error}"
+msgstr "Anslutningen kan inte behållas: {error}"
+
+msgid "What the agent does cannot be logged: {error}"
+msgstr "Det agenten gör kan inte loggas: {error}"
+
+msgid "Files"
+msgstr "Filer"
+
+msgid "May see the names and content of the files in these folders."
+msgstr "Får se namn och innehåll för filerna i de här mapparna."
+
+msgid "May also make, move and change files there, and put them in the Trash."
+msgstr "Får också skapa, flytta och ändra filer där och lägga dem i papperskorgen."
+
+msgid "Photos"
+msgstr "Bilder"
+
+msgid "May see your pictures and when they were taken."
+msgstr "Får se dina bilder och när de togs."
+
+msgid "May also make copies, albums and favourites."
+msgstr "Får också göra kopior, album och favoriter."
+
+msgid "Places in Photos"
+msgstr "Platser i Bilder"
+
+msgid "May see where your pictures were taken."
+msgstr "Får se var dina bilder togs."
+
+msgid "Notes"
+msgstr "Anteckningar"
+
+msgid "May read your notes."
+msgstr "Får läsa dina anteckningar."
+
+msgid "May also make and change notes."
+msgstr "Får också skapa och ändra anteckningar."
+
+msgid "Calendar"
+msgstr "Kalender"
+
+msgid "May read your events."
+msgstr "Får läsa dina händelser."
+
+msgid "May also make and change events without guests."
+msgstr "Får också skapa och ändra händelser utan gäster."
+
+msgid "Tasks"
+msgstr "Uppgifter"
+
+msgid "May read your lists."
+msgstr "Får läsa dina listor."
+
+msgid "May also make and change tasks."
+msgstr "Får också skapa och ändra uppgifter."
+
+msgid "Contacts"
+msgstr "Kontakter"
+
+msgid "May read the people in your contacts."
+msgstr "Får läsa personerna i dina kontakter."
+
+msgid "May also ask to change them."
+msgstr "Får också fråga om att ändra dem."
+
+msgid "Mail"
+msgstr "E-post"
+
+msgid "May read your messages."
+msgstr "Får läsa dina meddelanden."
+
+msgid "May also file and flag messages and write drafts; you send them."
+msgstr "Får också sortera och flagga meddelanden och skriva utkast; du skickar dem."
+
+msgid "Settings"
+msgstr "Inställningar"
+
+msgid "May read your settings."
+msgstr "Får läsa dina inställningar."
+
+msgid "May also change the settings that are safe to change."
+msgstr "Får också ändra de inställningar som är säkra att ändra."
+
+msgid "Apps and Windows"
+msgstr "Appar och fönster"
+
+msgid "May see what is open and what is in front."
+msgstr "Får se vad som är öppet och vad som ligger främst."
+
+msgid "May also arrange windows and open apps."
+msgstr "Får också ordna fönster och öppna appar."
+
+msgid "Music and Video"
+msgstr "Musik och video"
+
+msgid "May see what plays and your libraries."
+msgstr "Får se vad som spelas och dina bibliotek."
+
+msgid "May also play and make playlists."
+msgstr "Får också spela och göra spellistor."
+
+msgid "Clock"
+msgstr "Klocka"
+
+msgid "May see your alarms and timers."
+msgstr "Får se dina alarm och timrar."
+
+msgid "May also make and change alarms and timers."
+msgstr "Får också skapa och ändra alarm och timrar."
+
+msgid "This Computer"
+msgstr "Den här datorn"
+
+msgid "May see how this computer is and what its parts are called."
+msgstr "Får se hur den här datorn mår och vad dess delar heter."
+
+msgid "May also keep it awake and choose the printer that is used first."
+msgstr "Får också hålla den vaken och välja skrivaren som används först."
+
+msgid "Notices"
+msgstr "Aviseringar"
+
+msgid "May see the notices about what it may read."
+msgstr "Får se aviseringarna om det den får läsa."
+
+msgid "May also show notices of its own and put one line on the clipboard."
+msgstr "Får också visa egna aviseringar och lägga en rad på urklipp."
+
+msgid "Calculator and Dictionary"
+msgstr "Kalkylator och ordbok"
+
+msgid "May calculate and look up words."
+msgstr "Får räkna och slå upp ord."
+
+msgid "May also open the answers for you."
+msgstr "Får också öppna svaren åt dig."
+
+msgid "Screen and Sound"
+msgstr "Skärm och ljud"
+
+msgid "May see whether the screen is shared or recorded."
+msgstr "Får se om skärmen delas eller spelas in."
+
+msgid "May also ask to share, record or speak."
+msgstr "Får också fråga om att dela, spela in eller tala."
+
+msgid "Routines"
+msgstr "Rutiner"
+
+msgid "May see your routines."
+msgstr "Får se dina rutiner."
+
+msgid "May also ask to make and change routines."
+msgstr "Får också fråga om att skapa och ändra rutiner."
+
+msgid "The run cannot be made: {error}"
+msgstr "Körningen kan inte skapas: {error}"
+
+msgid "The first line names the agent: {example}"
+msgstr "Första raden namnger agenten: {example}"
+
+msgid "This connection belongs to another agent."
+msgstr "Den här anslutningen tillhör en annan agent."
+
+msgid "{agent} runs in a sandbox; start it from Settings or with bande-agent run."
+msgstr "{agent} körs i en sandlåda; starta den från Inställningar eller med bande-agent run."
+
+msgid "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to connect it."
+msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Stäng av Kör i en sandlåda för att ansluta den."
+
+msgid "{agent} cannot be started: {error}"
+msgstr "{agent} kan inte startas: {error}"
+
+msgid "{agent} answered."
+msgstr "{agent} svarade."
+
+msgid "{agent} did not answer. Check the command, or use Open in Terminal to see what it says."
+msgstr "{agent} svarade inte. Kontrollera kommandot, eller använd Öppna i Terminal för att se vad den säger."
+
+msgid "The terminal cannot be opened: {error}"
+msgstr "Terminalen kan inte öppnas: {error}"
+
+msgid "“arguments” is an object"
+msgstr "”arguments” är ett objekt"
+
+msgid "text"
+msgstr "text"
+
+msgid "a list of text"
+msgstr "en lista med text"
+
+msgid "an object"
+msgstr "ett objekt"
+
+msgid "Each line is one JSON object: {example}"
+msgstr "Varje rad är ett JSON-objekt: {example}"
+
+msgid "Name the “tool”"
+msgstr "Ange ”tool”"
+
+msgid "{agent} may not use {permission}. Open Settings to give it the permission."
+msgstr "{agent} får inte använda {permission}. Öppna Inställningar för att ge den behörigheten."
+
+msgid "{agent} may only read {permission}. Open Settings to let it change more."
+msgstr "{agent} får bara läsa {permission}. Öppna Inställningar för att låta den ändra mer."
+
+msgid "{agent} may not ask for this in {permission}. Open Settings to turn Ask on."
+msgstr "{agent} får inte fråga om detta i {permission}. Öppna Inställningar för att slå på Fråga."
+
+msgid "Nothing installed can do “{intent}”. Use intents to look."
+msgstr "Inget installerat kan göra ”{intent}”. Använd intents för att leta."
+
+msgid "Nothing installed can {verb} “{type}”."
+msgstr "Inget installerat kan {verb} ”{type}”."
+
+msgid "Name a “type” to use filters or within"
+msgstr "Ange en ”type” för att använda filters eller within"
+
+msgid "“{intent}” is not one that gets"
+msgstr "”{intent}” hämtar inget"
+
+msgid "Give “references”, or the “intent” for a set"
+msgstr "Ange ”references”, eller ”intent” för en mängd"
+
+msgid "Give an “intent” or a “receipt”, not both"
+msgstr "Ange ”intent” eller ”receipt”, inte båda"
+
+msgid "Name the “intent”"
+msgstr "Ange ”intent”"
+
+msgid "{agent} already has 16 things running. Wait for one with job."
+msgstr "{agent} har redan 16 saker igång. Vänta på en med job."
+
+msgid "This has to be allowed by the person each time. Call ask instead, and wait while they are asked."
+msgstr "Detta måste tillåtas av personen varje gång. Anropa ask i stället och vänta medan personen tillfrågas."
+
+msgid "I asked you on the screen; answer there."
+msgstr "Jag frågade dig på skärmen; svara där."
+
+msgid "This is still being done."
+msgstr "Detta pågår fortfarande."
+
+msgid "Name the “job”"
+msgstr "Ange ”job”"
+
+msgid "There is no such job any more"
+msgstr "Det jobbet finns inte längre"
+
+msgid "A job cannot be stopped from here yet. Wait for it with job, then undo its receipt."
+msgstr "Ett jobb kan inte stoppas härifrån än. Vänta på det med job och ångra sedan dess kvitto."
+
+msgid "Name the “receipt”"
+msgstr "Ange ”receipt”"
+
+msgid "There is nothing to undo"
+msgstr "Det finns inget att ångra"
+
+msgid "There is no tool “{tool}”. Use find, get, intents, run, ask, job or undo."
+msgstr "Det finns inget verktyg ”{tool}”. Använd find, get, intents, run, ask, job eller undo."
+
+msgid "You chose Deny"
+msgstr "Du valde Neka"
+
+msgid "You stopped this agent"
+msgstr "Du stoppade den här agenten"

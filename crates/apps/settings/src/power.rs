@@ -5,6 +5,7 @@ use bande_l10n::tr;
 use bande_toolkit::ui::Toggle;
 
 use crate::battery::{BatteryCommand, Charge, ChargeLimit, NO_RESUME, Profiles};
+use crate::follow::Command;
 use crate::pages::{Widgets, boxed, muted_row};
 use crate::view::{Intent, SettingsView, intent};
 use crate::widgets::{LevelHistory, Row, Text, Tone};
@@ -52,6 +53,24 @@ pub fn charge_text(charge: Charge) -> String {
 }
 
 impl SettingsView {
+    pub(crate) fn change_battery(&mut self, command: BatteryCommand) {
+        if let Some(power) = &mut self.power {
+            match &command {
+                BatteryCommand::Profile(profile) => power.profile = Some(profile.clone()),
+                BatteryCommand::ChargeLimit(on) => {
+                    if let Some(limit) = power
+                        .battery
+                        .as_mut()
+                        .and_then(|battery| battery.limit.as_mut())
+                    {
+                        limit.enabled = *on;
+                    }
+                }
+            }
+        }
+        self.commands.push(Command::Battery(command));
+    }
+
     pub(crate) fn battery_rows(&mut self) -> Widgets {
         let Some(battery) = self.power.as_ref().and_then(|power| power.battery.clone()) else {
             return Vec::new();

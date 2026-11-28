@@ -2,9 +2,11 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Sender};
 
 use bande_l10n::{text, tr};
+use bande_settings_panes::PaneId;
 use bande_toolkit::ui::{Button, Label, TextField, Toggle, Widget};
 use zbus::blocking::Proxy;
 
+use crate::failure::pane_failed;
 use crate::follow::{Command, Update, Updates, spawn};
 use crate::pages::{Widgets, boxed, muted_row};
 use crate::view::{Anchor, Intent, SettingsView, intent};
@@ -69,27 +71,33 @@ fn offered(locale: &str) -> Result<Option<String>, bande_packages::Error> {
     offered_dictionary(&bande_packages::Client::new(&system), locale)
 }
 
-fn read(proxy: &Proxy<'_>) -> zbus::Result<SpellingState> {
+fn read(proxy: &Proxy<'_>, offers: &mut BTreeMap<String, bool>) -> zbus::Result<SpellingState> {
     let (chosen, active, available) = proxy.call("Languages", &())?;
     let (_, replacements): (BTreeMap<String, String>, BTreeMap<String, String>) =
         proxy.call("Rules", &())?;
+    let mut missing = Vec::new();
+    for name in proxy.call::<_, _, Vec<String>>("MissingDictionaries", &())? {
+        let on_offer = match offers.get(&name) {
+            Some(&known) => known,
+            None => match offered(&name) {
+                Ok(package) => *offers.entry(name.clone()).or_insert(package.is_some()),
+                Err(error) => {
+                    tracing::warn!("cannot look for a dictionary for {name}: {error}");
+                    false
+                }
+            },
+        };
+        if on_offer {
+            missing.push(name);
+        }
+    }
     Ok(SpellingState {
         options: proxy.call("Options", &())?,
         chosen,
         active,
         available,
         learned: proxy.call("LearnedWords", &())?,
-        missing: proxy
-            .call::<_, _, Vec<String>>("MissingDictionaries", &())?
-            .into_iter()
-            .filter(|name| match offered(name) {
-                Ok(package) => package.is_some(),
-                Err(error) => {
-                    tracing::warn!("cannot look for a dictionary for {name}: {error}");
-                    false
-                }
-            })
-            .collect(),
+        missing,
         replacements,
     })
 }
@@ -134,33 +142,68 @@ fn get_dictionary(locale: &str) -> Result<(), bande_packages::Error> {
     }
 }
 
+impl SpellingState {
+    fn chosen_with(&self, name: &str, on: bool) -> Vec<String> {
+        let mut chosen = if self.chosen.is_empty() {
+            self.active.clone()
+        } else {
+            self.chosen.clone()
+        };
+        chosen.retain(|dictionary| dictionary != name);
+        if on {
+            chosen.push(name.to_owned());
+        }
+        chosen
+    }
+
+    fn replacements_with(
+        &self,
+        old: Option<&str>,
+        new: Option<&(String, String)>,
+    ) -> BTreeMap<String, String> {
+        let mut all = self.replacements.clone();
+        if let Some(old) = old {
+            all.remove(old);
+        }
+        if let Some((from, to)) = new {
+            all.insert(from.clone(), to.clone());
+        }
+        all
+    }
+
+    fn expect(&mut self, command: &SpellingCommand) {
+        match command {
+            SpellingCommand::Switch(name, on) => {
+                self.options.insert(name.clone(), *on);
+            }
+            SpellingCommand::Dictionary(name, on) => {
+                self.chosen = self.chosen_with(name, *on);
+                self.active.retain(|dictionary| dictionary != name);
+                if *on {
+                    self.active.push(name.clone());
+                }
+            }
+            SpellingCommand::Forget(word) => self.learned.retain(|learned| learned != word),
+            SpellingCommand::Replace { old, new } => {
+                self.replacements = self.replacements_with(old.as_deref(), new.as_ref());
+            }
+            SpellingCommand::Read | SpellingCommand::GetDictionary(_) => {}
+        }
+    }
+}
+
 fn apply(proxy: &Proxy<'_>, command: SpellingCommand, state: &SpellingState) -> zbus::Result<()> {
     match command {
         SpellingCommand::Read => Ok(()),
         SpellingCommand::Switch(name, on) => proxy.call("SetOption", &(name, on)),
         SpellingCommand::Forget(word) => proxy.call("Forget", &(word,)),
         SpellingCommand::Dictionary(name, on) => {
-            let mut chosen = if state.chosen.is_empty() {
-                state.active.clone()
-            } else {
-                state.chosen.clone()
-            };
-            chosen.retain(|dictionary| *dictionary != name);
-            if on {
-                chosen.push(name);
-            }
-            proxy.call("SetLanguages", &(chosen,))
+            proxy.call("SetLanguages", &(state.chosen_with(&name, on),))
         }
-        SpellingCommand::Replace { old, new } => {
-            let mut all = state.replacements.clone();
-            if let Some(old) = old {
-                all.remove(&old);
-            }
-            if let Some((from, to)) = new {
-                all.insert(from, to);
-            }
-            proxy.call("SetReplacements", &(all,))
-        }
+        SpellingCommand::Replace { old, new } => proxy.call(
+            "SetReplacements",
+            &(state.replacements_with(old.as_deref(), new.as_ref()),),
+        ),
         SpellingCommand::GetDictionary(language) => {
             if let Err(error) = get_dictionary(&language) {
                 tracing::warn!("cannot get a dictionary for {language}: {error}");
@@ -172,7 +215,7 @@ fn apply(proxy: &Proxy<'_>, command: SpellingCommand, state: &SpellingState) -> 
 
 pub fn follow_spelling(updates: Updates) -> Sender<SpellingCommand> {
     let (sender, receiver) = mpsc::channel();
-    let watcher = updates.clone();
+    let changed = sender.clone();
     spawn("spelling", move || {
         let connected = bande_bus::session().and_then(|connection| {
             let proxy = Proxy::new(&connection, BUS_NAME, OBJECT_PATH, BUS_NAME)?;
@@ -189,19 +232,40 @@ pub fn follow_spelling(updates: Updates) -> Sender<SpellingCommand> {
                 return;
             };
             for _ in changes {
-                if let Ok(state) = read(&proxy)
-                    && !watcher.send(Update::Spelling(state))
-                {
+                if changed.send(SpellingCommand::Read).is_err() {
                     return;
                 }
             }
         });
         let mut state = SpellingState::default();
-        while let Ok(command) = receiver.recv() {
-            if let Err(error) = apply(&proxy, command, &state) {
-                tracing::warn!("cannot change spelling: {error}");
+        let mut offers = BTreeMap::new();
+        while let Ok(first) = receiver.recv() {
+            let mut commands: Vec<SpellingCommand> = std::iter::once(first)
+                .chain(receiver.try_iter())
+                .filter(|command| *command != SpellingCommand::Read)
+                .collect();
+            if commands.is_empty() {
+                commands.push(SpellingCommand::Read);
             }
-            state = read(&proxy).unwrap_or(state);
+            for command in commands {
+                if let SpellingCommand::GetDictionary(language) = &command {
+                    offers.remove(language);
+                }
+                if let Err(error) = apply(&proxy, command, &state) {
+                    let failed = pane_failed(
+                        PaneId::LanguageTime,
+                        text!("Couldn’t make this change."),
+                        error,
+                    );
+                    if !updates.send(failed) {
+                        return;
+                    }
+                }
+                match read(&proxy, &mut offers) {
+                    Ok(read) => state = read,
+                    Err(error) => tracing::warn!("cannot read the spelling settings: {error}"),
+                }
+            }
             if !updates.send(Update::Spelling(state.clone())) {
                 return;
             }
@@ -273,6 +337,7 @@ impl SettingsView {
     }
 
     pub(crate) fn change_spelling(&mut self, command: SpellingCommand) {
+        self.spelling.expect(&command);
         self.commands.push(Command::Spelling(command));
     }
 

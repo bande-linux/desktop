@@ -29,6 +29,24 @@ fn saved(folder: &Path) -> PathBuf {
     file
 }
 
+fn compositor(folder: &Path) -> PathBuf {
+    let socket = folder.join("wayland");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+        let mut server = headless(640, 480);
+        loop {
+            if let Ok((stream, _)) = listener.accept() {
+                stream.set_nonblocking(false).unwrap();
+                server.insert_client(stream).unwrap();
+            }
+            server.dispatch().unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    socket
+}
+
 struct Notifications(Sender<String>);
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
@@ -63,10 +81,7 @@ fn a_timer_started_by_an_intent_rings_without_a_window() {
         .unwrap();
     shown.request_name("org.freedesktop.Notifications").unwrap();
     let manifests = folder.path().join("manifests");
-    let mut server = headless(640, 480);
-    let socket = folder.path().join("wayland");
-    let listener = UnixListener::bind(&socket).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let socket = compositor(folder.path());
     let written = Command::new(PROGRAM)
         .arg("--write-intents")
         .arg(&manifests)
@@ -102,18 +117,9 @@ fn a_timer_started_by_an_intent_rings_without_a_window() {
         std::thread::sleep(Duration::from_millis(20));
     };
     client.perform(prepared).unwrap();
-    let title = loop {
-        if let Ok((stream, _)) = listener.accept() {
-            stream.set_nonblocking(false).unwrap();
-            server.insert_client(stream).unwrap();
-        }
-        server.dispatch().unwrap();
-        if let Ok(title) = rings.try_recv() {
-            break title;
-        }
-        assert!(Instant::now() < until, "the timer never rang");
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let title = rings
+        .recv_timeout(until.saturating_duration_since(Instant::now()))
+        .expect("the timer rings");
     assert_eq!(title, "Timer Done");
     let _ = clock.kill();
     let _ = clock.wait();
@@ -123,10 +129,12 @@ fn a_timer_started_by_an_intent_rings_without_a_window() {
 fn the_owner_stands_what_every_owner_must() {
     let folder = tempfile::tempdir().unwrap();
     let file = saved(folder.path());
+    let socket = compositor(folder.path());
     let program = folder.path().join("clock");
     let script = format!(
-        "#!/bin/sh\nexport XDG_DATA_HOME='{}'\n[ \"$1\" ] || set -- --intents\nexec '{PROGRAM}' \"$@\"\n",
-        folder.path().display()
+        "#!/bin/sh\nexport XDG_DATA_HOME='{}' WAYLAND_DISPLAY='{}'\n[ \"$1\" ] || set -- --intents\nexec '{PROGRAM}' \"$@\"\n",
+        folder.path().display(),
+        socket.display()
     );
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();

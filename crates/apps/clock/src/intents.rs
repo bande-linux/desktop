@@ -2,12 +2,10 @@ mod alarms;
 mod cities;
 mod timers;
 
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bande_app::MainLoop;
-use bande_clock::model::{Clock, state_file};
+use bande_clock::model::{Clock, LABEL_LIMIT};
 use bande_clock::notice::Subject;
 use bande_datetime::DateFormats;
 use bande_intents::{
@@ -24,21 +22,7 @@ const DOMAIN: &str = "clock";
 const PROGRAM: &str = "/usr/bin/bande-clock";
 const LABEL: &str = "label";
 
-static PROGRAM_LOADED: Mutex<bool> = Mutex::new(false);
-
-type Labelled = Text<255>;
-
-fn program_loaded() -> MutexGuard<'static, bool> {
-    PROGRAM_LOADED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-}
-
-pub fn load_for_program(file: &Path) -> std::io::Result<Clock> {
-    let mut loaded = program_loaded();
-    *loaded = true;
-    Clock::read(file)
-}
+type Labelled = Text<LABEL_LIMIT>;
 
 pub fn unreadable(error: &str) -> Refusal {
     Refusal::unavailable(tr!("Clock's alarms cannot be read: {error}", error = error))
@@ -81,14 +65,9 @@ impl Clocks {
         &self,
         work: impl FnOnce(&mut State) -> Result<T, Refusal> + Send + 'static,
     ) -> Result<T, Refusal> {
-        let loaded = program_loaded();
-        if !*loaded {
-            return self.on_file(work);
-        }
-        drop(loaded);
         let answer = self
             .main_loop
-            .run(move |program, cx| program.edit(cx, work))?;
+            .run_started(move |program, cx| program.edit(cx, work))?;
         match answer {
             Some(answer) => answer,
             None => Err(Refusal::unavailable(tr!(
@@ -116,30 +95,6 @@ impl Clocks {
                 Err(refusal)
             }
         }
-    }
-
-    fn on_file<T>(
-        &self,
-        work: impl FnOnce(&mut State) -> Result<T, Refusal>,
-    ) -> Result<T, Refusal> {
-        let file = state_file();
-        let before = Clock::read(&file).map_err(|error| unreadable(&error.to_string()))?;
-        let mut state = State {
-            clock: before.clone(),
-            zone: bande_datetime::local_zone(),
-            sounding: Vec::new(),
-            silenced: Vec::new(),
-        };
-        let given = work(&mut state)?;
-        if state.clock != before {
-            state.clock.save(&file).map_err(|error| unsaved(&error))?;
-        }
-        if state.clock.keeps_running()
-            && let Err(refusal) = self.main_loop.run_in_background()
-        {
-            tracing::warn!("cannot wait for alarms and timers: {refusal}");
-        }
-        Ok(given)
     }
 }
 

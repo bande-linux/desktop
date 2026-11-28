@@ -6,12 +6,13 @@ use std::time::Duration;
 use bande_l10n::tr;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
-use jiff::{SignedDuration, Span, Timestamp};
+use jiff::{SignedDuration, Span, Timestamp, Zoned};
 use rustix::time::{ClockId, clock_gettime};
 use serde::{Deserialize, Serialize};
 
 pub const PROGRAM: &str = "bande-clock";
 const STATE_FILE: &str = "clock.json";
+pub const LABEL_LIMIT: usize = 255;
 pub const LATE_LIMIT: SignedDuration = SignedDuration::from_hours(1);
 pub const SNOOZE: SignedDuration = SignedDuration::from_mins(9);
 const TRASH_KEPT: SignedDuration = SignedDuration::from_hours(24);
@@ -339,6 +340,17 @@ pub fn state_file() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join(PROGRAM)
         .join(STATE_FILE)
+}
+
+pub fn set_aside(file: &Path, now: &Zoned) -> std::io::Result<PathBuf> {
+    let stem = file
+        .file_stem()
+        .map_or_else(|| STATE_FILE.into(), |stem| stem.to_string_lossy());
+    let dated = now.strftime("%Y-%m-%d %H.%M.%S");
+    let aside = file.with_file_name(format!("{stem} (unreadable {dated}).json"));
+    std::fs::hard_link(file, &aside)?;
+    std::fs::remove_file(file)?;
+    Ok(aside)
 }
 
 impl Clock {

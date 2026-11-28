@@ -31,8 +31,13 @@ Packaged as `bande-clock`.
   Clock menu lists them and offers Open Clock.
 
 - **Intents.** Clock serves the domain `clock` (`docs/architecture/intents/domains/clock.md`).
-  Started by `org.bande.Clock.service` it has no window; while an alarm is on or a timer runs it
-  goes on as the agent.
+  Started by `org.bande.Clock.service` it starts the app without a window, which rings what it
+  missed and then answers; while an alarm is on or a timer runs it goes on as the agent, otherwise
+  it leaves a minute after the last intent.
+
+- **An unreadable file.** When `clock.json` cannot be read, nothing is saved over it: the window
+  says so and intents are refused. Start Over first renames it to
+  `clock (unreadable <date> <time>).json` beside it.
 
 Shortcuts: Ctrl+1…4 for World Clock, Alarms, Stopwatch and Timers, Ctrl+N a new city, alarm or
 timer on the page shown, Ctrl+W close and Ctrl+Q quit.
@@ -65,12 +70,13 @@ After a resume the alarms and timers whose time passed ring at once.
 | `src/bus.rs` | `org.bande.Clock` for the shell, the screen inhibitor while ringing and the systemd wake-up timer |
 | `src/cities.rs` | cities from the tz database |
 | `src/ui/` | the window: the four pages and the alarm, timer and city sheets |
-| `src/intents.rs`, `src/intents/` | the owner of the domain `clock`, on the running app's state or on the file |
+| `src/intents.rs`, `src/intents/` | the owner of the domain `clock`, on the running app's state |
 | `src/main.rs` | the app: window, menus, the agent, ringing |
 
 ## Tests
 
 `tests/alarm_time.rs` checks the date maths: repeating alarms across weekends, both daylight
 saving changes and another time zone, and that an agent started late rings a missed one-off
-alarm once but not one more than an hour old. `tests/intents.rs` starts a timer by an intent, with
+alarm once but not one more than an hour old, and that Start Over keeps an unreadable file under a
+dated name and never replaces one. `tests/intents.rs` starts a timer by an intent, with
 no window, and hears it ring, and runs what every owner must stand.

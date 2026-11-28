@@ -374,8 +374,10 @@ another owner's intent, such as `files.trash`; what that does has a receipt of i
 owner.
 
 An app returns its owner from `Program::intents`. The `MainLoop` it is given runs a closure on the
-program's thread, to change what a window shows, and gives `None` when the process only serves; its
-`launch` opens arguments as a launch would, for `show`. A service calls `bande_intents::run(owner())` as
+program's thread, to change what a window shows, and gives `None` when the process only serves;
+`run_started` first starts the program without a window, for an owner whose store is the program
+itself (Clock, which rings what it missed as at any start); its `launch` opens arguments as a launch
+would, for `show`. A service calls `bande_intents::run(owner())` as
 its `main`, and has a D-Bus service file, a user unit without `[Install]` and the
 [line](#manifest) that installs its manifest. Its test is `bande_test_intents::stands`.
 

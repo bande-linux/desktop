@@ -185,6 +185,7 @@ pub(crate) fn run<P: Program>(
         intents,
         sources: RefCell::new(Vec::new()),
     };
+    runner.run_errands();
     let ran = runner.run();
     if ran.is_err() {
         runner.cx.resume.finish_writing();
@@ -368,6 +369,16 @@ impl<P: Program> Runner<P> {
             while self.cx.windows.is_empty() && !self.cx.quitting {
                 self.wait_without_windows()?;
             }
+        }
+    }
+
+    fn run_errands(&mut self) {
+        let launches = match &mut self.intents {
+            Some(intents) => intents.run_errands(&mut self.program, &mut self.cx),
+            None => Vec::new(),
+        };
+        for request in launches {
+            self.activated(request);
         }
     }
 
@@ -834,15 +845,7 @@ impl<P: Program> Surfaces for Runner<P> {
                     self.activated(request);
                 }
             }
-            Some(Source::Intents) => {
-                let launches = match &mut self.intents {
-                    Some(intents) => intents.run_errands(&mut self.program, &mut self.cx),
-                    None => Vec::new(),
-                };
-                for request in launches {
-                    self.activated(request);
-                }
-            }
+            Some(Source::Intents) => self.run_errands(),
             Some(Source::Installs) => {
                 if self
                     .cx

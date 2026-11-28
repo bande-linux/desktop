@@ -46,6 +46,9 @@ msgstr "inget när det finns ett datum"
 msgid "a day when the time is still to come"
 msgstr "en dag då tiden ännu inte har varit"
 
+msgid "a time still to come on that day"
+msgstr "en tid som ännu inte har passerat den dagen"
+
 msgid "Time"
 msgstr "Tid"
 
@@ -156,6 +159,9 @@ msgstr "Det finns inget sådant alarm, ingen sådan timer eller stad"
 
 msgid "This was changed by something else"
 msgstr "Det här har ändrats av något annat"
+
+msgid "The unreadable file could not be kept: {error}"
+msgstr "Den oläsbara filen kunde inte sparas undan: {error}"
 
 msgid "Timer Done"
 msgstr "Timern är klar"
@@ -294,6 +300,15 @@ msgstr "Land"
 
 msgid "Add City"
 msgstr "Lägg till stad"
+
+msgid "Start Over"
+msgstr "Börja om"
+
+msgid "Clock's Alarms Could Not Be Read"
+msgstr "Klockas alarm kunde inte läsas"
+
+msgid "Start Over keeps the unreadable file next to it, named with today's date, and begins with no alarms, timers or cities."
+msgstr "Börja om sparar den oläsbara filen bredvid, med dagens datum i namnet, och börjar utan alarm, timers eller städer."
 
 msgid "No Alarms"
 msgstr "Inga alarm"

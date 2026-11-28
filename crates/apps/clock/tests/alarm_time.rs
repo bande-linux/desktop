@@ -71,3 +71,27 @@ fn an_agent_started_late_rings_a_missed_alarm_once_but_not_a_stale_one() {
     let (next, alarm) = clock.next_alarm(now, &zone).unwrap();
     assert_eq!((next, alarm.id), (at("2026-11-03T04:00:00+01:00"), 2));
 }
+
+#[test]
+fn an_unreadable_file_is_kept_under_a_dated_name_before_starting_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("clock.json");
+    std::fs::write(&file, "{\"alarms\": [{\"hour\": 99").unwrap();
+    assert!(Clock::read(&file).is_err());
+    let now: jiff::Zoned = "2026-11-28T07:05:09+01:00[Europe/Stockholm]"
+        .parse()
+        .unwrap();
+    let aside = bande_clock::model::set_aside(&file, &now).unwrap();
+    assert_eq!(
+        aside.file_name().unwrap(),
+        "clock (unreadable 2026-11-28 07.05.09).json"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&aside).unwrap(),
+        "{\"alarms\": [{\"hour\": 99"
+    );
+    assert!(!file.exists());
+    std::fs::write(&file, "again").unwrap();
+    assert!(bande_clock::model::set_aside(&file, &now).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "again");
+}

@@ -262,11 +262,15 @@ fn prepare_turn(
 ) -> Result<Plan<Turn>, Refusal> {
     known(&timer, limits)?;
     let wanted = timer.clone();
-    let found = clocks.with(move |state| find(state, &wanted).cloned())?;
+    let (found, ringing) = clocks.with(move |state| {
+        let found = find(state, &wanted)?.clone();
+        let ringing = state.sounds(Subject::Timer(found.id));
+        Ok((found, ringing))
+    })?;
     let from = going(&found);
     let agent = limits.agent();
     Ok(plan(
-        effect(agent, found.agent.as_deref(), from == Going::Done),
+        effect(agent, found.agent.as_deref(), ringing),
         summary(length_name(found.length)),
         Vec::new(),
         Some(timer.as_str()),

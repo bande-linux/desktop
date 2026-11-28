@@ -17,6 +17,7 @@ use crate::{Cx, Error, Program};
 const IDLE: Duration = Duration::from_secs(60);
 const LATE_CALLS: Duration = Duration::from_millis(200);
 const ANSWERED: Duration = Duration::from_secs(2);
+const STARTED: Duration = Duration::from_secs(10);
 
 type Errand<P> = Box<dyn FnOnce(&mut P, &mut Cx<P>) + Send>;
 
@@ -55,6 +56,33 @@ impl<P: Program> MainLoop<P> {
         if !self.running.load(Ordering::Acquire) {
             return Ok(None);
         }
+        self.send(errand, ANSWERED)
+    }
+
+    /// Runs `errand` as `run` does, first starting the program without a window, as with
+    /// `--background`, when the process only serves intents: `None` only when the program cannot
+    /// start or is quitting.
+    pub fn run_started<T: Send + 'static>(
+        &self,
+        errand: impl FnOnce(&mut P, &mut Cx<P>) -> T + Send + 'static,
+    ) -> Result<Option<T>, Refusal> {
+        if self.running.load(Ordering::Acquire) {
+            return self.send(errand, ANSWERED);
+        }
+        if !self
+            .messages
+            .send(Message::Launch(vec![BACKGROUND_FLAG.to_owned()]))
+        {
+            return Ok(None);
+        }
+        self.send(errand, STARTED)
+    }
+
+    fn send<T: Send + 'static>(
+        &self,
+        errand: impl FnOnce(&mut P, &mut Cx<P>) -> T + Send + 'static,
+        wait: Duration,
+    ) -> Result<Option<T>, Refusal> {
         let taken = Arc::new(AtomicBool::new(false));
         let mine = Arc::clone(&taken);
         let (answer, answered) = mpsc::channel();
@@ -68,7 +96,7 @@ impl<P: Program> MainLoop<P> {
         if !sent {
             return Ok(None);
         }
-        match answered.recv_timeout(ANSWERED) {
+        match answered.recv_timeout(wait) {
             Ok(answer) => Ok(Some(answer)),
             Err(RecvTimeoutError::Disconnected) => Ok(None),
             Err(RecvTimeoutError::Timeout) => match taken.swap(true, Ordering::AcqRel) {
@@ -85,20 +113,12 @@ impl<P: Program> MainLoop<P> {
             false => Err(busy()),
         }
     }
-
-    /// Starts the program without a window when the process only serves intents, for one that now
-    /// has something to run in the background for.
-    pub fn run_in_background(&self) -> Result<(), Refusal> {
-        if self.running.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        self.launch(vec![BACKGROUND_FLAG.to_owned()])
-    }
 }
 
 pub(crate) struct Intents<P: Program> {
     serving: OnceLock<Arc<Serving>>,
     messages: Inbox<Message<P>>,
+    held: Vec<Errand<P>>,
     ended: Inbox<()>,
     main_loop: MainLoop<P>,
 }
@@ -113,6 +133,7 @@ impl<P: Program> Intents<P> {
         Ok(Self {
             serving: OnceLock::new(),
             messages,
+            held: Vec::new(),
             ended: Inbox::new()?,
             main_loop,
         })
@@ -153,6 +174,9 @@ impl<P: Program> Intents<P> {
 
     /// Runs the errands, and gives the launches that were asked for.
     pub(crate) fn run_errands(&mut self, program: &mut P, cx: &mut Cx<P>) -> Vec<Request> {
+        for errand in std::mem::take(&mut self.held) {
+            errand(program, cx);
+        }
         let mut launches = Vec::new();
         for message in self.messages.drain() {
             match message {
@@ -165,8 +189,9 @@ impl<P: Program> Intents<P> {
 
     fn take_launch(&mut self, instance: &mut Instance) -> Option<Request> {
         for message in self.messages.drain() {
-            if let Message::Launch(arguments) = message {
-                instance.add_request(Request::opening(arguments));
+            match message {
+                Message::Launch(arguments) => instance.add_request(Request::opening(arguments)),
+                Message::Errand(errand) => self.held.push(errand),
             }
         }
         instance.take_first_request()

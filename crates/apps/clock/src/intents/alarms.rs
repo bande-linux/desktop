@@ -361,6 +361,16 @@ fn check_date(state: &State, alarm: &model::Alarm) -> Result<(), Refusal> {
     }
 }
 
+fn check_time(state: &State, alarm: &model::Alarm) -> Result<(), Refusal> {
+    match alarm.next_after(Timestamp::now(), &state.zone) {
+        Some(_) => Ok(()),
+        None => Err(Refusal::invalid(
+            TIME,
+            vec![tr!("a time still to come on that day")],
+        )),
+    }
+}
+
 fn rows(alarm: &model::Alarm) -> Vec<Row> {
     let mut rows = vec![Row::new(RowKind::Text, tr!("Time"), title(alarm))];
     if let Some(date) = alarm.date {
@@ -511,6 +521,9 @@ fn change(
         if let Some(alarm) = alarms.find(|alarm| alarm.id == after.id) {
             *alarm = after.clone();
         }
+        if !after.enabled && known.ringing {
+            state.silenced.push(Subject::Alarm(after.id));
+        }
         state.clock.checked = Some(Timestamp::now());
         Ok(thing(state, &after))
     })
@@ -534,6 +547,8 @@ impl UpdateAlarm {
             alarm.days = Days::ONCE;
             alarm.date = Some(date);
             check_date(state, alarm)?;
+        } else if was_to_come && self.time.is_some() {
+            check_time(state, alarm)?;
         } else if was_to_come {
             check_date(state, alarm)?;
         } else if when != (alarm.hour, alarm.minute, alarm.date, alarm.days)

@@ -25,10 +25,15 @@ the Clock app. Work package D6.
 | `clock.start_stopwatch`, `clock.stop_stopwatch` | `:only` | `change` | each other | app | B |
 | `clock.add_city`, `clock.remove_city` | `city` | `change` | each other | app | B |
 
-An alarm that rings, or a timer that is done, is `disrupt` for an agent that did not make it. A
-removed alarm is kept for a day. A city's token is the name of its time zone. `repeats` is `DAILY`,
-or `WEEKLY` with days, and an alarm has that or a `date`. The sounds are Clock's Mallet, Low and
-Knock; an alarm with another one has no `sound`. An alarm or timer an intent made rings like any
-other: a process that only serves intents becomes the one that waits for it in the background.
+An alarm or timer that is ringing is `disrupt` for an agent that did not make it; turning off a
+ringing alarm silences it. A removed alarm is kept for a day. A city's token is the name of its
+time zone. `repeats` is `DAILY`, or `WEEKLY` with days, and an alarm has that or a `date`. Labels
+are at most 255 bytes, in the window too. The sounds are Clock's Mallet, Low and Knock; an alarm
+with another one has no `sound`.
+
+The owner is Clock's program, never its file. A process started to serve intents starts the
+program without a window, which first rings or notifies the alarms it missed, as at any start, and
+then performs; with no window ever opened and nothing left to wait for, it leaves after an idle
+minute. While Clock's file cannot be read, every intent is refused and nothing is saved over it.
 
 Phrases in Search: "timer {length}", "alarm {time}".

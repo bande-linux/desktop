@@ -34,16 +34,16 @@ fn clip<const LIMIT: usize>(text: &str) -> Text<LIMIT> {
 }
 
 fn delivery(rule: AppRule) -> Delivery {
-    match (rule.allow, rule.banners, rule.in_center) {
-        (false, _, _) | (true, Banners::Off, false) => Delivery::Off,
-        (true, Banners::Off, true) => Delivery::Quiet,
-        (true, _, _) => Delivery::On,
+    match (rule.allow, rule.banners, rule.in_center, rule.sound) {
+        (false, ..) | (true, Banners::Off, false, _) => Delivery::Off,
+        (true, Banners::Off, true, false) => Delivery::Quiet,
+        (true, ..) => Delivery::On,
     }
 }
 
 fn applied(rule: AppRule, wanted: Delivery) -> AppRule {
     match wanted {
-        Delivery::On if delivery(rule) == Delivery::On => rule,
+        Delivery::On if rule.allow && rule.banners != Banners::Off => rule,
         Delivery::On => AppRule::default(),
         Delivery::Quiet => AppRule {
             allow: true,

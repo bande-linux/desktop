@@ -16,7 +16,7 @@ Part of [Bande Intents](../../intents.md). Main noun `notification`; also `clipb
 | `clipboard.find`, `clipboard.get` | `text`; `items`; concealed items do not exist | `critical`, foreign |  | ready; the library has no guard for a `find` or `get` | C |
 | `notifications.create` | `title`, `body` (`text` 4 KiB); no actions, and the agent is named | `show` | `notifications.dismiss` | done | A |
 | `notifications.set_rule` | `app`, `rule` (`on`, `quiet`, `off`) | `change`; for an agent `quiet` or `off`: `disrupt` | the earlier rule | done | A |
-| `notifications.dismiss` | `notifications`, `app` | `change` |  | done | B |
+| `notifications.dismiss` | `notifications`, `app` | `change`; for an agent, of notifications it did not make: `disrupt` |  | done | B |
 | `clipboard.set` | `text` (1 MiB) or a file | `change` or `disrupt`, see the [rules](../../intents.md#intents-that-would-add-up-to-one-of-these); `send` while the screen is shared | the earlier item, unless concealed | part: `text` | B |
 | `clipboard.delete` | `items`, `older_than` | `disrupt` |  | part: `older_than`, as `items` come from `clipboard.find` | B |
 

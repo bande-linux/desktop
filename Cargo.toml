@@ -155,6 +155,7 @@ bande-inbox = { path = "crates/libs/inbox" }
 bande-indexer = { path = "crates/services/index" }
 bande-intents = { path = "crates/libs/intents" }
 bande-intents-macros = { path = "crates/libs/intents-macros" }
+bande-intents-media = { path = "crates/libs/intents-media" }
 bande-keyboard = { path = "crates/libs/keyboard" }
 bande-keyring = { path = "crates/libs/keyring" }
 bande-l10n = { path = "crates/libs/l10n" }

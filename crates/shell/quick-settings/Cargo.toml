@@ -16,6 +16,7 @@ bande-bluetooth.workspace = true
 bande-bus.workspace = true
 bande-config.workspace = true
 bande-inbox.workspace = true
+bande-intents-media.workspace = true
 bande-l10n.workspace = true
 bande-network.workspace = true
 bande-notify.workspace = true

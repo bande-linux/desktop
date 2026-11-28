@@ -7,5 +7,5 @@ const PROGRAM: &str = "/usr/libexec/bande-system-intents";
 
 fn main() -> ExitCode {
     bande_log::init("bande-system-intents");
-    bande_intents::run(Owner::new(BUS, PROGRAM))
+    bande_intents::run(Owner::new(BUS, PROGRAM).with(bande_intents_media::media()))
 }

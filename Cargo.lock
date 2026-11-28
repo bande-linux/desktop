@@ -1253,6 +1253,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-media"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-inbox",
+ "bande-intents",
+ "bande-l10n",
+ "bande-xdg",
+ "jiff",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-keyboard"
 version = "0.2.0"
 dependencies = [
@@ -1723,6 +1737,7 @@ dependencies = [
  "bande-bus",
  "bande-config",
  "bande-inbox",
+ "bande-intents-media",
  "bande-l10n",
  "bande-network",
  "bande-notify",
@@ -2152,7 +2167,10 @@ name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
  "bande-intents",
+ "bande-intents-media",
  "bande-log",
+ "bande-test-intents",
+ "zbus",
 ]
 
 [[package]]

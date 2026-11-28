@@ -8,8 +8,8 @@ use bande_toolkit::{
     TextSystem,
 };
 
-use crate::media::{Command, Playback, Player};
 use crate::{Change, Changes};
+use bande_intents_media::mpris::{Command, Playback, Player};
 
 const ART: f32 = 48.0;
 const ART_RADIUS: f32 = Radius::S;

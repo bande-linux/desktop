@@ -767,7 +767,6 @@ dependencies = [
  "accesskit",
  "bande-app",
  "bande-app-menu",
- "bande-compositor",
  "bande-datetime",
  "bande-inbox",
  "bande-intents",

@@ -239,8 +239,10 @@ fn started(id: Id) -> Option<Zoned> {
         return None;
     };
     let after = id.start_ticks as f64 / rustix::param::clock_ticks_per_second() as f64;
-    let ago = SignedDuration::try_from_secs_f64(uptime - after).ok()?;
-    Zoned::now().checked_sub(ago).ok()
+    SignedDuration::try_from_secs_f64(uptime - after)
+        .and_then(|ago| Zoned::now().checked_sub(ago))
+        .inspect_err(|error| tracing::warn!("cannot tell when process {} started: {error}", id.pid))
+        .ok()
 }
 
 impl Processes {

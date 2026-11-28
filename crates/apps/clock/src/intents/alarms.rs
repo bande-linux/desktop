@@ -281,7 +281,11 @@ pub fn is_left(state: &State, undo: &Undo) -> bool {
     undo.arguments::<PutBackAlarm>().is_some_and(|undo| {
         find(state, &undo.alarm)
             .ok()
-            .zip(read(&undo.earlier).ok())
+            .zip(
+                read(&undo.earlier)
+                    .inspect_err(|refusal| tracing::warn!("cannot read an alarm's undo: {refusal}"))
+                    .ok(),
+            )
             .is_some_and(|(alarm, earlier)| {
                 let now = Field::all(alarm);
                 earlier.iter().any(|field| !now.contains(field))

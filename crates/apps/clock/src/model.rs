@@ -3,6 +3,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use bande_l10n::tr;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Span, Timestamp};
@@ -142,6 +143,12 @@ impl Alarm {
         if on && self.next_after(now, zone).is_none() {
             self.date = None;
         }
+    }
+
+    fn is_whole(&self) -> bool {
+        (0..24).contains(&self.hour)
+            && (0..60).contains(&self.minute)
+            && self.days.0 & !Days::EVERY_DAY.0 == 0
     }
 
     pub fn drop_past_snooze(&mut self, now: Timestamp) {
@@ -348,6 +355,13 @@ impl Clock {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved::default(),
             Err(error) => return Err(error),
         };
+        let kept = saved.trashed.iter().map(|trashed| &trashed.alarm);
+        if !saved.alarms.iter().chain(kept).all(Alarm::is_whole) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                tr!("An alarm has a time that does not exist"),
+            ));
+        }
         let (now, boot) = (Timestamp::now(), boot_now());
         let timers = saved
             .timers

@@ -4,6 +4,7 @@ mod alert;
 mod app;
 mod app_states;
 mod appearance;
+mod approval;
 mod apps;
 mod arrange;
 mod assist;
@@ -88,6 +89,7 @@ mod zoom;
 
 pub use app_states::{AppStatesHandle, serve_app_states};
 pub use appearance::{SystemAppearance, follow_appearance};
+pub use approval::APPROVAL;
 pub use assistive::follow_alerts;
 pub use bande_render::{DeviceInfo, RenderError};
 pub use boot_screen::{boot_screen_has_display, boot_screen_shown, take_display_from_boot_screen};

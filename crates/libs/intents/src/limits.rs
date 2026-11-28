@@ -118,6 +118,15 @@ impl Limits {
         }
     }
 
+    pub(crate) fn reads_foreign(&self) -> bool {
+        self.agent.is_some()
+            && self.domains.as_ref().is_none_or(|domains| {
+                domains
+                    .values()
+                    .any(|grant| grant.effects.contains(&Effect::ReadForeign))
+            })
+    }
+
     pub(crate) fn grants(&self, domain: &str) -> bool {
         self.grant(domain).is_ok()
     }

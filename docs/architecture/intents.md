@@ -7,9 +7,9 @@ agent the person chooses call the same intents. Bande contains no model and no a
 This page is the specification. [Agents and the MCP server](intents/agents.md), [adding intents to
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
 and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
-(`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity) and what
-the domains' pages mark `done`; the approval prompt, providers, agents, events, times and routines
-are not.
+(`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
+approval prompt and what the domains' pages mark `done`; providers, agents, events, times and
+routines are not.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -253,7 +253,8 @@ An intent declares every effect it can have; a plan has the ones its arguments c
 ## Declaring an intent
 
 `bande-intents` (traits, values, plans, receipts, interface, client), with `bande-intents-macros`,
-depends on `zbus`, `serde`, `serde_json`, `jiff` and Bande's own small libraries, and on no toolkit.
+depends on `zbus`, `wayland-client` (for the prompt only), `serde`, `serde_json`, `jiff` and Bande's
+own small libraries, and on no toolkit.
 A declaration is the single source for the bus, the manifest, the command line, Search and the tool
 schema; its `///` comments are the descriptions.
 
@@ -562,13 +563,19 @@ changed is marked so in Mail, with every recipient shown.
 ### The prompt
 
 A session client, `bande-approval`, that the compositor starts on demand with a role of its own,
-above every other surface, on the focused output. It is opened at session start like the other
-helpers, so an update does not change it under the session. Owners reach it through
-`bande_approval_v1` on Wayland, for the programs that manifests name, verified; it is not the polkit
-agent, which stays as it is.
+above every other surface, on the focused output. Its program is opened at session start like the
+other helpers, so an update does not change it under the session. Owners reach it through
+`bande_approval_v1` on Wayland (from `WAYLAND_DISPLAY`), offered only to installed programs the
+compositor verified and accepted only from those a manifest names; it is not the polkit agent, which
+stays as it is. `ask(question, channel)` passes one end of a socket pair to a new prompt unread: the
+description goes in as one line of JSON (`agent`, `foreign`, `summary`, `effects`, `rows`), and
+`allow` with the SHA-256 of that line, `deny` or `stop` comes out. One question is shown at a time,
+in the order asked; the next waits until the owner destroys the one shown, which after Allow it does
+only once a critical plan has ended. Destroying it while shown withdraws it. While a question waits
+for the person the job's `State` is `waiting`.
 
-It shows who asks (the agent's name, or "a program"), that the agent can read what other people
-wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
+It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
+verified it, that the agent can read what other people wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
 account, the time, the subject, the whole body and the full path of each attachment; for many things
 the count, size, destination and list; for a disk its name, size, connection and what is on it, and
 "Everything on it is erased". Control and bidirectional characters and link targets are shown as
@@ -585,8 +592,14 @@ after a time the person sets (60 seconds at first, or never), which stops while 
 locked, no output is on, or the person is using the prompt. Only a received Allow counts: a closed
 channel, a crash or logout ends the plan undone.
 
-Virtual keyboards, EIS devices, input methods and accessibility clients do not reach Allow, except
-the screen reader the session started. Deny accepts everything. Where no Bande session of the person
+Virtual keyboards, EIS devices, input methods and accessibility clients do not reach Allow. While the
+prompt asks, the compositor gives it the keyboard whatever any other surface asks for, closes its
+own menus, overview and switchers and opens none, refuses popup grabs, and lets no virtual keyboard
+type, no input method write or grab keys, and no EIS sender point, click or type: only the person's
+own keys, pointer and touch arrive, and the shortcuts that work on the lock screen. The prompt
+answers no accessibility action on Allow and moves no focus to it; the screen reader the session
+started reads everything, and the person presses Allow with their own keys. Deny accepts
+everything. The prompt is not dumpable, so no program of the person can trace it. Where no Bande session of the person
 can show the prompt, what must be asked is `Unavailable`; nothing falls back to a terminal.
 
 ### Critical plans

@@ -13,7 +13,7 @@ use zbus::zvariant::{self, OwnedObjectPath};
 use crate::callers::Callers;
 use crate::domain::{Connect, Entry, FilesOpener, Finds, Gets, Matches, Ready, ThingEntry};
 use crate::files::MOST_OPENED;
-use crate::guard::{self, Question};
+use crate::guard::{self, Denials, Question};
 use crate::job::{JobObject, Outcome, Running};
 use crate::manifest::{Manifest, Manifests};
 use crate::plan::{Step, locked, put};
@@ -126,6 +126,7 @@ impl Owner {
             folder,
             connection: connection.clone(),
             callers: Callers::default(),
+            denials: Denials::default(),
             receipts: Mutex::default(),
             state: Mutex::new(Waiting {
                 last_call: Some(Instant::now()),
@@ -311,6 +312,7 @@ struct Shared {
     folder: PathBuf,
     connection: Connection,
     callers: Callers,
+    denials: Denials,
     receipts: Mutex<receipts::Open>,
     state: Mutex<Waiting>,
     changed: Condvar,
@@ -1038,14 +1040,29 @@ impl Shared {
         })
     }
 
-    fn run(&self, plan: &str, held: Held, job: &Arc<Job>, record: &Record) -> Outcome {
+    fn run(
+        &self,
+        plan: &str,
+        held: Held,
+        job: &Arc<Job>,
+        record: &Record,
+        running: &Running,
+    ) -> Outcome {
         let question = Question {
             agent: held.limits.agent(),
+            foreign: held.limits.reads_foreign(),
             effects: &held.ready.effects,
+            summary: &held.ready.summary,
+            rows: &held.ready.rows,
         };
-        if let Err(refusal) = guard::allow(&question) {
-            return Outcome::refused(refusal);
-        }
+        let requester = held.limits.agent().unwrap_or(&held.program).to_owned();
+        running.wait_for_person(question.is_asked());
+        let allowed = guard::allow(&question, &requester, &self.denials, job);
+        running.wait_for_person(false);
+        let allowed = match allowed {
+            Ok(allowed) => allowed.filter(|_| job.interactive()),
+            Err(refusal) => return Outcome::refused(refusal),
+        };
         match held.limits.agent() {
             Some(_) => tracing::info!("performs {} for an agent", held.intent),
             None => tracing::info!("performs {} for {}", held.intent, held.program),
@@ -1057,6 +1074,13 @@ impl Shared {
             return Outcome::refused(refusal);
         }
         let outcome = (held.ready.run)(job, &held.limits);
+        if let Err(refusal) = &outcome
+            && refusal.reason == Reason::Declined
+            && allowed.is_some()
+        {
+            self.denials.record(&requester);
+        }
+        drop(allowed);
         reached("performed");
         let (output, left, refusal) = match outcome {
             Ok((output, undo)) => (output, Ok(undo), None),
@@ -1251,7 +1275,7 @@ impl Shared {
         let spawned = std::thread::Builder::new()
             .name("intent".to_owned())
             .spawn(move || {
-                let outcome = shared.run(&plan, held, &job, &record);
+                let outcome = shared.run(&plan, held, &job, &record, &worker);
                 worker.end(outcome, job.was_stopped());
                 let abandoned = !shared.state().watched.contains(worker.sender());
                 if abandoned {

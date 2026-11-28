@@ -120,6 +120,7 @@ pub struct State {
     pub(crate) announced_windowless: Vec<(String, i32)>,
     pub(crate) app_control_resources: Vec<BandeAppControlV1>,
     pub(crate) exclusive_layer: Option<ExclusiveLayer>,
+    pub(crate) questions: crate::approval::Questions,
     exclusive_candidates: Vec<(WlSurface, Layer)>,
     pub(crate) seat: Seat<State>,
     pub(crate) windows: Vec<Window>,
@@ -206,6 +207,7 @@ pub struct Compositor {
     pub(crate) session_clients: Vec<SessionClient>,
     pub(crate) lock_screen: LockScreen,
     pub(crate) session_dialog: Summoned,
+    pub(crate) approval_prompt: Summoned,
     pub(crate) socket_name: Option<OsString>,
 }
 
@@ -261,6 +263,7 @@ impl Compositor {
         handle.create_global::<State, smithay::reexports::wayland_protocols_wlr::output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1, ()>(crate::management::MANAGER_VERSION, ());
         State::create_capture_globals(&handle);
         State::create_capture_shell_global(&handle);
+        crate::approval::create_global(&handle);
         let mut state = State {
             display_handle: handle.clone(),
             globals,
@@ -301,6 +304,7 @@ impl Compositor {
             announced_windowless: Vec::new(),
             app_control_resources: Vec::new(),
             exclusive_layer: None,
+            questions: crate::approval::Questions::default(),
             exclusive_candidates: Vec::new(),
             seat,
             windows: Vec::new(),
@@ -411,6 +415,7 @@ impl Compositor {
             session_clients: Vec::new(),
             lock_screen: LockScreen::new(),
             session_dialog: Summoned::new(std::path::Path::new(crate::session::SHELL)),
+            approval_prompt: Summoned::new(std::path::Path::new(crate::approval::APPROVAL)),
             socket_name: None,
         })
     }
@@ -425,6 +430,24 @@ impl Compositor {
             ..ClientState::default()
         };
         self.display.handle().insert_client(stream, Arc::new(state))
+    }
+
+    pub fn insert_program_client(
+        &mut self,
+        stream: UnixStream,
+        program: PathBuf,
+    ) -> io::Result<Client> {
+        let process = crate::force_quit::Process::of_peer(&stream);
+        let state = ClientState {
+            claimant: Some(crate::trust::Claimant::Program(program)),
+            process: process.map(OnceLock::from).unwrap_or_default(),
+            ..ClientState::default()
+        };
+        self.display.handle().insert_client(stream, Arc::new(state))
+    }
+
+    pub fn set_intent_manifests(&mut self, folder: PathBuf) {
+        self.state.questions.manifests = folder;
     }
 
     pub fn set_consent_file(&mut self, path: PathBuf) {

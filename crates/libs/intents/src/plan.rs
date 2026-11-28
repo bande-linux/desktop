@@ -133,7 +133,7 @@ impl RowKind {
         (Self::Copy, "copy"),
     ];
 
-    fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         Self::ALL
             .iter()
             .find(|(kind, _)| *kind == self)
@@ -616,6 +616,12 @@ impl Job {
                 "This would now do more than what was prepared"
             ))),
         }
+    }
+
+    /// Whether the backend may ask the system's own question, such as polkit's: only in a
+    /// critical plan, which the person has allowed. Every other plan calls it without interaction.
+    pub fn interactive(&self) -> bool {
+        self.effects.contains(&Effect::Critical)
     }
 
     /// How much there is to do.

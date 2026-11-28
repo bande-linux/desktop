@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use super::{Compositor, OutputElement, State};
+use crate::approval::is_approval;
 use crate::cursor_set::Pointer;
 use crate::element::{ScreenElement, keep_backdrops_whole, steady_places};
 use smithay::backend::renderer::Renderer as _;
@@ -39,10 +40,13 @@ struct Layers<'m> {
 impl Layers<'_> {
     fn push(&self, placed: &mut Vec<Placed<'_>>, layer: Layer) {
         for mapped in self.map.layers_on(layer).rev() {
+            let surface = mapped.wl_surface();
+            if surface.client().is_some_and(|client| is_approval(&client)) {
+                continue;
+            }
             let Some(location) = self.state.layer_location(self.screen, self.map, mapped) else {
                 continue;
             };
-            let surface = mapped.wl_surface();
             let at = self.origin + location;
             placed.extend(popup_surfaces(surface, at));
             placed.push(Placed::Surface(surface.clone(), at));
@@ -508,6 +512,10 @@ impl State {
             screen,
         };
         let mut placed = Vec::with_capacity(2 * (visible.len() + map.layers().count()) + 2);
+        if let Some((surface, at)) = self.approval_in(screen, &map) {
+            placed.extend(popup_surfaces(&surface, at));
+            placed.push(Placed::Surface(surface, at));
+        }
         placed.extend(
             self.closing
                 .iter()

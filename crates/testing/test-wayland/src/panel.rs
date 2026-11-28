@@ -5,7 +5,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::{
 };
 pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
-    self, ZwlrLayerSurfaceV1,
+    self, KeyboardInteractivity, ZwlrLayerSurfaceV1,
 };
 
 use crate::{Compositor, Globals, ShmImage, TestClient};
@@ -55,6 +55,32 @@ impl TestClient {
         surface.commit();
         self.exchange(server);
         Bar { surface, bar }
+    }
+
+    pub fn show_overlay(&mut self, server: &mut Compositor, image: &ShmImage) -> WlSurface {
+        let qh = self.queue.handle();
+        let shell: ZwlrLayerShellV1 = self.bind("zwlr_layer_shell_v1", 4);
+        let compositor = self.globals.compositor.as_ref().expect("wl_compositor");
+        let surface = compositor.create_surface(&qh, ());
+        let overlay = shell.get_layer_surface(
+            &surface,
+            None,
+            Layer::Overlay,
+            "overlay".to_owned(),
+            &qh,
+            (),
+        );
+        overlay.set_size(image.width.unsigned_abs(), image.height.unsigned_abs());
+        overlay.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        surface.commit();
+        self.exchange(server);
+        self.attach(&surface, image, (0, 0, image.width, image.height));
+        self.exchange(server);
+        surface
+    }
+
+    pub fn has_keyboard_on(&self, surface: &WlSurface) -> bool {
+        self.globals.input.keyboard_focus.as_ref() == Some(surface)
     }
 
     pub fn set_bar_zone(&mut self, server: &mut Compositor, bar: &Bar, zone: i32) {

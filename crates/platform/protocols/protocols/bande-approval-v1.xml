@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="bande_approval_v1">
+  <interface name="bande_approval_v1" version="1">
+    <description summary="ask the person to allow one plan">
+      Offered only to the installed programs that an intents manifest names, as
+      the compositor verified them. Each question is shown by the approval
+      prompt, one at a time, above every other surface; the others wait.
+    </description>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="ask">
+      <description summary="ask about one plan">
+        The channel is one end of a stream socket, handed to the prompt
+        unread. The description goes in as one line of JSON; the answer comes
+        out as one line: "allow" and the SHA-256 of that line in hex, "deny" or
+        "stop". A channel that closes without an answer is no Allow.
+
+        The question stays the one shown, and no other is asked, until it is
+        destroyed: after the answer, and after Allow until the system's own
+        question that follows has been answered too.
+      </description>
+      <arg name="question" type="new_id" interface="bande_approval_question_v1"/>
+      <arg name="channel" type="fd"/>
+    </request>
+  </interface>
+
+  <interface name="bande_approval_question_v1" version="1">
+    <description summary="one question to the person"/>
+
+    <request name="destroy" type="destructor">
+      <description summary="the plan no longer waits for the person">
+        Withdraws the question when it is still shown.
+      </description>
+    </request>
+  </interface>
+</protocol>

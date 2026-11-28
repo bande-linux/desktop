@@ -10,7 +10,7 @@ by itself.
 | :--- | :--- |
 | `bande-intents`, its harness, the settings owner, command line, rows in Search, Activity | built |
 | Broker, sandbox, MCP server, routines | not built |
-| Approval prompt with its own compositor role | not built |
+| Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks |
 | Apps that serve without a window | Calendar, Clock, Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built; shared accounts are on branch `accounts-wip` |
 | Undo of mail flags, of event creation, history of a note; delayed send and outbox | not built |

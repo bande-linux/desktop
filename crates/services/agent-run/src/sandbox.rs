@@ -86,7 +86,9 @@ impl Sandbox {
         bande_xdg::find_executable(unquoted)
     }
 
-    fn checked_folders(&self) -> Result<Vec<PathBuf>, String> {
+    /// The folders with what each really is, refused where a link now leads elsewhere.
+    fn checked_folders(&self) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+        let home = fs::canonicalize(&self.person_home).map_err(unmade)?;
         self.folders
             .iter()
             .filter(|folder| match folder.is_dir() {
@@ -98,11 +100,12 @@ impl Sandbox {
             })
             .map(|folder| {
                 let real = fs::canonicalize(folder).map_err(unmade)?;
-                match real == *folder
-                    && real.starts_with(&self.person_home)
-                    && real != self.person_home
-                {
-                    true => Ok(real),
+                let below = folder
+                    .strip_prefix(&self.person_home)
+                    .ok()
+                    .filter(|below| !below.as_os_str().is_empty());
+                match below.is_some_and(|below| home.join(below) == real) {
+                    true => Ok((real, folder.clone())),
                     false => Err(tr!(
                         "{folder} is no longer the folder the agent was given. Give it again in Settings.",
                         folder = folder.display().to_string()
@@ -246,8 +249,8 @@ impl Sandbox {
             );
         }
         bound(&mut args, "--bind", &self.home, &self.person_home);
-        for folder in &folders {
-            bound(&mut args, "--ro-bind", folder, folder);
+        for (real, folder) in &folders {
+            bound(&mut args, "--ro-bind", real, folder);
         }
         for file in [program.as_deref(), Some(self.helper.as_path())]
             .into_iter()

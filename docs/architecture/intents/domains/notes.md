@@ -40,6 +40,7 @@ What an agent wrote is marked in the store and in the message (`X-Bande-By-Agent
 The editor saves by itself, so an intent first saves what is typed in the window and then changes the
 note; the window follows at once with the caret where it was. What an editor saves after something
 else changed the note is kept as a note of its own. Nothing changes without its undo: an
-intent that finds the window too busy to save what is typed is `Unavailable`, and undoing a change to
-a note's text is `Conflict` once the text is no longer what the change wrote. Notes forgets what has
+intent that finds the window too busy to save what is typed is `Unavailable`, an undo is kept from the
+store when the window is too busy to save first, and undoing a change to a note's text is `Conflict`
+once the text is no longer what the change wrote. Notes forgets what has
 been in the trash for 30 days when it starts and once a day while it runs.

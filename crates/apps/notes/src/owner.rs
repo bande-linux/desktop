@@ -396,10 +396,18 @@ fn beside_window<T>(
 
 impl bande_intents::Store for Notes {
     fn look(&self, reference: &str, properties: &[String]) -> Result<String, Refusal> {
-        let note = Ref::<Note>::parse(reference).ok_or_else(no_note)?;
-        let stored = self
-            .read(|store| store.note_named(note.token()))?
-            .ok_or_else(no_note)?;
+        let token = Ref::<Note>::parse(reference)
+            .ok_or_else(no_note)?
+            .token()
+            .to_owned();
+        let saved = token.clone();
+        let stored = match self.settled(&[], move |store| store.note_named(&saved)) {
+            Err(refusal) if refusal.reason == Reason::Unavailable => {
+                self.read(|store| store.note_named(&token))
+            }
+            stored => stored,
+        }?
+        .ok_or_else(no_note)?;
         let parts: Vec<String> = properties
             .iter()
             .map(|property| match property.as_str() {
@@ -701,7 +709,7 @@ impl Edit {
 
     fn finds(&self, stored: &Stored) -> Result<(), Refusal> {
         match self {
-            Self::Whole(_, _, written) if note::to_html(&stored.note.rich) != *written => {
+            Self::Whole(_, _, written) if stored.note.rich != note::from_html(written) => {
                 Err(changed_since())
             }
             _ => Ok(()),

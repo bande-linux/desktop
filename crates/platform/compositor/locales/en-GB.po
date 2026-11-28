@@ -12,3 +12,6 @@ msgstr "Minimise"
 
 msgid "Maximize"
 msgstr "Maximise"
+
+msgid "{window} (minimized)"
+msgstr "{window} (minimised)"

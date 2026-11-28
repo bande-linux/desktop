@@ -50,7 +50,7 @@ const MENU_CANCEL: &str = "cancel";
 const MENU_HIDE: &str = "hide";
 const MENU_QUIT: &str = "quit";
 const MENU_FORCE_QUIT: &str = "force-quit";
-const MENU_WINDOW: &str = "window:";
+const MENU_SHOW_WINDOWS: &str = "show-windows";
 const MENU_ACTION: &str = "action:";
 const MENU_OPEN_APP: &str = "open-app:";
 const BANDE_APP_ID: &str = "org.bande.";
@@ -714,26 +714,9 @@ impl Taskbar {
                 let running = self.running.iter().any(|running| running == app_id);
                 let mut items = Vec::new();
                 if running {
-                    let windows = window.app_windows(&self.window_app(app_id));
-                    for shown in &windows {
-                        let title = if shown.title.is_empty() {
-                            self.app_name(app_id)
-                        } else {
-                            shown.title.clone()
-                        };
-                        let title = if shown.minimized {
-                            tr!("◇ {title}", title = title)
-                        } else {
-                            title
-                        };
-                        items.push(MenuItem::new(
-                            &title,
-                            &format!("{MENU_WINDOW}{}", shown.identifier),
-                        ));
-                    }
-                    if !windows.is_empty() {
-                        items.push(MenuItem::separator());
-                    }
+                    let any = !window.app_windows(&self.window_app(app_id)).is_empty();
+                    items.push(MenuItem::new(&tr!("Show Windows"), MENU_SHOW_WINDOWS).enabled(any));
+                    items.push(MenuItem::separator());
                 } else {
                     items.push(MenuItem::new(&tr!("Open"), MENU_OPEN).enabled(installed));
                     items.push(MenuItem::separator());
@@ -836,10 +819,9 @@ impl Taskbar {
             (MenuTarget::App(app_id), action) if action.starts_with(MENU_ACTION) => {
                 self.run_action(window, &app_id, &action[MENU_ACTION.len()..]);
             }
-            (MenuTarget::App(_), action) if action.starts_with(MENU_WINDOW) => {
-                let identifier = &action[MENU_WINDOW.len()..];
-                if let Err(error) = window.activate_window(identifier) {
-                    tracing::warn!("cannot bring the window forward: {error}");
+            (MenuTarget::App(app_id), MENU_SHOW_WINDOWS) => {
+                if let Err(error) = window.show_windows(&self.window_app(&app_id)) {
+                    tracing::warn!("cannot show the windows of {app_id}: {error}");
                 }
             }
             (MenuTarget::App(app_id), MENU_LOGIN) => {

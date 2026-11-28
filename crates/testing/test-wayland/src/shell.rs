@@ -52,6 +52,12 @@ impl TestClient {
         self.exchange(server);
     }
 
+    pub fn show_windows(&mut self, server: &mut Compositor, app_id: &str) {
+        let shell: BandeShellV1 = self.bind("bande_shell_v1", 1);
+        shell.show_windows(app_id.to_owned());
+        self.exchange(server);
+    }
+
     pub fn confirm_session_end(&mut self, server: &mut Compositor, ending: SessionEnd) {
         let shell: BandeShellV1 = self.bind("bande_shell_v1", 1);
         shell.confirm_session_end(ending);

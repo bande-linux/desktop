@@ -74,6 +74,11 @@ impl TestClient {
         self.exchange(server);
     }
 
+    pub fn minimize(&mut self, server: &mut Compositor, index: usize) {
+        self.windows[index].2.set_minimized();
+        self.exchange(server);
+    }
+
     pub fn fill_configured_size(&mut self, server: &mut Compositor, index: usize) {
         self.exchange(server);
         let (width, height) = self.globals.toplevels.configured;

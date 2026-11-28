@@ -2,9 +2,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Instant;
 
-use bande_graphics::{Appearance, CpuRenderer, Event, Palette, Point, Rect, Scene, TextSystem};
+use bande_graphics::{
+    Appearance, Color, CpuRenderer, Event, Palette, Point, Rect, Scene, TextSystem,
+};
 use bande_widgets::{
     Animated, FrameTime, MENU_SHADOW_MARGIN, Menu, MenuOutcome, MenuPanel, MenuTracker, Spring,
+    TOOLTIP_DELAY, TooltipCard,
 };
 use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -26,6 +29,7 @@ const SUBMENU_OVERLAP: f32 = 2.0;
 const SUBMENU_LIFT: i32 = -4;
 const BELOW_GAP: f32 = 4.0;
 const SLIDE: f32 = 3.0;
+const TOOLTIP_GAP: i32 = 2;
 const OPAQUE: u32 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,6 +94,18 @@ impl Placement {
                 | ConstraintAdjustment::SlideX
                 | ConstraintAdjustment::SlideY
                 | ConstraintAdjustment::ResizeY,
+        }
+    }
+
+    fn tooltip(row: Rect) -> Self {
+        Self {
+            anchor_rect: row,
+            anchor: Anchor::BottomLeft,
+            gravity: Gravity::BottomRight,
+            offset: (0, TOOLTIP_GAP),
+            adjustment: ConstraintAdjustment::FlipY
+                | ConstraintAdjustment::SlideX
+                | ConstraintAdjustment::SlideY,
         }
     }
 
@@ -302,6 +318,32 @@ pub(crate) struct Menus {
     tracker: MenuTracker,
     popups: Vec<Popup>,
     root: Parent,
+    tooltip: Option<Tooltip>,
+}
+
+struct Tooltip {
+    level: usize,
+    index: usize,
+    row: Rect,
+    title: String,
+    since: Instant,
+    shown: Option<(Popup, TooltipCard)>,
+}
+
+impl Tooltip {
+    fn row(&self) -> (usize, usize, Rect, &str) {
+        (self.level, self.index, self.row, &self.title)
+    }
+
+    fn due(&self) -> Instant {
+        self.since + TOOLTIP_DELAY
+    }
+
+    fn hide(&mut self) {
+        if let Some((popup, _)) = self.shown.take() {
+            popup.destroy();
+        }
+    }
 }
 
 pub(crate) struct Opening<'a> {
@@ -335,6 +377,7 @@ impl Menus {
             tracker: MenuTracker::new(panel, opening.state.input.keyboard_initiated),
             popups: vec![popup],
             root: parent,
+            tooltip: None,
         })
     }
 
@@ -352,7 +395,81 @@ impl Menus {
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        self.tracker.deadline()
+        let tooltip = self
+            .tooltip
+            .as_ref()
+            .filter(|tooltip| tooltip.shown.is_none())
+            .map(Tooltip::due);
+        self.tracker.deadline().into_iter().chain(tooltip).min()
+    }
+
+    fn shortened_row(&self) -> Option<(usize, usize, Rect, &str)> {
+        let panels = self.tracker.panels();
+        let level = panels.len().checked_sub(1)?;
+        let panel = &panels[level];
+        let index = panel.highlighted()?;
+        let title = panel.shortened_title(index)?;
+        Some((level, index, panel.row_rect(index), title))
+    }
+
+    pub(crate) fn follow_tooltip(&mut self, now: Instant) -> bool {
+        let wanted = self.shortened_row();
+        let known = self.tooltip.as_ref().map(Tooltip::row);
+        if wanted != known {
+            let had = known.is_some();
+            let next = wanted.map(|(level, index, row, title)| Tooltip {
+                level,
+                index,
+                row,
+                title: title.to_owned(),
+                since: now,
+                shown: None,
+            });
+            self.hide_tooltip();
+            self.tooltip = next;
+            return had;
+        }
+        self.tooltip
+            .as_ref()
+            .is_some_and(|tooltip| tooltip.shown.is_none() && tooltip.due() <= now)
+    }
+
+    fn hide_tooltip(&mut self) {
+        if let Some(tooltip) = &mut self.tooltip {
+            tooltip.hide();
+        }
+    }
+
+    fn show_tooltip(
+        &mut self,
+        state: &mut State,
+        handle: &QueueHandle<State>,
+        text: &mut TextSystem,
+        palette: &Palette,
+        now: Instant,
+    ) -> Result<(), WindowError> {
+        let Some(tooltip) = self
+            .tooltip
+            .as_mut()
+            .filter(|tooltip| tooltip.shown.is_none() && tooltip.due() <= now)
+        else {
+            return Ok(());
+        };
+        let Some(parent) = self.popups.get(tooltip.level) else {
+            return Ok(());
+        };
+        let card = TooltipCard::new(&tooltip.title, text, palette);
+        let size = card.size();
+        let popup = create(
+            state,
+            handle,
+            &Parent::Popup(parent.xdg_surface.clone()),
+            Placement::tooltip(tooltip.row),
+            (size.width, size.height),
+            None,
+        )?;
+        tooltip.shown = Some((popup, card));
+        Ok(())
     }
 
     pub(crate) fn tracker(&self) -> &MenuTracker {
@@ -403,6 +520,7 @@ impl Menus {
             return Ok(());
         };
         self.close_from(opening.state, level + 1);
+        self.hide_tooltip();
         let Some(parent) = self.popups.get(level) else {
             return Ok(());
         };
@@ -447,6 +565,13 @@ impl Menus {
 
     pub(crate) fn close_from(&mut self, state: &mut State, level: usize) {
         let level = level.max(1);
+        if self
+            .tooltip
+            .as_ref()
+            .is_some_and(|tooltip| tooltip.level >= level)
+        {
+            self.hide_tooltip();
+        }
         for popup in self.popups.drain(level.min(self.popups.len())..).rev() {
             popup.destroy();
         }
@@ -454,7 +579,8 @@ impl Menus {
         self.tracker.truncate(level);
     }
 
-    pub(crate) fn destroy(self, state: &mut State) {
+    pub(crate) fn destroy(mut self, state: &mut State) {
+        self.hide_tooltip();
         state.forget_popups();
         for popup in self.popups.into_iter().rev() {
             popup.destroy();
@@ -462,11 +588,12 @@ impl Menus {
     }
 
     pub(crate) fn close(
-        self,
+        mut self,
         state: &mut State,
         handle: &QueueHandle<State>,
         now: Instant,
     ) -> Fading {
+        self.hide_tooltip();
         state.forget_popups();
         let mut ghosts = Vec::new();
         let mut origin = (0, 0);
@@ -529,15 +656,21 @@ impl Menus {
 
     pub(crate) fn draw(
         &mut self,
-        state: &mut State,
-        handle: &QueueHandle<State>,
+        opening: Opening<'_>,
         cpu: &mut CpuRenderer,
         appearance: Appearance,
         scale: f64,
         time: FrameTime,
     ) -> Result<(), WindowError> {
+        let Opening {
+            state,
+            handle,
+            text,
+            palette,
+        } = opening;
         self.fit_placements(state, handle)?;
-        let palette = appearance.palette();
+        let now = Instant::now().max(time.on_screen());
+        self.show_tooltip(state, handle, text, &palette, now)?;
         let shm = state.shm.clone().ok_or(WindowError::Missing("wl_shm"))?;
         let frame = Frame {
             shm: &shm,
@@ -575,6 +708,32 @@ impl Menus {
             );
             popup.paint(look, cpu, || panel.scene(&palette, show_highlight))?;
             popup.present(&frame, flashing)?;
+        }
+        if let Some((popup, card)) = self
+            .tooltip
+            .as_mut()
+            .and_then(|tooltip| tooltip.shown.as_mut())
+            .filter(|(popup, _)| popup.ready())
+        {
+            popup.enter(time, appearance.reduce_motion);
+            let size = card.size();
+            let look = Look {
+                revision: 0,
+                highlighted: None,
+                alternates: 0,
+                show_highlight: false,
+                appearance,
+                scale,
+                scrolled: 0.0,
+                height: size.height,
+            };
+            popup.paint(look, cpu, || Scene {
+                width: (size.width + 2.0 * MENU_SHADOW_MARGIN) as u32,
+                height: (size.height + 2.0 * MENU_SHADOW_MARGIN) as u32,
+                background: Color::TRANSPARENT,
+                items: card.items(Point::new(MENU_SHADOW_MARGIN, MENU_SHADOW_MARGIN)),
+            })?;
+            popup.present(&frame, false)?;
         }
         Ok(())
     }

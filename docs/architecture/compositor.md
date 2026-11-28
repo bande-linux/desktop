@@ -102,7 +102,10 @@ when they reach the screen is Bande's own.
   cursor, the corner cut-outs included, and a corner resizes both ways for 32 pt along each edge
   and 16 pt out diagonally (`resize_zone` in `bande-graphics`, shared with the toolkit); nothing inside the outline resizes, so the bar's top pixel moves the window. A
   floating client-side window gets the outside band too wherever its own input region leaves
-  the point to the compositor. A left, right or bottom side against the usable area's limit has
+  the point to the compositor, and its corner cut-outs (inside its geometry, outside the
+  rounded clip, where nothing of it shows) resize it before the client sees the press, so the
+  corner grabs at the curve the person sees; its shadow and resize border outside the geometry
+  stay the client's. A left, right or bottom side against the usable area's limit has
   no room outside, so the compositor takes a 3 pt band inside it before any client
   (`walled_resize_zone`); a top side there has none, and a press on it moves the window. A
   window never opens with its title bar above the top of the screen.
@@ -452,7 +455,9 @@ when they reach the screen is Bande's own.
   filter. Keys never reach the app while the overview is open, except Super shortcuts, so
   `Ctrl+Super+Left/Right` and a horizontal swipe move between workspaces inside it, each
   workspace with its own layout. Empty workspaces are kept until the overview closes. App
-  windows show only one app's windows from every workspace without the strip:
+  windows show only one app's windows from every workspace without the strip, its minimized
+  windows in a row below the others, dimmed like other items shown on request, and named "(minimized)" in the title and to the
+  screen reader; choosing one restores it:
   a three-finger swipe down for the focused app, and
   `bande_shell_v1.show_windows(app_id)` (an empty app id opens the plain overview) for
   the taskbar. With Reduce Motion the windows stay where they are and fade out while the
@@ -665,6 +670,6 @@ Status is what `crates/platform/compositor` serves on `main`.
 | `wp_color_management_v1` | HDR video and games | parametric sRGB and PQ/BT.2020 descriptions, perceptual intent; offered only while a display has HDR on |
 | `zwlr_output_power_management_v1` | Display power for idle and lock | implemented |
 | `bande_approval_v1` (own, `bande-approval-v1.xml`) | Owners of intents ask the person to allow one plan through the approval prompt | implemented, verified programs that a manifest names |
-| `bande_shell_v1` (own) | Launcher, screenshots, active app, volume keys, Quick Settings, taskbar icon rectangles, apps that stopped responding; for the taskbar: hide, quit and force quit an app, activate one window by its foreign-toplevel identifier, minimized windows, attention requests, rounded blur for shell surfaces, `show_app_menu` to open an app's menus below a window's menu button, `active_menus` (version 4) with the focused window's menu address, `open_terminal` (version 5) for `Ctrl+Alt+T`, `dismiss_on_press_outside` and `move_layer` (version 7, places remembered per display in `$XDG_STATE_HOME/bande/layer-places`) for the launcher; workspaces, the workspace of each window and `show_windows` for the overview and an app's windows | implemented, shell clients only |
+| `bande_shell_v1` (own) | Launcher, screenshots, active app, volume keys, Quick Settings, taskbar icon rectangles, apps that stopped responding; for the taskbar: hide, quit and force quit an app, activate one window by its foreign-toplevel identifier, attention requests, rounded blur for shell surfaces, `show_app_menu` to open an app's menus below a window's menu button, `active_menus` (version 4) with the focused window's menu address, `open_terminal` (version 5) for `Ctrl+Alt+T`, `dismiss_on_press_outside` and `move_layer` (version 7, places remembered per display in `$XDG_STATE_HOME/bande/layer-places`) for the launcher; workspaces, the workspace of each window and `show_windows` for the overview and an app's windows | implemented, shell clients only |
 | `bande_app_v1` (own, in `bande-shell-v1.xml`) | App-level requests: `quit_requested` on the bar's or the taskbar's Quit instead of closing every window; `place_window` and `move_to_workspace` for the window menu; `offer_placements` (version 8) for the Tile menu on a toolkit window's maximize control; `keep_running` (version 2) so an app outlives its last window; `end_session` (version 3) opens the Bande menu's Log Out / Restart confirmation for Software Update; `set_menu_button`, `show_menus` and `menus_open` (version 4) for a window's menu button; `kept_on_top` (version 11) when the compositor's window menu changes Keep on Top | implemented, every client |
 | `ext-background-effect-v1` | The backdrop of window frames, the Taskbar and menus: the [style](../design/datum.md#styles) decides what fills it (`material.rs` for the wallpaper copy) | implemented: dual-filter Kawase blur (3 passes) clipped to the window's rounded shape, below the window's own shadow, redrawn when anything beneath it changes; a blur whose whole shape lies under opaque content is left out; opaque regions above any other blur give up a border as wide as the blur's reach (except along the display's edges), so the damage tracker draws what a visible blurred pixel samples; each blur keeps one chain of levels per display (and one for its captures), freed after two seconds without being composed, and while what lies beneath and covers it is unchanged (a hash) the kept result is composited again; a blur without such a result gets a new commit, so all of it is redrawn and it never samples pixels of a finished frame; a flat scrim on a CPU renderer |

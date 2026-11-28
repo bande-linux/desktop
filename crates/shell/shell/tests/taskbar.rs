@@ -8,7 +8,7 @@ use bande_test_bus::SessionBus;
 use bande_test_bus::atspi::{FakeRegistry, ObjectRef, accessible, find_named};
 use bande_test_wayland::keys::{KEY_ESC, KEY_LEFTMETA};
 use bande_test_wayland::{Frames, TestClient, chord, headless, roundtrip};
-use zbus::blocking::{Connection, connection};
+use zbus::blocking::{Connection, Proxy, connection};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const SETTLED: Duration = Duration::from_millis(400);
@@ -33,15 +33,35 @@ impl Scene {
             .run_until(&mut self.server, || Instant::now() >= until);
     }
 
-    fn press_button_of(&mut self, app: &str, button: u32) {
+    fn wait_for(&mut self, name: &str) -> ObjectRef {
         let deadline = Instant::now() + PATIENCE;
-        let found = loop {
-            match find_named(&self.atspi, &self.root, app) {
-                Some(found) => break found,
-                None => assert!(Instant::now() < deadline, "{app} is not in the taskbar"),
+        loop {
+            match find_named(&self.atspi, &self.root, name) {
+                Some(found) => return found,
+                None => assert!(Instant::now() < deadline, "{name} is not shown"),
             }
             self.pass(SETTLED);
-        };
+        }
+    }
+
+    fn node<'a>(&'a self, object: &'a ObjectRef) -> Proxy<'a> {
+        accessible(&self.atspi, object, "org.a11y.atspi.Accessible").expect("an accessible")
+    }
+
+    fn names_beside(&self, item: &ObjectRef) -> Vec<String> {
+        let menu: ObjectRef = self.node(item).get_property("Parent").expect("the menu");
+        let items: Vec<ObjectRef> = self
+            .node(&menu)
+            .call("GetChildren", &())
+            .expect("its items");
+        items
+            .iter()
+            .map(|item| self.node(item).get_property("Name").expect("a name"))
+            .collect()
+    }
+
+    fn press_button_of(&mut self, app: &str, button: u32) {
+        let found = self.wait_for(app);
         let (x, y, width, height): (i32, i32, i32, i32) =
             accessible(&self.atspi, &found, "org.a11y.atspi.Component")
                 .and_then(|component| component.call("GetExtents", &(WINDOW_COORDINATES,)))
@@ -114,6 +134,12 @@ fn a_taskbar_press_brings_forward_only_its_own_app_and_never_holds_the_keyboard(
     scene.press_button_of(READER, BTN_RIGHT);
     roundtrip(&mut scene.server, &mut [&mut editor, &mut reader]);
     assert!(!editor.keyboard_focus_on(0), "the menu has the keyboard");
+    let show_windows = scene.wait_for("Show Windows");
+    let names = scene.names_beside(&show_windows);
+    assert!(
+        !names.iter().any(|name| name.contains(READER)),
+        "the menu names the app's windows: {names:?}"
+    );
     chord(&mut scene.server, &[KEY_ESC]);
     scene.pass(SETTLED);
     roundtrip(&mut scene.server, &mut [&mut editor, &mut reader]);

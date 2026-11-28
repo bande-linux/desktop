@@ -545,7 +545,12 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                         set_airplane_mode(on),
                     );
                     if !done {
-                        updates.send(Update::Airplane(airplane_mode().unwrap_or_default()));
+                        match airplane_mode() {
+                            Ok(on) => {
+                                updates.send(Update::Airplane(on));
+                            }
+                            Err(error) => tracing::warn!("cannot read airplane mode: {error}"),
+                        }
                     }
                     done
                 }

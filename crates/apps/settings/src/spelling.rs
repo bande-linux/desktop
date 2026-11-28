@@ -250,12 +250,11 @@ fn follow_commands(proxy: &Proxy<'_>, receiver: &Receiver<SpellingCommand>, upda
     let mut state = SpellingState::default();
     let mut offers = BTreeMap::new();
     while let Ok(first) = receiver.recv() {
-        let mut commands: Vec<SpellingCommand> = std::iter::once(first)
-            .chain(receiver.try_iter())
-            .filter(|command| *command != SpellingCommand::Read)
-            .collect();
-        if commands.is_empty() {
-            commands.push(SpellingCommand::Read);
+        let mut commands = Vec::new();
+        for command in std::iter::once(first).chain(receiver.try_iter()) {
+            if command != SpellingCommand::Read || commands.is_empty() {
+                commands.push(command);
+            }
         }
         for command in commands {
             if let SpellingCommand::GetDictionary(language) = &command {

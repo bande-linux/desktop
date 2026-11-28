@@ -451,7 +451,7 @@ impl NetworkManager {
     /// Whether Wi-Fi is on, which it cannot be while a switch or key on the computer turns it off.
     pub fn wifi_enabled(&self) -> Result<bool> {
         let manager = self.manager()?;
-        Ok(manager.wireless_enabled()? && !self.wifi_switched_off()?)
+        Ok(manager.wireless_enabled()? && manager.wireless_hardware_enabled()?)
     }
 
     /// Whether a switch or key on the computer turns Wi-Fi off.

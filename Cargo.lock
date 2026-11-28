@@ -497,6 +497,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-agentd"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-files-intents",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-notes",
+ "bande-test-bus",
+ "bande-xdg",
+ "blocking",
+ "jiff",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-app"
 version = "0.2.0"
 dependencies = [

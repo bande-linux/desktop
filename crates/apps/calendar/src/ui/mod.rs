@@ -1616,7 +1616,11 @@ impl CalendarView {
         let Ok((reverse, day)) = self.library.at_once(|library| {
             let mut reverse = Vec::new();
             let mut day = None;
-            for snapshot in snapshots.into_iter().rev() {
+            let (kept, removed): (Vec<_>, Vec<_>) = snapshots
+                .into_iter()
+                .rev()
+                .partition(|snapshot| snapshot.data.is_some());
+            for snapshot in kept.into_iter().chain(removed) {
                 let Some(calendar) = library.calendar_index(&snapshot.calendar) else {
                     continue;
                 };

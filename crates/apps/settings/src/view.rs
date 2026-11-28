@@ -2233,7 +2233,11 @@ impl SettingsView {
                     self.commands.push(Command::Agents(AgentsCommand::Refresh));
                 }
             }
-            PaneId::Agents => self.commands.push(Command::Agents(AgentsCommand::Refresh)),
+            PaneId::Agents => {
+                self.commands.push(Command::Agents(AgentsCommand::Refresh));
+                self.commands
+                    .push(Command::Activity(ActivityCommand::Refresh));
+            }
             PaneId::Apps => {
                 self.commands.push(Command::Login(LoginCommand::Refresh));
                 self.commands

@@ -9,10 +9,10 @@ use crate::agents::{Agent, handle};
 use crate::{Broker, Run};
 
 const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
-const SANDBOX: &str = "/usr/bin/bande-agent";
+pub(crate) const SANDBOX: &str = "/usr/bin/bande-agent";
 const TERMINAL: &str = "/usr/bin/bande-terminal";
 const SHELL: &str = "/bin/sh";
-const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
+const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
 
 #[zbus::proxy(

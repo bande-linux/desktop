@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bande_l10n::tr;
@@ -10,22 +10,20 @@ use crate::agents::Agent;
 use crate::sets::{Level, SETS};
 use crate::{Broker, PATH, folders, locked, log, socket, start};
 
-const SANDBOX_PROGRAM: &str = "bande-agent";
 const MOST_LOGGED: usize = 1000;
 
 struct Agents(Arc<Broker>);
 
 /// The program behind a caller, if it runs as one of the person's own, outside any sandbox.
-fn program(bus: &zbus::blocking::Connection, sender: &str) -> Option<(u32, String)> {
+fn program(bus: &zbus::blocking::Connection, sender: &str) -> Option<(u32, PathBuf)> {
     let name = zbus::names::BusName::try_from(sender.to_owned()).ok()?;
     let process = bande_bus::connected_process(bus, name).ok()??;
     let root = format!("/proc/{}", process.pid);
     let same = std::fs::read_link(format!("{root}/ns/mnt")).ok()?
         == std::fs::read_link("/proc/self/ns/mnt").ok()?;
-    let sandboxed = std::path::Path::new(&format!("{root}/root/.flatpak-info")).exists();
+    let sandboxed = Path::new(&format!("{root}/root/.flatpak-info")).exists();
     let executable = std::fs::read_link(format!("{root}/exe")).ok()?;
-    let name = executable.file_name()?.to_string_lossy().into_owned();
-    (same && !sandboxed).then_some((process.pid, name))
+    (same && !sandboxed).then_some((process.pid, executable))
 }
 
 fn refused() -> fdo::Error {
@@ -64,7 +62,7 @@ fn shown(agent: &Agent, connected: bool) -> Json {
 }
 
 impl Agents {
-    async fn admit(&self, header: &Header<'_>) -> fdo::Result<(u32, String)> {
+    async fn admit(&self, header: &Header<'_>) -> fdo::Result<(u32, PathBuf)> {
         let sender = header.sender().ok_or_else(refused)?.to_string();
         let bus = self.0.session.clone();
         blocking::unblock(move || program(&bus, &sender))
@@ -75,7 +73,7 @@ impl Agents {
     async fn work<T: Send + 'static>(
         &self,
         header: &Header<'_>,
-        work: impl FnOnce(&Arc<Broker>, (u32, String)) -> Result<T, String> + Send + 'static,
+        work: impl FnOnce(&Arc<Broker>, (u32, PathBuf)) -> Result<T, String> + Send + 'static,
     ) -> fdo::Result<T> {
         let caller = self.admit(header).await?;
         let broker = Arc::clone(&self.0);
@@ -119,6 +117,7 @@ impl Agents {
     /// Stops the agent and forgets its permissions; what it did stays, under its name.
     async fn remove(&self, name: String, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         self.work(&header, move |broker, _| {
+            broker.agent(&name)?;
             broker.stop(&name);
             locked(&broker.agents).remove(&name)?;
             broker.restart(&name);
@@ -220,12 +219,21 @@ impl Agents {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<String> {
         self.work(&header, move |broker, _| {
-            let agents = locked(&broker.agents);
-            let mut entries: Vec<log::Entry> = agents
-                .list
-                .iter()
-                .filter(|agent| name.is_empty() || agent.name == name)
-                .flat_map(|agent| log::read(agents.folder(), &agent.token))
+            let folder = locked(&broker.agents).folder().to_path_buf();
+            let mut entries: Vec<log::Entry> = log::read_all(&folder)
+                .into_iter()
+                .filter(|entry| name.is_empty() || entry.agent == name)
+                .map(|mut entry| {
+                    if entry.outcome == log::Outcome::Begun
+                        && broker
+                            .calls
+                            .get(&entry.agent, &entry.id)
+                            .is_none_or(|call| call.has_ended())
+                    {
+                        entry.outcome = log::Outcome::Interrupted;
+                    }
+                    entry
+                })
                 .collect();
             entries.sort_by_key(|entry| std::cmp::Reverse(entry.made));
             entries.truncate(
@@ -251,7 +259,7 @@ impl Agents {
             .map(|sender| sender.to_string())
             .unwrap_or_default();
         let (process, program) = self.admit(&header).await?;
-        if program != SANDBOX_PROGRAM {
+        if program != Path::new(start::SANDBOX) {
             return Err(fdo::Error::AccessDenied(tr!(
                 "Only the sandbox can start a run"
             )));

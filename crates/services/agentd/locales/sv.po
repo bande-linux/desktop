@@ -316,12 +316,6 @@ msgstr "{agent} har redan 16 saker igång. Vänta på en med job."
 msgid "This has to be allowed by the person each time. Call ask instead, and wait while they are asked."
 msgstr "Detta måste tillåtas av personen varje gång. Anropa ask i stället och vänta medan personen tillfrågas."
 
-msgid "I asked you on the screen; answer there."
-msgstr "Jag frågade dig på skärmen; svara där."
-
-msgid "This is still being done."
-msgstr "Detta pågår fortfarande."
-
 msgid "Name the “job”"
 msgstr "Ange ”job”"
 
@@ -339,6 +333,12 @@ msgstr "Det finns inget att ångra"
 
 msgid "There is no tool “{tool}”. Use find, get, intents, run, ask, job or undo."
 msgstr "Det finns inget verktyg ”{tool}”. Använd find, get, intents, run, ask, job eller undo."
+
+msgid "I asked you on the screen; answer there."
+msgstr "Jag frågade dig på skärmen; svara där."
+
+msgid "This is still being done."
+msgstr "Detta pågår fortfarande."
 
 msgid "You chose Deny"
 msgstr "Du valde Neka"

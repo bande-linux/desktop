@@ -37,13 +37,24 @@ impl Call {
         asked: bool,
         references: Vec<String>,
     ) -> Arc<Self> {
+        Self::made_at(Instant::now(), agent, key, effects, asked, references)
+    }
+
+    fn made_at(
+        made: Instant,
+        agent: &str,
+        key: &str,
+        effects: Vec<String>,
+        asked: bool,
+        references: Vec<String>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             agent: agent.to_owned(),
             key: key.to_owned(),
             effects,
             references,
             asked,
-            made: Instant::now(),
+            made,
             ended: Mutex::new(None),
             done: Condvar::new(),
         })
@@ -106,13 +117,15 @@ impl Calls {
     /// before the broker ended is still known.
     pub fn from_logs(agents: &Agents) -> Self {
         let calls = Self::default();
-        let since = crate::now() - KEPT_SECONDS;
+        let now = crate::now();
         for agent in &agents.list {
-            for entry in log::read(agents.folder(), &agent.token) {
-                if entry.made < since || entry.key.is_empty() {
+            for entry in log::read(agents.folder(), &agent.token).into_iter().rev() {
+                if entry.made < now - KEPT_SECONDS || entry.key.is_empty() {
                     continue;
                 }
-                let call = Call::new(
+                let age = Duration::from_secs(u64::try_from(now - entry.made).unwrap_or(0));
+                let call = Call::made_at(
+                    Instant::now().checked_sub(age).unwrap_or_else(Instant::now),
                     &agent.name,
                     &entry.key,
                     entry.effects.clone(),

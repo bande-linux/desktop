@@ -142,6 +142,12 @@ msgstr "Frågade; inget svar"
 msgid "Asked; you chose Allow"
 msgstr "Frågade; du valde Tillåt"
 
+msgid "Asked; waiting for your answer"
+msgstr "Frågade; väntar på ditt svar"
+
+msgid "Being done"
+msgstr "Görs nu"
+
 msgid "Did not work"
 msgstr "Fungerade inte"
 

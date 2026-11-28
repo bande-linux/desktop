@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use bande_l10n::tr;
 use serde::{Deserialize, Serialize};
 
+const EXTENSION: &str = "log";
+
 /// How a logged call ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,7 +47,7 @@ pub struct Entry {
 }
 
 fn path(folder: &Path, token: &str) -> PathBuf {
-    folder.join(format!("{token}.log"))
+    folder.join(format!("{token}.{EXTENSION}"))
 }
 
 /// Adds `entry` to the agent's log, a line that replaces any earlier one with its id; the
@@ -69,6 +71,25 @@ pub fn write(folder: &Path, token: &str, entry: &Entry) -> Result<(), String> {
             error = error
         )
     })
+}
+
+/// Every agent's log, also of those that were removed, whose entries stay under their names.
+pub fn read_all(folder: &Path) -> Vec<Entry> {
+    let logs = match fs::read_dir(folder) {
+        Ok(logs) => logs,
+        Err(error) => {
+            tracing::warn!("cannot read the agents' logs: {error}");
+            return Vec::new();
+        }
+    };
+    logs.filter_map(|log| Some(log.ok()?.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == EXTENSION)
+        })
+        .filter_map(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
+        .flat_map(|token| read(folder, &token))
+        .collect()
 }
 
 /// The agent's log, the newest first.

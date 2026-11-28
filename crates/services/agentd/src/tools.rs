@@ -20,6 +20,7 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const EVERY_DOMAIN: Duration = Duration::from_secs(2);
 const ANSWER: usize = 16_000;
 const ERROR: usize = 1_000;
+const CUT_SHORTEST: usize = 64;
 const PAGE: u32 = 20;
 const MOST_PAGE: u64 = 100;
 const MOST_INTENTS: usize = 5;
@@ -212,7 +213,9 @@ fn fit(mut answer: Json) -> Json {
     }
     while size(&answer) > ANSWER {
         let over = size(&answer) - ANSWER;
-        let Some(longest) = longest_text(&mut answer) else {
+        let Some(longest) =
+            longest_text(&mut answer).filter(|longest| longest.len() > CUT_SHORTEST)
+        else {
             break;
         };
         let keep = longest.len().saturating_sub(over + 64);
@@ -951,7 +954,7 @@ impl Tools<'_> {
                 if let Err(error) = log::write(&folder, &token, &entry) {
                     tracing::warn!("the end of a plan is not logged: {error}");
                 }
-                if matches!(entry.outcome, Outcome::Denied | Outcome::Unanswered) {
+                if entry.outcome == Outcome::Denied {
                     broker.denied(&entry.agent, stopped(answered.as_ref().err()));
                 }
                 running.end(answered);
@@ -986,13 +989,7 @@ impl Tools<'_> {
         match call.wait(PATIENCE) {
             Some(Ok(answer)) => Ok(answer),
             Some(Err(refusal)) => Err(refusal.into()),
-            None => {
-                let (state, say) = match call.asked {
-                    true => ("waiting", tr!("I asked you on the screen; answer there.")),
-                    false => ("running", tr!("This is still being done.")),
-                };
-                Ok(json!({ "state": state, "job": handle, "say": say }))
-            }
+            None => Ok(pending(handle, call)),
         }
     }
 
@@ -1013,9 +1010,13 @@ impl Tools<'_> {
             return Ok(None);
         }
         match call.wait(Duration::ZERO) {
-            None => Ok(Some(
-                json!({ "state": "running", "job": handle, "repeated": true }),
-            )),
+            None => {
+                let mut answer = pending(&handle, &call);
+                if let Some(fields) = answer.as_object_mut() {
+                    fields.insert("repeated".to_owned(), Json::Bool(true));
+                }
+                Ok(Some(answer))
+            }
             Some(Ok(mut answer)) => {
                 if let Some(fields) = answer.as_object_mut() {
                     fields.insert("repeated".to_owned(), Json::Bool(true));
@@ -1122,6 +1123,14 @@ impl Tools<'_> {
             json!({ "tool": tool, "arguments": call })
         })
     }
+}
+
+fn pending(handle: &str, call: &Call) -> Json {
+    let (state, say) = match call.asked {
+        true => ("waiting", tr!("I asked you on the screen; answer there.")),
+        false => ("running", tr!("This is still being done.")),
+    };
+    json!({ "state": state, "job": handle, "say": say })
 }
 
 fn referenced(definition: &Definition, given: &Map<String, Json>) -> Vec<String> {

@@ -230,8 +230,12 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
             installed: true,
             ..AgentsState::default()
         }));
-        let Ok(agents) = Proxy::new(&session, BUS, PATH, BUS) else {
-            return;
+        let agents = match Proxy::new(&session, BUS, PATH, BUS) {
+            Ok(agents) => agents,
+            Err(error) => {
+                updates.send(Update::PaneFailed(PaneId::Agents, said_of(&error)));
+                return;
+            }
         };
         let mut following = false;
         while let Ok(first) = receiver.recv() {
@@ -419,6 +423,7 @@ impl SettingsView {
 
     pub(crate) fn ask_new_agent(&mut self, asking: bool) {
         self.new_agent = asking.then(NewAgent::default);
+        self.agent_wanted = None;
         self.focus_next = Some(Anchor::Item(if asking { NEW_NAME } else { ADD }.to_owned()));
     }
 
@@ -436,7 +441,7 @@ impl SettingsView {
     }
 
     pub(crate) fn add_agent(&mut self) {
-        let Some(form) = self.new_agent.take() else {
+        let Some(form) = self.new_agent.clone() else {
             return;
         };
         self.clear_failure();
@@ -453,12 +458,12 @@ impl SettingsView {
 
     /// Opens the page of an agent once it is listed, after it was added.
     pub(crate) fn take_agents(&mut self, state: AgentsState) {
-        let wanted = self.agent_wanted.take();
-        if let Some(name) = wanted {
-            match state.agents.iter().any(|agent| agent.name == name) {
-                true => self.open_agent(name),
-                false => self.agent_wanted = Some(name),
-            }
+        if let Some(name) = self.agent_wanted.clone()
+            && state.agents.iter().any(|agent| agent.name == name)
+        {
+            self.agent_wanted = None;
+            self.new_agent = None;
+            self.open_agent(name);
         }
         if let Some(Detail::Agent(name)) = &self.detail
             && !state.agents.iter().any(|agent| &agent.name == name)
@@ -630,11 +635,11 @@ impl SettingsView {
         let how = match (entry.asked, entry.outcome.as_str()) {
             (true, "denied") => Some(tr!("Asked; you chose Deny")),
             (true, "unanswered") => Some(tr!("Asked; not answered")),
-            (true, "done" | "failed") => Some(tr!("Asked; you chose Allow")),
+            (true, "done") => Some(tr!("Asked; you chose Allow")),
+            (true, "begun") => Some(tr!("Asked; waiting for your answer")),
+            (_, "begun") => Some(tr!("Being done")),
             (_, "failed") => Some(tr!("Did not work")),
-            (_, "begun" | "interrupted") => {
-                Some(tr!("Stopped while it worked; it may be done in part"))
-            }
+            (_, "interrupted") => Some(tr!("Stopped while it worked; it may be done in part")),
             _ => None,
         };
         let detail = [with_agent.then(|| entry.agent.clone()), how, Some(when)]

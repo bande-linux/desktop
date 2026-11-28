@@ -273,7 +273,7 @@ Last-Update: 2026-11-25
  #ifdef MOZ_NORMANDY
 --- /dev/null
 +++ b/browser/components/BandeApp.sys.mjs
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,145 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -281,6 +281,8 @@ Last-Update: 2026-11-25
 +const lazy = {};
 +
 +ChromeUtils.defineESModuleGetters(lazy, {
++  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
++  Downloads: "resource://gre/modules/Downloads.sys.mjs",
 +  PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 +  SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
 +  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -342,7 +344,14 @@ Last-Update: 2026-11-25
 +    if (this._sessionEnding) {
 +      this._sessionEnding = false;
 +      this._quitKeepingWindows();
-+      return;
++    } else {
++      this._quitAsking().catch(console.error);
++    }
++  },
++
++  async _quitAsking() {
++    if (!lazy.BrowserWindowTracker.getTopWindow() && (await this._isDownloading())) {
++      await lazy.BrowserWindowTracker.promiseOpenWindow();
 +    }
 +    const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(
 +      Ci.nsISupportsPRBool
@@ -351,6 +360,11 @@ Last-Update: 2026-11-25
 +    if (!cancel.data) {
 +      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
 +    }
++  },
++
++  async _isDownloading() {
++    const list = await lazy.Downloads.getList(lazy.Downloads.ALL);
++    return (await list.getAll()).some(download => !download.stopped);
 +  },
 +
 +  _quitKeepingWindows() {

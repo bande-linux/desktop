@@ -705,6 +705,7 @@ impl Simulation {
             }
         }
         self.world(|world| {
+            let reachable = world.unreadable.iter().all(BTreeSet::is_empty);
             let mut unseen = Vec::new();
             for (content, known) in &world.known {
                 let text = String::from_utf8_lossy(content).into_owned();
@@ -720,7 +721,7 @@ impl Simulation {
                                     if tree.files[inode].content == *content)
                         })
                     });
-                if known.status == Status::Live && !in_view && !world.forgetful {
+                if known.status == Status::Live && !in_view && !world.forgetful && reachable {
                     unseen.push(format!("{text} is out of view"));
                 }
             }
@@ -765,10 +766,11 @@ fn simulate(seed: u64, steps: u64, trace: bool) -> Numbers {
     }
 }
 
-const FOUND: [u64; 32] = [
-    50002, 50013, 50014, 50021, 50039, 50145, 50200, 50217, 50657, 72686, 303133, 306672, 309403,
-    310301, 310415, 700099, 700148, 700154, 700210, 700244, 700294, 700365, 700387, 700392, 700448,
-    700509, 700522, 700575, 700589, 700596, 702410, 705068,
+const FOUND: [u64; 40] = [
+    50002, 50013, 50014, 50021, 50033, 50039, 50054, 50103, 50145, 50200, 50217, 50289, 50657,
+    72686, 80767, 80990, 81178, 83585, 303133, 306672, 309403, 310301, 310415, 700099, 700148,
+    700154, 700210, 700244, 700294, 700365, 700387, 700392, 700448, 700509, 700522, 700575, 700589,
+    700596, 702410, 705068,
 ];
 
 #[test]

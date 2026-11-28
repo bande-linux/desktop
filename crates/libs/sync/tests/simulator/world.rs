@@ -1335,7 +1335,7 @@ impl World {
         self.may_reach(SERVER, from)?;
         self.may_reach(SERVER, to)?;
         if within(to, &format!("{OWN}/deleted"))
-            && self.server.inode(from).is_some()
+            && self.is_steady(actor, SERVER, from)
             && self.is_steady(actor, actor, from)
         {
             self.violate(format!("{actor} removed {from} there, which is here"));

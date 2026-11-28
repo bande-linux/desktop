@@ -7,6 +7,7 @@ use async_lock::Mutex as AsyncMutex;
 use futures_lite::StreamExt;
 use oo7::Secret;
 use oo7::file::UnlockedItem;
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -285,7 +286,10 @@ impl Daemon {
         self.counter.fetch_add(1, Ordering::Relaxed)
     }
 
-    pub async fn serve(self: &Arc<Self>, connection: &Connection) -> zbus::Result<()> {
+    pub async fn serve(
+        self: &Arc<Self>,
+        connection: &Connection,
+    ) -> zbus::Result<RequestNameReply> {
         if self.connection.set(connection.clone()).is_err() {
             return Err(zbus::Error::Failure(
                 "the keyring is already serving".to_owned(),
@@ -323,9 +327,8 @@ impl Daemon {
         self.sync().await;
         self.watch_peers(connection).await?;
         connection
-            .request_name_with_flags(BUS_NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into())
-            .await?;
-        Ok(())
+            .request_name_with_flags(BUS_NAME, RequestNameFlags::ReplaceExisting.into())
+            .await
     }
 
     async fn register_collection(self: &Arc<Self>, name: &str) -> zbus::Result<()> {

@@ -7,12 +7,15 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bande_secrets::pam;
-use bande_secrets::service::{Daemon, SERVICE_PATH, WireSecret, collection_path, item_path};
+use bande_secrets::service::{
+    BUS_NAME, Daemon, SERVICE_PATH, WireSecret, collection_path, item_path,
+};
 use bande_secrets::store::{CREATOR, SHARED, Store};
+use bande_secrets::{pam, queue};
 use bande_test_bus::SessionBus;
 use oo7::{Key, Secret, crypto};
 use zbus::blocking::Connection;
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const SERVICE: &str = "org.freedesktop.Secret.Service";
@@ -156,7 +159,11 @@ fn another_apps_item(home: &Path, shared_with: &str) -> OwnedObjectPath {
     item_path("login", 1)
 }
 
-fn serve(bus: &SessionBus, home: &Path, prompter: PathBuf) -> (Arc<Daemon>, zbus::Connection) {
+fn start(
+    bus: &SessionBus,
+    home: &Path,
+    prompter: PathBuf,
+) -> (Arc<Daemon>, zbus::Connection, RequestNameReply) {
     async_io::block_on(async {
         let daemon = Daemon::new(Store::load(home.to_path_buf()).await, prompter);
         let connection = zbus::connection::Builder::address(bus.address())
@@ -164,9 +171,58 @@ fn serve(bus: &SessionBus, home: &Path, prompter: PathBuf) -> (Arc<Daemon>, zbus
             .build()
             .await
             .unwrap();
-        daemon.serve(&connection).await.unwrap();
-        (daemon, connection)
+        let reply = daemon.serve(&connection).await.unwrap();
+        (daemon, connection, reply)
     })
+}
+
+fn serve(bus: &SessionBus, home: &Path, prompter: PathBuf) -> (Arc<Daemon>, zbus::Connection) {
+    let (daemon, connection, reply) = start(bus, home, prompter);
+    assert_eq!(reply, RequestNameReply::PrimaryOwner);
+    (daemon, connection)
+}
+
+fn owner(client: &Connection) -> String {
+    zbus::blocking::fdo::DBusProxy::new(client)
+        .unwrap()
+        .get_name_owner(BUS_NAME.try_into().unwrap())
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn the_keyring_waits_behind_a_program_that_keeps_the_name_and_takes_it_from_one_that_lets_it_go() {
+    let bus = SessionBus::start().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let keeper = bus.connect().unwrap();
+    keeper
+        .request_name_with_flags(BUS_NAME, RequestNameFlags::DoNotQueue.into())
+        .unwrap();
+    let (_daemon, connection, reply) = start(&bus, home.path(), PathBuf::from("/nonexistent"));
+    assert_eq!(reply, RequestNameReply::InQueue);
+    let client = bus.connect().unwrap();
+    assert_eq!(owner(&client), keeper.unique_name().unwrap().as_str());
+    let waiting = connection.clone();
+    let waited = std::thread::spawn(move || async_io::block_on(queue::wait_for_name(&waiting)));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(
+        !waited.is_finished(),
+        "the keyring waits while the name is kept"
+    );
+    keeper.release_name(BUS_NAME).unwrap();
+    waited.join().unwrap().unwrap();
+    assert_eq!(owner(&client), connection.unique_name().unwrap().as_str());
+    plain_session(&client);
+
+    let bus = SessionBus::start().unwrap();
+    let yielding = bus.connect().unwrap();
+    yielding
+        .request_name_with_flags(BUS_NAME, RequestNameFlags::AllowReplacement.into())
+        .unwrap();
+    let (_daemon, connection, reply) = start(&bus, home.path(), PathBuf::from("/nonexistent"));
+    assert_eq!(reply, RequestNameReply::PrimaryOwner);
+    let client = bus.connect().unwrap();
+    assert_eq!(owner(&client), connection.unique_name().unwrap().as_str());
 }
 
 fn answer_prompt(client: &Connection, prompt: OwnedObjectPath) -> (bool, OwnedValue) {

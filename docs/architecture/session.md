@@ -344,12 +344,26 @@ UI.
   is activated as before. The login socket is in `sockets.target` because PAM opens the session
   before `bande-session.target` starts. When the socket starts it and logind lists no session of
   the user whose `Desktop` is `bande` (`pam_systemd` registers the session first, as its
-  pam-auth-update profile sorts before `bande-secrets`), it stays off the bus: it answers the
+  pam-auth-update profile sorts before `libpam-bande-secrets`), it stays off the bus: it answers the
   waiting login messages, following a password change but unlocking nothing, and exits.
+- In a Bande session it owns the name before anything else can ask for it: its PAM module
+  answers only once the daemon has asked for the name, and runs before GNOME Keyring's
+  (`pam-auth-update` orders profiles of one priority by name, descending: `systemd`,
+  `libpam-bande-secrets`, `gnome-keyring`), so GNOME Keyring, started by its own PAM module, its
+  socket, `graphical-session-pre.target` or D-Bus activation, finds the name taken, logs "another
+  secret service is running" and waits in the queue. The daemon asks with `ReplaceExisting` and
+  without `DoNotQueue` or `AllowReplacement`: nothing can take the name from it, and it takes the
+  name from an owner that allows it. GNOME Keyring 51 does not, so when it already owns the name
+  (started by hand or by an app before the session, or after Bande's keyring stopped), the daemon
+  keeps running and serving login messages in the bus queue, logs it, posts one notification
+  naming the program and telling the person to sign out and in again, and takes the name when
+  that program quits; it never fails or restarts for it (`Type=exec`), so no crash report is made.
+  A restart of the daemon in a session where GNOME Keyring waits in the queue hands it the name,
+  so the package's upgrade restarts nothing.
 - Keyrings are oo7's v1 files in `~/.local/share/bande/keyrings/v1/<name>.keyring` (written 0600
   through a temporary file): `login` (alias `default`), the in-memory `session`, and any an app
   creates. GNOME Keyring's files are not read.
-- `libpam-bande-secrets` (pam-auth-update profile `bande-secrets`, beside GNOME Keyring's own):
+- `libpam-bande-secrets` (pam-auth-update profile `libpam-bande-secrets`, beside GNOME Keyring's own):
   `auth` keeps the typed password, `session` hands it to the daemon over
   `/run/user/<uid>/bande-secrets/pam` only when PAM's `XDG_SESSION_DESKTOP` is `bande` or its
   `XDG_CURRENT_DESKTOP` names `X-Bande`, as every display manager sets them for `pam_systemd` (the

@@ -358,8 +358,10 @@ UI.
   keeps running and serving login messages in the bus queue, logs it, posts one notification
   naming the program and telling the person to sign out and in again, and takes the name when
   that program quits; it never fails or restarts for it (`Type=exec`), so no crash report is made.
-  A restart of the daemon in a session where GNOME Keyring waits in the queue hands it the name,
-  so the package's upgrade restarts nothing.
+  A restart would lock the login keyring and hand the name to a GNOME Keyring waiting in the
+  queue, so the service and its socket refuse a manual stop (`RefuseManualStop=yes`), which also
+  keeps `dh_installsystemduser`'s upgrade from restarting them: a new version runs from the next
+  sign-in.
 - Keyrings are oo7's v1 files in `~/.local/share/bande/keyrings/v1/<name>.keyring` (written 0600
   through a temporary file): `login` (alias `default`), the in-memory `session`, and any an app
   creates. GNOME Keyring's files are not read.

@@ -39,8 +39,10 @@ impl Manager {
         path("/job")
     }
 
-    fn restart_unit(&self, name: &str, mode: &str) -> OwnedObjectPath {
-        self.start_unit(name, mode)
+    fn restart_unit(&self, _name: &str, _mode: &str) -> OwnedObjectPath {
+        let running = self.0.0.load(Ordering::Relaxed);
+        self.0.0.store(running.max(PROCESS) + 1, Ordering::Relaxed);
+        path("/job")
     }
 
     fn stop_unit(&self, _name: &str, _mode: &str) -> OwnedObjectPath {

@@ -79,17 +79,16 @@ impl Clocks {
 
     fn with<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&mut State) -> Result<T, Refusal> + Clone + Send + 'static,
+        work: impl FnOnce(&mut State) -> Result<T, Refusal> + Send + 'static,
     ) -> Result<T, Refusal> {
         let loaded = program_loaded();
         if !*loaded {
             return self.on_file(work);
         }
         drop(loaded);
-        let errand = work.clone();
         let answer = self
             .main_loop
-            .run(move |program, cx| program.edit(cx, errand))?;
+            .run(move |program, cx| program.edit(cx, work))?;
         match answer {
             Some(answer) => answer,
             None => Err(Refusal::unavailable(tr!(
@@ -102,7 +101,7 @@ impl Clocks {
         &self,
         job: &Job,
         undo: Option<Undo>,
-        work: impl FnOnce(&mut State) -> Result<T, Refusal> + Clone + Send + 'static,
+        work: impl FnOnce(&mut State) -> Result<T, Refusal> + Send + 'static,
     ) -> Result<Done<T>, Refusal> {
         let Some(undo) = undo else {
             return self.with(work).map(Done::new);

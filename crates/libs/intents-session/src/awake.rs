@@ -17,12 +17,15 @@ const POWER: &str = "org.freedesktop.ScreenSaver";
 const POWER_PATH: &str = "/org/bande/Power";
 const KEEP_AWAKE: &str = "org.bande.Power.KeepAwake";
 
-pub fn is_awake(connection: &Connection) -> zbus::Result<bool> {
+fn main_process(connection: &Connection) -> zbus::Result<Option<u32>> {
     match systemd::main_pid(connection, UNIT) {
-        Ok(process) => Ok(process.is_some()),
-        Err(zbus::Error::MethodError(name, ..)) if name.as_str() == NO_SUCH_UNIT => Ok(false),
-        Err(error) => Err(error),
+        Err(zbus::Error::MethodError(name, ..)) if name.as_str() == NO_SUCH_UNIT => Ok(None),
+        answer => answer,
     }
+}
+
+pub fn is_awake(connection: &Connection) -> zbus::Result<bool> {
+    Ok(main_process(connection)?.is_some())
 }
 
 pub fn start(connection: &Connection) -> Result<(), Refusal> {
@@ -31,8 +34,9 @@ pub fn start(connection: &Connection) -> Result<(), Refusal> {
 
 pub fn renew(connection: &Connection) -> Result<(), Refusal> {
     held_meanwhile(connection, || {
+        let before = main_process(connection)?;
         ServiceManagerProxyBlocking::new(connection)?.restart_unit(UNIT, REPLACE)?;
-        turn(connection, true)
+        settle(connection, |process| process.is_some() && process != before)
     })
 }
 
@@ -68,8 +72,12 @@ fn turn(connection: &Connection, on: bool) -> zbus::Result<()> {
         true => manager.start_unit(UNIT, REPLACE)?,
         false => manager.stop_unit(UNIT, REPLACE)?,
     };
+    settle(connection, |process| process.is_some() == on)
+}
+
+fn settle(connection: &Connection, done: impl Fn(Option<u32>) -> bool) -> zbus::Result<()> {
     let until = Instant::now() + SETTLES;
-    while is_awake(connection)? != on {
+    while !done(main_process(connection)?) {
         if Instant::now() > until {
             return Err(zbus::Error::Failure(tr!("The service did not answer")));
         }

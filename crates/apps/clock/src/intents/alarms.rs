@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Clocks, LABEL, Labelled, State, changed, effect, formats, gone, id, known, may_add, plan,
-    reference, unsaved,
+    reference,
 };
 
 const TIME: &str = "time";
@@ -91,7 +91,7 @@ pub struct CreateAlarm {
 }
 
 /// Change an alarm; what is absent stays as it is.
-#[derive(Clone, Intent)]
+#[derive(Intent)]
 #[intent(
     id = "clock.update_alarm",
     title = text!("Change Alarm"),
@@ -264,7 +264,7 @@ pub fn look(state: &State, alarm: &Ref<Alarm>, properties: &[String]) -> Result<
 }
 
 fn written(value: &impl Serialize) -> Result<String, Refusal> {
-    serde_json::to_string(value).map_err(|error| unsaved(&error.into()))
+    serde_json::to_string(value).map_err(|error| Refusal::failed(error.to_string()))
 }
 
 fn read(earlier: &Text<4096>) -> Result<Vec<Field>, Refusal> {
@@ -434,7 +434,6 @@ impl Perform<Clocks> for CreateAlarm {
     }
 }
 
-#[derive(Clone)]
 pub struct Known {
     alarm: model::Alarm,
     ringing: bool,

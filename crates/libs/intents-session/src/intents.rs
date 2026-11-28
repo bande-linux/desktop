@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use bande_bus::logind::{self, ManagerProxyBlocking};
 use bande_intents::{
-    Describe, Done, Effect, Intent, Job, Limits, List, Name, Perform, Plan, Reason, Ref, Refusal,
-    Row, RowKind, Store, Text, Thing, Undo, Wanted, Words,
+    Describe, Done, Effect, Intent, Job, Limits, List, Name, Perform, Plan, Ref, Refusal, Row,
+    RowKind, Store, Text, Thing, Undo, Wanted, Words,
 };
 use bande_l10n::{text, tr};
 use bande_status::devices::battery;
@@ -250,10 +250,7 @@ impl Perform<Sessions> for Pause {
 
 fn turn(owner: &Sessions, job: &Job, (from, on): (bool, bool)) -> Result<Done<()>, Refusal> {
     if is_awake(&owner.connection)? != from {
-        return Err(Refusal::new(
-            Reason::Conflict,
-            tr!("This was changed by something else"),
-        ));
+        return Err(Refusal::conflict(tr!("This was changed by something else")));
     }
     if from == on {
         if on {

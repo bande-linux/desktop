@@ -211,7 +211,10 @@ impl Perform<Clocks> for StartTimer {
     fn prepare(self, _clocks: &Clocks, limits: &Limits) -> Result<Plan<New>, Refusal> {
         may_add(limits)?;
         let length = length(&self.length)?;
-        let label = self.label.map(|label| label.0).unwrap_or_default();
+        let label = self
+            .label
+            .map(|label| label.0.trim().to_owned())
+            .unwrap_or_default();
         let shown = length_name(length);
         let mut rows = vec![Row::new(RowKind::Text, tr!("Length"), shown.clone())];
         if !label.is_empty() {
@@ -279,7 +282,7 @@ fn turn(
     job: &Job,
     turn: Turn,
     undo: Option<Undo>,
-    work: impl FnOnce(&mut model::Timer, Duration) + Clone + Send + 'static,
+    work: impl FnOnce(&mut model::Timer, Duration) + Send + 'static,
 ) -> Result<Done<Timer>, Refusal> {
     let undo = undo.map(|undo| undo.touching(&turn.timer, &[STATE]));
     clocks.change(job, undo, move |state| {

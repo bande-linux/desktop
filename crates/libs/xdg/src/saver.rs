@@ -1,9 +1,12 @@
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, Read};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use signal_hook::consts::SIGTERM;
 
 type Change = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
@@ -189,40 +192,21 @@ pub fn finish_writes(within: Duration) {
 }
 
 /// Makes SIGTERM finish the queued writes, for at most `within`, before it ends the process as
-/// it would have. Call it before any other thread starts, so that every thread leaves SIGTERM to
-/// the one that waits for it.
+/// it would have. Programs the process starts get SIGTERM as before.
 pub fn finish_writes_on_terminate(within: Duration) -> io::Result<()> {
-    // SAFETY: an all-zero sigset_t is valid storage for sigemptyset to fill.
-    let mut terminate: libc::sigset_t = unsafe { std::mem::zeroed() };
-    // SAFETY: terminate is a valid sigset_t owned by this frame; pthread_sigmask only reads it.
-    let blocked = unsafe {
-        libc::sigemptyset(&raw mut terminate);
-        libc::sigaddset(&raw mut terminate, libc::SIGTERM);
-        libc::pthread_sigmask(libc::SIG_BLOCK, &raw const terminate, std::ptr::null_mut())
-    };
-    if blocked != 0 {
-        return Err(io::Error::from_raw_os_error(blocked));
-    }
+    let (mut asked, wake) = UnixStream::pair()?;
     thread::Builder::new()
         .name("finish writes".to_owned())
         .spawn(move || {
-            let mut signal = 0;
-            // SAFETY: terminate and signal are valid for the call; sigwait writes only signal.
-            while unsafe { libc::sigwait(&raw const terminate, &raw mut signal) } != 0 {}
-            finish_writes(within);
-            // SAFETY: restoring the default action and raising SIGTERM in this thread, where it
-            // is then unblocked, ends the process the way SIGTERM did before.
-            unsafe {
-                libc::signal(libc::SIGTERM, libc::SIG_DFL);
-                libc::pthread_sigmask(
-                    libc::SIG_UNBLOCK,
-                    &raw const terminate,
-                    std::ptr::null_mut(),
-                );
-                libc::raise(libc::SIGTERM);
+            if asked.read_exact(&mut [0]).is_err() {
+                return;
             }
-        })
-        .map(drop)
+            finish_writes(within);
+            if let Err(error) = signal_hook::low_level::emulate_default_handler(SIGTERM) {
+                tracing::warn!("cannot end as SIGTERM asked: {error}");
+            }
+        })?;
+    signal_hook::low_level::pipe::register(SIGTERM, wake).map(drop)
 }
 
 impl Drop for Saver {
@@ -322,6 +306,9 @@ mod tests {
         std::fs::create_dir(&locked).expect("folder");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500))
             .expect("read-only folder");
+        if std::fs::write(locked.join("probe"), "").is_ok() {
+            return;
+        }
         let file = locked.join("app.conf");
         let saver = Saver::of(&file);
         saver.change(|text| format!("{text}a = 1\n"));

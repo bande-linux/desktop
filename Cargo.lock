@@ -781,6 +781,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2462,8 +2463,8 @@ dependencies = [
  "bande-packages",
  "bande-volumes",
  "bande-watch",
- "libc",
  "rustix 1.1.6",
+ "signal-hook",
  "tempfile",
  "tracing",
  "zbus",

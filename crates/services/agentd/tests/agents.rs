@@ -203,6 +203,13 @@ fn a_person_adds_an_agent_gives_it_notes_and_a_folder_sees_what_it_did_and_undoe
         .call("run", json!({ "intent": "files.create_folder", "arguments": { "name": "Drafts", "within": plans } }))
         .unwrap();
     assert!(at("Projects/Plans/Drafts").is_dir());
+    let used = agent
+        .call(
+            "run",
+            json!({ "intent": "files.compute_usage", "arguments": { "within": plans } }),
+        )
+        .unwrap();
+    assert!(used["value"].is_array(), "{used}");
 
     let person = Client::new(&settings);
     let private = person
@@ -255,7 +262,12 @@ fn a_person_adds_an_agent_gives_it_notes_and_a_folder_sees_what_it_did_and_undoe
         .collect();
     assert_eq!(
         done,
-        ["files.create_folder", "notes.create", "notes.create"]
+        [
+            "files.compute_usage",
+            "files.create_folder",
+            "notes.create",
+            "notes.create"
+        ]
     );
 
     let receipts = person.all_receipts(&manifests);

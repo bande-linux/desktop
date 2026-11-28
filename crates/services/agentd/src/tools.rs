@@ -651,15 +651,11 @@ impl Tools<'_> {
             .effects
             .iter()
             .any(|effect| ASKED.contains(effect));
-        let tool = match (definition.only_reads(), asked) {
-            (true, _) => verb(id),
-            (false, false) => "run",
-            (false, true) => "ask",
+        let tool = match asked {
+            false => "run",
+            true => "ask",
         };
-        let arguments = match tool {
-            "find" | "get" => json!({}),
-            _ => json!({ "intent": id, "arguments": {} }),
-        };
+        let arguments = json!({ "intent": id, "arguments": {} });
         json!({
             "id": id,
             "title": manifest.label(&definition.title),
@@ -804,7 +800,7 @@ impl Tools<'_> {
         let (manifest, definition) = self.definition(id)?;
         let of = domain(id);
         self.permitted(of)?;
-        if definition.only_reads() {
+        if definition.only_reads() && matches!(verb(id), "find" | "get") {
             let mut reading = Map::new();
             return match verb(id) {
                 "get" => {

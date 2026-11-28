@@ -16,6 +16,7 @@ pub struct Outcome {
     pub conflicts: Vec<String>,
     pub copies: Vec<KeptCopy>,
     pub refused: Vec<(String, u16)>,
+    pub shared: Option<bool>,
     pub error: Option<Error>,
 }
 
@@ -97,6 +98,7 @@ pub fn sync_book(client: &Client, book: &Book) -> Result<Outcome, Error> {
             .iter()
             .map(|refused| (name_of(&refused.data), refused.status))
             .collect(),
+        shared: synced.shared,
         error: synced.error,
     })
 }
@@ -110,6 +112,9 @@ pub fn apply(library: &mut Library, outcome: Outcome) -> Applied {
     let book = &mut library.books[index];
     book.info.ctag = outcome.ctag;
     book.info.sync_token = outcome.sync_token;
+    if let Some(shared) = outcome.shared {
+        book.info.shared = shared;
+    }
     let moved = merge(
         &mut book.cards,
         &outcome.removed,

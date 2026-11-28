@@ -5,9 +5,11 @@
 mod carddav;
 mod client;
 mod http;
+mod keeper;
 pub mod offer;
 mod store;
 mod sync;
+mod trash;
 pub mod xml;
 
 pub use carddav::{FoundAddressBooks, RemoteAddressBook};
@@ -16,8 +18,10 @@ pub use client::{
     mail_address,
 };
 pub use http::{Credentials, Error, Response, join, same_resource};
-pub use store::{href_for, new_uid, read_or_set_aside};
+pub use keeper::{Keeper, Kept, Lock};
+pub use store::{References, href_for, new_uid, read_or_set_aside};
 pub use sync::{
     Applied, Cached, Conflict, KeptCopy, Local, Outcome, Pending, Refused, Sent, Upsert, merge,
     sync_collection,
 };
+pub use trash::{Removed, Trash};

@@ -74,6 +74,8 @@ pub struct Editor {
     pub groups: Vec<String>,
     given: WidgetId,
     family: WidgetId,
+    nickname: WidgetId,
+    related: WidgetId,
     organisation: WidgetId,
     title: WidgetId,
     emails: Vec<(WidgetId, WidgetId)>,
@@ -143,6 +145,8 @@ impl Editor {
             groups,
             given: WidgetId::next(),
             family: WidgetId::next(),
+            nickname: WidgetId::next(),
+            related: WidgetId::next(),
             organisation: WidgetId::next(),
             title: WidgetId::next(),
             emails: Vec::new(),
@@ -205,6 +209,7 @@ impl Editor {
         };
         self.given = text_line(&mut lines, tr!("First name"), &contact.name.given);
         self.family = text_line(&mut lines, tr!("Last name"), &contact.name.family);
+        self.nickname = text_line(&mut lines, tr!("Nickname"), &contact.nickname);
         self.organisation = text_line(&mut lines, tr!("Organization"), &contact.organisation);
         self.title = text_line(&mut lines, tr!("Job title"), &contact.title);
         lines.push(FormLine::Heading(tr!("Email")));
@@ -277,6 +282,11 @@ impl Editor {
                 boxed(Pair::new(boxed(day), DAY_WIDTH, boxed(year))),
             )),
         ));
+        self.related = text_line(
+            &mut lines,
+            tr!("Related people"),
+            &contact.related.join(", "),
+        );
         self.group_field = text_line(&mut lines, tr!("Groups"), &listed_groups(&self.groups));
         if self.key.is_none() && self.books.len() > 1 {
             let names: Vec<String> = self.books.iter().map(|(_, name)| name.clone()).collect();
@@ -380,6 +390,15 @@ impl Editor {
         }
         contact.name.given = given;
         contact.name.family = family;
+        contact.nickname = text(self.nickname);
+        let related = text(self.related);
+        if related != self.base.related.join(", ") {
+            contact.related = related
+                .split(',')
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .collect();
+        }
         contact.organisation = text(self.organisation);
         contact.title = text(self.title);
         contact.emails = labelled(&self.emails, false);

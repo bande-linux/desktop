@@ -277,19 +277,24 @@ impl Documents {
                 "Writing this document back would lose part of it"
             )));
         }
-        if kind == Kind::Rtf
-            && let Some(rich) = &loaded.rich
-            && encode(
+        let again = loaded.rich.as_ref().map(|rich| {
+            encode(
                 &Content::Rich(rich.clone()),
                 kind,
                 loaded.encoding,
                 loaded.line_ending,
                 &name,
             )
-            .ok()
-            .as_ref()
-                != Some(&earlier)
-        {
+        });
+        let whole = match (kind, again) {
+            (Kind::Rtf, Some(Ok(again))) => again == earlier,
+            (Kind::Docx | Kind::Odt, Some(Ok(again))) => parts_of(&earlier)
+                .zip(parts_of(&again))
+                .is_some_and(|(had, has)| had.is_subset(&has)),
+            (Kind::Plain | Kind::Markdown, _) => true,
+            _ => false,
+        };
+        if !whole {
             return Err(Refusal::conflict(tr!(
                 "Writing this document back would lose part of it"
             )));
@@ -305,6 +310,11 @@ impl Documents {
             }),
             (edit, _) => edit,
         };
+        if let Edit::Append(body) = &edit
+            && body.text.trim().is_empty()
+        {
+            return Err(Refusal::invalid("body", vec![tr!("text")]));
+        }
         let content = match loaded.rich.filter(|_| kind != Kind::Markdown) {
             Some(rich) => {
                 let (rich, count) = edit.apply(&rich);
@@ -446,9 +456,18 @@ enum Placed {
     InWindow,
 }
 
+fn parts_of(package: &[u8]) -> Option<std::collections::BTreeSet<String>> {
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(package)).ok()?;
+    archive
+        .file_names()
+        .map(|name| name.ok().map(std::borrow::Cow::into_owned))
+        .collect()
+}
+
 fn plain(source: &str) -> String {
     source
         .replace("\r\n", "\n")
+        .replace('\r', "\n")
         .chars()
         .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
         .collect()
@@ -482,16 +501,10 @@ impl Perform<Documents> for Create {
 
     fn prepare(self, owner: &Documents, limits: &Limits) -> Result<Plan<Making>, Refusal> {
         let (name, kind) = named(&self.name.0, self.format)?;
-        let body = self
-            .body
-            .as_ref()
-            .map(|body| markdown::read_sanitised(&body.0))
-            .unwrap_or_default();
+        let body = self.body.as_ref().map_or("", |body| body.0.as_str());
         let content = match kind {
-            Kind::Plain => Content::Plain(Arc::new(plain(
-                self.body.as_ref().map_or("", |body| body.0.as_str()),
-            ))),
-            _ => Content::Rich(body),
+            Kind::Plain => Content::Plain(Arc::new(plain(body))),
+            _ => Content::Rich(markdown::read_sanitised(body)),
         };
         let bytes =
             encode(&content, kind, TextEncoding::UTF8, LineEnding::Lf, &name).map_err(unwritten)?;
@@ -577,7 +590,7 @@ impl Perform<Documents> for Append {
 
     fn prepare(self, owner: &Documents, limits: &Limits) -> Result<Plan<Editing>, Refusal> {
         let body = markdown::read_sanitised(&self.body.0);
-        if body.text.trim().is_empty() {
+        if body.text.trim().is_empty() && plain(&self.body.0).trim().is_empty() {
             return Err(Refusal::invalid("body", vec![tr!("text")]));
         }
         let editing = owner.edited(

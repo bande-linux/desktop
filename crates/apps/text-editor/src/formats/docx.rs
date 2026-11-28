@@ -23,7 +23,8 @@ const UNREAD_PARTS: [&str; 9] = [
     "word/glossary/",
 ];
 const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
-const UNREAD_MARKS: [&str; 16] = [
+const UNREAD_MARKS: [&str; 17] = [
+    "altChunk",
     "ins",
     "del",
     "moveFrom",
@@ -50,6 +51,11 @@ fn value<'a>(node: Node<'a, '_>, child: &str) -> Option<&'a str> {
         .children()
         .find(|candidate| candidate.has_tag_name((MAIN, child)))?;
     Some(found.attribute((MAIN, "val")).unwrap_or("true"))
+}
+
+fn holds_text(node: Node<'_, '_>) -> bool {
+    node.descendants()
+        .any(|descendant| descendant.has_tag_name((MAIN, "t")))
 }
 
 fn on(node: Node<'_, '_>, child: &str) -> Option<bool> {
@@ -150,6 +156,7 @@ impl Reader {
 
     fn inline(&mut self, node: Node<'_, '_>, base: &TextAttributes, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children().filter(Node::is_element) {
@@ -169,7 +176,7 @@ impl Reader {
                                 self.lossy = true;
                                 self.builder.text("[image]", &attributes);
                             }
-                            _ => {}
+                            _ => self.lossy |= holds_text(piece),
                         }
                     }
                 }
@@ -191,13 +198,14 @@ impl Reader {
                 "ins" | "smartTag" | "sdt" | "sdtContent" | "fldSimple" => {
                     self.inline(child, base, depth + 1)
                 }
-                _ => {}
+                _ => self.lossy |= holds_text(child),
             }
         }
     }
 
     fn body(&mut self, node: Node<'_, '_>, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children().filter(Node::is_element) {
@@ -230,7 +238,7 @@ impl Reader {
                     }
                 }
                 "sdt" | "sdtContent" | "customXml" => self.body(child, depth + 1),
-                _ => {}
+                _ => self.lossy |= holds_text(child),
             }
         }
     }

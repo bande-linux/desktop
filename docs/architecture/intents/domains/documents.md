@@ -36,6 +36,7 @@ without `formulas` a value that begins with `=`, `+`, `-` or `@` is text. Text E
 earlier content and has the files owner put the new file in its place, so the undo puts it back; a
 provider that cannot makes a copy. Text Editor changes Markdown in its source, writes `body` into plain
 text as it is written, and refuses a document it would not write back whole (`Conflict`): one with
-parts it does not read, such as headers, notes, comments, tracked changes or pictures. In a window with changes not saved, plain text is changed there as one step to undo and
+parts it does not read, such as headers, notes, comments, tracked changes or pictures, and a Word or
+OpenDocument file with parts it does not write, such as settings and themes. In a window with changes not saved, plain text is changed there as one step to undo and
 nothing is saved; rich text there, text being composed, a document still being opened and the undo
 are `Conflict`. The person opens one with `documents.open` or `files.reveal`.

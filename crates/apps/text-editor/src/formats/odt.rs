@@ -143,6 +143,7 @@ impl Reader {
 
     fn inline(&mut self, node: Node<'_, '_>, attributes: &TextAttributes, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children() {
@@ -201,6 +202,7 @@ impl Reader {
 
     fn block(&mut self, node: Node<'_, '_>, list: Option<(&[ListMarker], u8)>, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children().filter(Node::is_element) {
@@ -270,7 +272,11 @@ impl Reader {
                 "frame" => {
                     self.lossy = true;
                 }
-                _ => {}
+                _ => {
+                    self.lossy |= child.descendants().any(|node| {
+                        node.has_tag_name((TEXT, "p")) || node.has_tag_name((TEXT, "h"))
+                    })
+                }
             }
         }
     }

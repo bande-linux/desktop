@@ -48,7 +48,7 @@ within a folder outside the home folder `text` matches names only. There is no `
 and the oldest and newest in the prompt, and an agent deletes only what it was granted. A move to a
 server that has to be connected first is one plan and one prompt; a password or a new host key is
 asked by Files, of the person. Moves between volumes are jobs, and cancelling leaves each file whole
-on one side.
+on one side; a file that changes while it is copied stays where it was, and the job says so.
 
 `extract` makes one new folder and what is in it is foreign; hidden items and application launchers
 are left out, and nothing in it can be run. `within` is the folder of the archive, or of the first

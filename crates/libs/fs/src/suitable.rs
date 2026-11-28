@@ -301,8 +301,22 @@ mod tests {
             std::io::Write::write_all(&mut zip, b"milk").unwrap();
             zip.finish().unwrap().into_inner()
         };
-        assert!(at("plain.zip", &zipped(0o644)));
-        assert!(!at("runs.zip", &zipped(0o755)));
+        let tarred = |mode: u32| {
+            let mut tar = tar::Builder::new(Vec::new());
+            let mut header = tar::Header::new_gnu();
+            header.set_size(4);
+            header.set_mode(mode);
+            tar.append_data(&mut header, "notes.txt", b"milk".as_slice())
+                .unwrap();
+            tar.into_inner().unwrap()
+        };
+        for (kind, packed) in [
+            ("zip", &zipped as &dyn Fn(u32) -> Vec<u8>),
+            ("tar", &tarred),
+        ] {
+            assert!(at(&format!("plain.{kind}"), &packed(0o644)), "{kind}");
+            assert!(!at(&format!("runs.{kind}"), &packed(0o755)), "{kind}");
+        }
         std::fs::create_dir(place.path().join("folder")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", place.path().join("folder/a.txt")).unwrap();
         assert!(!suits_tree(&place.path().join("folder"), "folder").unwrap());

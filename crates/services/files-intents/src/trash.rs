@@ -14,9 +14,9 @@ use jiff::civil::DateTime;
 use crate::audience;
 use crate::change::{left_out, outermost, rows, trashing, what};
 use crate::intents::{self, DeleteTrash, File, Restore};
-use crate::reach::{Reached, Scope};
+use crate::reach::{Reached, Scope, no_file};
 use crate::store::{DOMAIN, Files, PLACE};
-use crate::tokens::Identity;
+use crate::tokens::{Identity, Seen};
 use crate::transfer::{Doing, Frozen, Stop, Taken, changed, name_of};
 
 /// Files to trash or put back.
@@ -118,7 +118,9 @@ impl Files {
                         .moved(token, &subject.at.path, place, &frozen.identity)
                         .map_err(Stop::All)?;
                 }
-                self.tokens.handled_by(token, scope.limits.agent())?;
+                if let Err(refusal) = self.tokens.handled_by(token, scope.limits.agent()) {
+                    tracing::warn!("what is in the Trash is not marked as whose it is: {refusal}");
+                }
                 Ok(())
             }
             Err(error) => {
@@ -231,7 +233,7 @@ impl Perform<Files> for Restore {
 
 /// What is to be deleted for good, as it was.
 pub struct Erasing {
-    items: Vec<(PathBuf, Identity)>,
+    items: Vec<(PathBuf, Identity, Ref<File>)>,
     scope: Scope,
 }
 
@@ -300,8 +302,15 @@ impl Perform<Files> for DeleteTrash {
             prepared: Erasing {
                 items: items
                     .into_iter()
-                    .map(|(item, metadata)| (item.path(), Identity::of(&metadata)))
-                    .collect(),
+                    .map(|(item, metadata)| {
+                        let path = item.path();
+                        let identity = Identity::of(&metadata);
+                        let file = owner
+                            .references(&[Seen::new(path.clone(), metadata)])?
+                            .pop();
+                        Ok((path, identity, file.ok_or_else(no_file)?))
+                    })
+                    .collect::<Result<_, Refusal>>()?,
                 scope,
             },
         })
@@ -309,7 +318,7 @@ impl Perform<Files> for DeleteTrash {
 
     fn perform(plan: Erasing, owner: &Files, job: &Job) -> Result<Done<()>, Refusal> {
         job.expect(Unit::Things, plan.items.len() as u64);
-        for (path, identity) in &plan.items {
+        for (path, identity, file) in &plan.items {
             if job.cancelled() {
                 break;
             }
@@ -324,7 +333,7 @@ impl Perform<Files> for DeleteTrash {
                 _ => Err(changed()),
             };
             if let Err(refusal) = erased {
-                job.failed("", refusal);
+                job.failed(file.token(), refusal);
             }
             job.advance(1);
         }

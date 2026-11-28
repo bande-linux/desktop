@@ -287,7 +287,12 @@ impl Files {
         match outcome {
             Ok(outcome) if !outcome.changes.is_empty() => {
                 if let Some(refusal) = Self::failure(&outcome) {
-                    tracing::warn!("a moved item was not removed where it was: {refusal}");
+                    match doing.job {
+                        Some(job) => job.failed(token, refusal),
+                        None => {
+                            tracing::warn!("a moved item was not removed where it was: {refusal}")
+                        }
+                    }
                 }
                 if let Some((path, identity)) = &expected {
                     self.tokens

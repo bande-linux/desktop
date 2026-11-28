@@ -392,9 +392,16 @@ impl Transfer {
             to.at.path.as_path(),
         ]))?;
         let place = subject.at.path.clone();
-        let moved = owner.shift(&subject, &to.at, &name, &doing, &|| {
-            put_back(&frozen.file, &place, made).map(Some)
+        let moved = owner.shift(&subject, &to.at, &name, &doing, &|| match subject.trashed {
+            Some(_) => trashing(&frozen.file).map(Some),
+            None => put_back(&frozen.file, &place, made).map(Some),
         })?;
+        if moved
+            && let Some(item) = &subject.trashed
+            && let Err(error) = bande_fs::forget(item)
+        {
+            tracing::warn!("cannot remove the record of what was in the Trash: {error}");
+        }
         Ok(moved.then(|| frozen.file.clone()))
     }
 }

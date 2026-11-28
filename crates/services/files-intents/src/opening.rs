@@ -411,6 +411,14 @@ impl Files {
             restore_to(&item, &target.at.path).map_err(failed)?;
             return Err(failed(error));
         }
+        let placed = held
+            .symlink_metadata()
+            .is_ok_and(|now| Identity::of(&now) == Identity::of(new));
+        if !placed {
+            rename_new(&held, temporary).map_err(failed)?;
+            restore_to(&item, &target.at.path).map_err(failed)?;
+            return Err(changed());
+        }
         self.tokens.follow(target.file.token(), new)?;
         Ok(target.file.clone())
     }

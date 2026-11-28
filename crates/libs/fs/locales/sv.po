@@ -179,3 +179,9 @@ msgstr "En mapp kan inte kopieras till sig själv."
 
 msgid "A folder can’t be moved into itself."
 msgstr "En mapp kan inte flyttas till sig själv."
+
+msgid "It changed while it was moved, so it was kept here."
+msgstr "Den ändrades medan den flyttades och fick därför ligga kvar här."
+
+msgid "The work stopped before it was finished."
+msgstr "Arbetet avbröts innan det var klart."

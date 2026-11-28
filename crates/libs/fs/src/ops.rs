@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, FileTimes, Metadata};
 use std::io::{self, Read, Write};
@@ -27,7 +28,9 @@ mod spot;
 use crate::listing::same_volume;
 use crate::naming::{alias_name, duplicate_name, keep_both_name, untitled_folder};
 use crate::partial::{Anchor, partial_path};
-use crate::trash::{Trash, TrashItem, erase, forget, remove_all, restore_to};
+use crate::trash::{
+    Pruning, Stamp, Trash, TrashItem, erase, forget, prune, remove_all, restore_to,
+};
 pub(crate) use archive::EXECUTE;
 pub use archive::{
     Contents, Format, MOST_SCANNED, Refusal, archive_contents, archive_path, can_extract,
@@ -246,6 +249,17 @@ pub struct Outcome {
     pub cancelled: bool,
 }
 
+fn broken_off() -> Report {
+    Report::Finished(Outcome {
+        failures: vec![Failure {
+            path: PathBuf::new(),
+            error: io::Error::other(tr!("The work stopped before it was finished.")),
+            no_trash: false,
+        }],
+        ..Outcome::default()
+    })
+}
+
 #[derive(Debug)]
 pub enum Report {
     Progress(Progress),
@@ -299,6 +313,7 @@ impl Job {
             skip_failures: false,
             delete_without_trash: false,
             skipped: 0,
+            copied: None,
         };
         thread::Builder::new()
             .name("file operation".to_owned())
@@ -326,7 +341,7 @@ impl Job {
             match self.reports.recv() {
                 Ok(Report::Progress(_)) => {}
                 Ok(report) => return report,
-                Err(_) => return Report::Finished(Outcome::default()),
+                Err(_) => return broken_off(),
             }
         }
     }
@@ -336,7 +351,7 @@ impl Job {
         match self.reports.recv_timeout(patience) {
             Ok(report) => Some(report),
             Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => Some(Report::Finished(Outcome::default())),
+            Err(RecvTimeoutError::Disconnected) => Some(broken_off()),
         }
     }
 
@@ -376,6 +391,7 @@ struct Worker {
     skip_failures: bool,
     delete_without_trash: bool,
     skipped: usize,
+    copied: Option<HashMap<PathBuf, Stamp>>,
 }
 
 struct Stage {
@@ -1120,6 +1136,11 @@ impl Worker {
             Ok(opened) => opened,
             Err(error) => return Ok(Err(error)),
         };
+        if let Some(copied) = &mut self.copied
+            && !matches!(item, Item::Folder(_))
+        {
+            copied.insert(source.path().to_path_buf(), Stamp::of(&metadata));
+        }
         Ok(match item {
             Item::Link(link) => symlinkat(&link, target.folder(), target.name())
                 .map_err(|error| link_refused(error.into())),
@@ -1301,7 +1322,10 @@ impl Worker {
         self.progress.items_total += items;
         self.progress.bytes_total += bytes;
         let folder = landing.target.parent().unwrap_or(Path::new("/"));
-        if !self.stage_copy(from, folder, true)? {
+        self.copied = Some(HashMap::new());
+        let staged = self.stage_copy(from, folder, true);
+        let copied = self.copied.take().unwrap_or_default();
+        if !staged? {
             return Ok(None);
         }
         let landed = self.land(landing, |worker, target| worker.resolve(from, target))?;
@@ -1312,12 +1336,22 @@ impl Worker {
             self.trouble(from, error)?;
             return Ok(Some(Change::Created(to)));
         }
-        Ok(Some(match self.attempt(from, |_| remove_all(from))? {
-            Some(()) => Change::Moved {
+        let changed = |path: &Path, stamp: Stamp| copied.get(path) != Some(&stamp);
+        let mut pruning = Pruning::new(&changed);
+        let pruned = self.attempt(from, |_| prune(from, &mut pruning));
+        for kept in std::mem::take(&mut pruning.kept) {
+            self.fail(
+                &kept,
+                io::Error::other(tr!("It changed while it was moved, so it was kept here.")),
+            );
+        }
+        pruned?;
+        Ok(Some(match pruning.removed {
+            true => Change::Moved {
                 from: from.to_path_buf(),
                 to,
             },
-            None => Change::Created(to),
+            false => Change::Created(to),
         }))
     }
 

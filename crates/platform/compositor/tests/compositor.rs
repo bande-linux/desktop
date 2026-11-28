@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bande_compositor::background;
 use bande_compositor::{
-    Compositor, KEYBOARD_MONITOR_NAME, OutputConfig, SCREEN_READER_NAME, ScreenElement,
+    Compositor, FrameClock, KEYBOARD_MONITOR_NAME, OutputConfig, SCREEN_READER_NAME, ScreenElement,
     SessionReport, UNRESPONSIVE_AFTER, serve_keyboard_monitor,
 };
 use bande_render::{OffscreenTarget, VulkanRenderer};
@@ -401,6 +401,63 @@ fn an_idle_window_is_not_drawn_again_and_still_gets_a_frame_when_it_asks() {
     let before = client.frames_done();
     client.ask_for_child_frame(child);
     expect_frame(&mut frames, &mut server, &mut client, before);
+}
+
+#[test]
+fn a_client_that_asks_for_its_next_frame_before_it_draws_gets_its_callback_in_time_to_be_shown() {
+    let refresh = Duration::from_millis(50);
+    let drawing = Duration::from_millis(20);
+    let mut server = headless(320, 240);
+    let mut client = TestClient::window(&mut server, "org.bande.FrameTest");
+    let mut frames = Frames::with_clock(FrameClock::measured(Duration::ZERO, refresh));
+    idle(&mut frames, &mut server, Duration::from_millis(200));
+    let colours = [BLUE.repeat(64 * 64), RED.repeat(64 * 64)];
+    let mut callbacks = client.frames_done();
+    client.ask_for_frame(0);
+    let mut drawing_since: Option<Instant> = None;
+    let mut committed: Option<Instant> = None;
+    let mut rendered = frames.rendered();
+    let mut waits = Vec::new();
+    let patience = Instant::now() + Duration::from_secs(20);
+    while waits.len() < 70 {
+        assert!(
+            Instant::now() < patience,
+            "the client stopped getting frames"
+        );
+        frames.draw_at(&mut server, frames.now());
+        if frames.rendered() != rendered {
+            rendered = frames.rendered();
+            if let Some(at) = committed.take() {
+                waits.push(at.elapsed());
+            }
+        }
+        if client.frames_done() > callbacks {
+            callbacks = client.frames_done();
+            client.ask_for_frame(0);
+            drawing_since = Some(Instant::now());
+        }
+        if drawing_since.is_some_and(|since| since.elapsed() >= drawing) {
+            drawing_since = None;
+            let image = ShmImage {
+                width: 64,
+                height: 64,
+                stride: 256,
+                format: Format::Xrgb8888,
+                bytes: &colours[waits.len() % 2],
+            };
+            client.commit_buffer(0, &image, (0, 0, 64, 64));
+            committed = Some(Instant::now());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let shown_at_once = waits[10..]
+        .iter()
+        .filter(|wait| **wait < refresh / 4)
+        .count();
+    assert!(
+        shown_at_once >= 6,
+        "only {shown_at_once} of 60 buffers made the next frame: {waits:?}"
+    );
 }
 
 #[test]

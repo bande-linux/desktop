@@ -435,6 +435,9 @@ impl MailView {
     }
 
     pub fn set_settings(&mut self, settings: MailSettings) {
+        if let Some(saver) = self.saver.as_ref().filter(|saver| saver.busy()) {
+            saver.save(settings.clone());
+        }
         let regroup = settings.conversations != self.settings.conversations;
         let reread = (settings.plain_text, settings.fixed_width)
             != (self.settings.plain_text, self.settings.fixed_width);
@@ -463,10 +466,6 @@ impl MailView {
             saver.save(self.settings.to_text());
         }
         self.reload();
-    }
-
-    pub fn saving_settings(&self) -> bool {
-        self.saver.as_ref().is_some_and(Saver::busy)
     }
 
     pub fn toggle_conversation(&mut self, id: MessageId) -> bool {

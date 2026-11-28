@@ -53,12 +53,13 @@ pub struct Frames {
 
 impl Frames {
     pub fn start() -> Self {
+        Self::with_clock(FrameClock::new(Duration::ZERO, REFRESH))
+    }
+
+    pub fn with_clock(clock: FrameClock) -> Self {
         Self {
             renderer: Renderer::new().expect("Vulkan renderer"),
-            schedulers: vec![FrameScheduler::new(FrameClock::new(
-                Duration::ZERO,
-                REFRESH,
-            ))],
+            schedulers: vec![FrameScheduler::new(clock)],
             start: Instant::now(),
         }
     }

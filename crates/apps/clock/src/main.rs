@@ -337,7 +337,7 @@ impl Program for ClockApp {
 
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let file = state_file();
-        let clock = Clock::load(&file);
+        let clock = Clock::load_through(&file);
         let zones = Inbox::new()?;
         follow_zone(zones.outbox());
         let bus = cx

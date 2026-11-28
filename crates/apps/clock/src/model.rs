@@ -243,10 +243,6 @@ pub fn state_file() -> PathBuf {
 }
 
 impl Clock {
-    pub fn load(file: &Path) -> Self {
-        Self::parse(&std::fs::read_to_string(file).unwrap_or_default())
-    }
-
     /// The alarms and timers as saved, with the changes still on their way to `file`.
     pub fn load_through(file: &Path) -> Self {
         match bande_xdg::Saver::of(file).read() {
@@ -259,7 +255,13 @@ impl Clock {
     }
 
     fn parse(text: &str) -> Self {
-        let saved: Saved = serde_json::from_str(text).unwrap_or_default();
+        let saved: Saved = match text {
+            "" => Saved::default(),
+            text => serde_json::from_str(text).unwrap_or_else(|error| {
+                tracing::warn!("cannot read the saved alarms and timers: {error}");
+                Saved::default()
+            }),
+        };
         let (now, boot) = (Timestamp::now(), boot_now());
         let timers = saved
             .timers

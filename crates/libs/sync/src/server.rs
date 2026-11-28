@@ -453,7 +453,7 @@ impl<'a, B: Backend> Server<'a, B> {
 
     fn put_back_folder(&self, name: &str, path: &str) -> Result<()> {
         let target = self.backend.stat(path)?;
-        if target != Some(There::Folder) {
+        if target != Some(There::Folder) || self.backend.stat(name)? != Some(There::Folder) {
             return self.put_back(name, path);
         }
         for (child, item) in self.backend.list(name)? {

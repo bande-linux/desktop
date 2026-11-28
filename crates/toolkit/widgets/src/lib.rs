@@ -2,6 +2,7 @@ mod bounded;
 mod button;
 mod checkbox;
 mod clock;
+mod closable;
 mod combo_box;
 mod context_menu;
 mod control;
@@ -48,6 +49,7 @@ pub use bounded::Bounded;
 pub use button::{BUTTON_HEIGHT, Button};
 pub use checkbox::{CHECKBOX_SIZE, CheckState, Checkbox};
 pub use clock::{FrameTime, frame_time, request_wake, set_frame_time, take_wake};
+pub use closable::Closable;
 pub use combo_box::ComboBox;
 pub use context_menu::ContextMenu;
 pub use disclosure::{DISCLOSURE_HEIGHT, Disclosure, chevron};
@@ -92,8 +94,8 @@ pub use table::{
 pub use text_field::{TEXT_FIELD_HEIGHT, TextField};
 pub use text_view::TextView;
 pub use toggle::{SWITCH_SIZE, Toggle};
-pub use tooltip::TOOLTIP_DELAY;
 use tooltip::Tooltips;
+pub use tooltip::{TOOLTIP_DELAY, TooltipCard};
 pub use type_select::TypeSelect;
 
 pub type Animated = bande_spring::Animated<Instant>;

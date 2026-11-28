@@ -152,21 +152,11 @@
       <description summary="bring one window forward">
         Shows, restores if minimized, raises and focuses the window whose
         ext_foreign_toplevel_handle_v1 identifier is given, as picking a window
-        from a Taskbar icon's menu does. The Taskbar lists the windows, their titles
-        and app ids through ext_foreign_toplevel_list_v1.
+        from the app's menus below a window's menu button does. The shell learns
+        the windows, their titles and app ids through ext_foreign_toplevel_list_v1.
       </description>
       <arg name="identifier" type="string"/>
     </request>
-
-    <event name="window_minimized">
-      <description summary="a window was minimized or restored">
-        Sent whenever the window with this ext_foreign_toplevel_handle_v1
-        identifier is minimized (1) or restored (0), and on binding for every
-        minimized window, so the Taskbar icon menu can mark minimized windows.
-      </description>
-      <arg name="identifier" type="string"/>
-      <arg name="minimized" type="uint"/>
-    </event>
 
     <event name="attention_requested">
       <description summary="an app wants the user's attention">
@@ -238,7 +228,8 @@
     <request name="show_windows">
       <description summary="open the overview">
         Opens the overview of the active workspace. With an app id it shows
-        only that app's windows on every workspace; an
+        only that app's windows on every workspace, its minimized ones in a
+        row below, and first shows the app again if it was hidden; an
         empty app id shows every window of the active workspace. Asking again
         for what is already shown closes it.
       </description>

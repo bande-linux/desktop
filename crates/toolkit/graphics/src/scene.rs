@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use resvg::{tiny_skia, usvg};
-pub use vello_cpu::peniko::Mix as Blend;
 use vello_cpu::{PixelMetadata, Pixmap};
 
 use crate::surface::{SurfaceId, SurfaceScaling};
@@ -412,16 +411,17 @@ impl Image {
     }
 }
 
-fn premultiplied(width: u16, height: u16, mut rgba: Vec<u8>) -> Option<Pixmap> {
-    if rgba.len() != usize::from(width) * usize::from(height) * 4 {
-        return None;
-    }
+pub(crate) fn premultiply(rgba: &mut [u8]) {
     for pixel in rgba.as_chunks_mut::<4>().0 {
         let alpha = u16::from(pixel[3]);
         for channel in &mut pixel[..3] {
             *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
         }
     }
+}
+
+fn premultiplied(width: u16, height: u16, mut rgba: Vec<u8>) -> Option<Pixmap> {
+    premultiply(&mut rgba);
     pixmap(width, height, rgba)
 }
 
@@ -569,10 +569,6 @@ pub enum Item {
     },
     Opacity {
         alpha: f32,
-        items: Vec<Item>,
-    },
-    Blend {
-        mode: Blend,
         items: Vec<Item>,
     },
     Transform {

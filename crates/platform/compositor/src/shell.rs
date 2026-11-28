@@ -486,7 +486,6 @@ impl GlobalDispatch<BandeShellV1, ()> for State {
         }
         shell.active_output(state.active_output.clone());
         state.announce_unresponsive(Some(&shell), None);
-        state.announce_minimized_windows(&shell);
         state.send_workspaces(&shell);
         state.announce_input_sources_to(&shell);
         state.announce_app_processes_to(&shell);
@@ -569,7 +568,11 @@ impl Dispatch<BandeShellV1, ()> for State {
                 state.needs_redraw = true;
             }
             bande_shell_v1::Request::ShowWindows { app_id } => {
-                state.toggle_overview(Some(app_id).filter(|app_id| !app_id.is_empty()));
+                let app = Some(app_id).filter(|app_id| !app_id.is_empty());
+                if let Some(app_id) = &app {
+                    state.show_app(app_id);
+                }
+                state.toggle_overview(app);
             }
             bande_shell_v1::Request::SelectInputSource { index } => {
                 state.select_input_source(index as usize);

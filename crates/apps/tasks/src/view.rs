@@ -372,6 +372,12 @@ impl TasksView {
         &mut self.ui
     }
 
+    /// Lays the window out at `width` by `height` and draws it.
+    pub fn draw(&mut self, width: u32, height: u32) -> Scene {
+        self.layout(width as f32, height as f32);
+        self.ui.scene(width, height)
+    }
+
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
     }
@@ -2067,8 +2073,7 @@ impl TasksView {
 impl View for TasksView {
     fn scene(&mut self, window: &mut Window) -> Scene {
         let (width, height) = window.size();
-        self.layout(width as f32, height as f32);
-        self.ui.scene(width, height)
+        self.draw(width, height)
     }
 
     fn event(&mut self, window: &mut Window, event: WindowEvent) -> bool {

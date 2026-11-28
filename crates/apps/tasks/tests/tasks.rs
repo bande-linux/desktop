@@ -4,11 +4,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use bande_dav::{Client, Precondition, Resource};
+use bande_tasks::intents::Held;
 use bande_tasks::store::{Account, AccountKind, Library, ListInfo};
 use bande_tasks::sync::{apply, sync_list};
 use bande_tasks::todo::{TaskObject, Todo};
+use bande_tasks::view::TasksView;
 use bande_test_bus::xandikos::Xandikos;
 use bande_test_intents::{Change, Owned, stands};
+use bande_toolkit::Appearance;
 use tempfile::TempDir;
 
 const EVENT: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\nBEGIN:VEVENT\r\n\
@@ -168,6 +171,20 @@ fn milk_goes_on_the_shopping_list_without_a_question_and_undo_takes_it_back() {
     assert_eq!(home.titles(), [("Milk".to_owned(), true)]);
     run("undo").unwrap();
     assert_eq!(home.titles(), [("Milk".to_owned(), false)]);
+    let library = Library::load(home.0.path().join("bande-tasks"));
+    let (found, _) = library.tasks().next().unwrap();
+    let held = Held::of(&library, found).unwrap();
+    let mut view = TasksView::new(library, Appearance::default());
+    view.select_held(&held);
+    view.draw(1040, 640);
+    let shown = view.ui().accessibility().nodes;
+    let shows = |text: &str| {
+        shown.iter().any(|(_, node)| {
+            node.label().is_some_and(|it| it.contains(text))
+                || node.value().is_some_and(|it| it.contains(text))
+        })
+    };
+    assert!(shows("Milk") && shows("Shopping"), "the window shows it");
     let family = run("tasks create Secret --list family");
     assert!(
         family.unwrap_err().contains("allowed"),

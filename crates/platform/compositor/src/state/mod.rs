@@ -447,7 +447,7 @@ impl Compositor {
     }
 
     pub fn set_intent_manifests(&mut self, folder: PathBuf) {
-        self.state.questions.manifests = folder;
+        self.state.questions = crate::approval::Questions::reading(folder);
     }
 
     pub fn set_consent_file(&mut self, path: PathBuf) {

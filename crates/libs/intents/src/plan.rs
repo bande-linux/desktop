@@ -294,8 +294,12 @@ impl Undo {
             .map(|some| {
                 let mut call = self.clone();
                 call.arguments[name.as_str()] = some.into();
-                let references = some.iter().filter_map(|it| it.as_str().map(str::to_owned));
-                (call, references.collect())
+                let references: Vec<String> = some
+                    .iter()
+                    .filter_map(|it| it.as_str().map(str::to_owned))
+                    .collect();
+                call.touched.retain(|(thing, _)| references.contains(thing));
+                (call, references)
             })
             .collect()
     }

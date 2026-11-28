@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
+use std::fs;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use bande_protocols::server::bande_approval_question_v1::{self, BandeApprovalQuestionV1};
 use bande_protocols::server::bande_approval_v1::{self, BandeApprovalV1};
@@ -29,16 +31,58 @@ pub(crate) struct Asked {
 pub(crate) struct Questions {
     pub(crate) waiting: VecDeque<Asked>,
     pub(crate) shown: Option<BandeApprovalQuestionV1>,
-    pub(crate) manifests: PathBuf,
+    last_asker: Option<PathBuf>,
+    manifests: PathBuf,
+    owners: Option<(Option<SystemTime>, Vec<PathBuf>)>,
 }
 
 impl Default for Questions {
     fn default() -> Self {
+        Self::reading(PathBuf::from(bande_intents::MANIFESTS))
+    }
+}
+
+impl Questions {
+    pub(crate) fn reading(manifests: PathBuf) -> Self {
         Self {
             waiting: VecDeque::new(),
             shown: None,
-            manifests: PathBuf::from(bande_intents::MANIFESTS),
+            last_asker: None,
+            manifests,
+            owners: None,
         }
+    }
+
+    fn owners(&mut self) -> &[PathBuf] {
+        let changed = fs::metadata(&self.manifests)
+            .and_then(|folder| folder.modified())
+            .ok();
+        if self
+            .owners
+            .as_ref()
+            .is_none_or(|(read, _)| *read != changed)
+        {
+            let programs = bande_intents::Manifests::read(&self.manifests)
+                .iter()
+                .map(|manifest| manifest.program.clone())
+                .collect();
+            self.owners = Some((changed, programs));
+        }
+        self.owners.as_ref().map_or(&[], |(_, programs)| programs)
+    }
+
+    pub(crate) fn next(&mut self) -> Option<Asked> {
+        let other = self.waiting.iter().position(|asked| {
+            self.last_asker
+                .as_ref()
+                .is_none_or(|last| *last != asked.program)
+        });
+        self.waiting.remove(other.unwrap_or(0))
+    }
+
+    pub(crate) fn show(&mut self, asked: Asked) {
+        self.last_asker = Some(asked.program);
+        self.shown = Some(asked.question);
     }
 }
 
@@ -61,11 +105,12 @@ fn installed_program(client: &Client) -> Option<&Path> {
 }
 
 impl State {
-    fn owner_program(&self, client: &Client) -> Option<PathBuf> {
+    fn owner_program(&mut self, client: &Client) -> Option<PathBuf> {
         let program = installed_program(client)?;
-        bande_intents::Manifests::read(&self.questions.manifests)
+        self.questions
+            .owners()
             .iter()
-            .any(|manifest| manifest.program == program)
+            .any(|owner| owner == program)
             .then(|| program.to_path_buf())
     }
 

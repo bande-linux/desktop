@@ -220,6 +220,7 @@ impl Compositor {
             && !matches!(child.try_wait(), Ok(None))
         {
             prompt.running = None;
+            self.state.questions.shown = None;
         }
         if self.state.questions.shown.is_none()
             && let Some((mut child, _)) = self.approval_prompt.running.take()
@@ -230,7 +231,7 @@ impl Compositor {
         if self.approval_prompt.running.is_some() || self.state.questions.shown.is_some() {
             return;
         }
-        let Some(asked) = self.state.questions.waiting.pop_front() else {
+        let Some(asked) = self.state.questions.next() else {
             return;
         };
         let helper = self.approval_prompt.helper.clone();
@@ -253,7 +254,7 @@ impl Compositor {
         match self.spawn_session_command(command, &helper.path, SessionRole::Approval) {
             Ok(running) => {
                 self.approval_prompt.running = Some(running);
-                self.state.questions.shown = Some(asked.question);
+                self.state.questions.show(asked);
             }
             Err(error) => upkeep.failures.push((helper.path, error)),
         }

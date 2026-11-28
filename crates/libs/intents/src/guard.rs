@@ -131,13 +131,16 @@ impl Drop for Turn<'_> {
 }
 
 pub(crate) struct Allowed<'a> {
-    connection: Connection,
-    approval: BandeApprovalV1,
-    question: BandeApprovalQuestionV1,
     _turn: Turn<'a>,
 }
 
-impl Drop for Allowed<'_> {
+struct Asked {
+    connection: Connection,
+    approval: BandeApprovalV1,
+    question: BandeApprovalQuestionV1,
+}
+
+impl Drop for Asked {
     fn drop(&mut self) {
         self.question.destroy();
         self.approval.destroy();
@@ -192,7 +195,7 @@ fn session() -> Option<Connection> {
         .ok()
 }
 
-fn ask<'a>(channel: &UnixStream, turn: Turn<'a>) -> Result<Allowed<'a>, Refusal> {
+fn ask(channel: &UnixStream) -> Result<Asked, Refusal> {
     let connection = session().ok_or_else(no_session)?;
     let (globals, mut queue) = registry_queue_init::<Asking>(&connection).map_err(|error| {
         tracing::warn!("cannot list what the compositor offers: {error}");
@@ -205,11 +208,10 @@ fn ask<'a>(channel: &UnixStream, turn: Turn<'a>) -> Result<Allowed<'a>, Refusal>
         tracing::warn!("the compositor did not take the question: {error}");
         no_session()
     })?;
-    Ok(Allowed {
+    Ok(Asked {
         connection,
         approval,
         question,
-        _turn: turn,
     })
 }
 
@@ -270,14 +272,16 @@ pub(crate) fn allow<'a>(
     let line = question.line()?;
     let (mut ours, theirs) =
         UnixStream::pair().map_err(|error| Refusal::failed(error.to_string()))?;
-    let allowed = ask(&theirs, turn)?;
+    let asked = ask(&theirs)?;
     drop(theirs);
     let mut sent = line.clone();
     sent.push(b'\n');
     let expected = format!("allow {}", hex(&Sha256::digest(&line)));
-    let refusal = match converse(job, &mut ours, &sent) {
+    let answered = converse(job, &mut ours, &sent);
+    drop(asked);
+    let refusal = match answered {
         Ok(answer) => match String::from_utf8_lossy(&answer).trim_end_matches('\n') {
-            allow if allow == expected => return Ok(Some(allowed)),
+            allow if allow == expected => return Ok(Some(Allowed { _turn: turn })),
             "deny" => declined(tr!("You chose Deny")),
             "stop" => declined(tr!("You stopped this agent")),
             "" => declined(tr!("The question closed without an answer")),

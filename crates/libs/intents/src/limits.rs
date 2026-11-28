@@ -4,6 +4,7 @@ use bande_l10n::tr;
 use zbus::zvariant::{self, OwnedValue};
 
 use crate::plan::put;
+use crate::value::IN_SET;
 use crate::{Dict, Effect, Reason, Refusal};
 
 /// What the person has let a caller do, as the broker passes it on; a program of the person's own
@@ -12,6 +13,7 @@ use crate::{Dict, Effect, Reason, Refusal};
 pub struct Limits {
     agent: Option<String>,
     domains: Option<BTreeMap<String, Grant>>,
+    unchanged: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,7 +23,14 @@ struct Grant {
 }
 
 fn invalid(name: &str) -> Refusal {
-    Refusal::invalid(name, vec!["agent".to_owned(), "domains".to_owned()])
+    Refusal::invalid(
+        name,
+        vec![
+            "agent".to_owned(),
+            "domains".to_owned(),
+            "unchanged".to_owned(),
+        ],
+    )
 }
 
 impl Limits {
@@ -43,13 +52,39 @@ impl Limits {
                     .collect::<Result<_, Refusal>>()
             })
             .transpose()?;
+        let unchanged = limits
+            .remove("unchanged")
+            .map(Vec::<(String, Vec<String>)>::try_from)
+            .transpose()
+            .map_err(|_| invalid("unchanged"))?
+            .unwrap_or_default();
+        if unchanged.len() > IN_SET {
+            return Err(invalid("unchanged"));
+        }
         match limits.keys().next() {
             Some(name) => Err(invalid(name)),
-            None => Ok(Self { agent, domains }),
+            None => Ok(Self {
+                agent,
+                domains,
+                unchanged,
+            }),
         }
     }
 
-    /// What to pass on when an owner asks another one: the same, whole.
+    pub(crate) fn encode_unchanged(
+        &self,
+        unchanged: &[(String, Vec<String>)],
+    ) -> Result<Dict, Refusal> {
+        let mut limits = self.encode()?;
+        put(&mut limits, "unchanged", unchanged.to_vec())?;
+        Ok(limits)
+    }
+
+    pub(crate) fn unchanged(&self) -> &[(String, Vec<String>)] {
+        &self.unchanged
+    }
+
+    /// What to pass on when an owner asks another one: the same, without what was to stay unchanged.
     pub fn encode(&self) -> Result<Dict, Refusal> {
         let mut limits = Dict::new();
         if let Some(agent) = &self.agent {

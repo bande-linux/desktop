@@ -82,6 +82,9 @@ msgstr "För mycket väntar. Försök igen om 10 minuter."
 msgid "This was changed again since: {change}"
 msgstr "Det här har ändrats igen sedan dess: {change}"
 
+msgid "This was changed while it waited to be allowed"
+msgstr "Det här ändrades medan det väntade på att tillåtas"
+
 msgid "The program that can undo this is not installed"
 msgstr "Programmet som kan ångra det här är inte installerat"
 

@@ -476,7 +476,9 @@ routines.
 - **Limits** are `agent` (`s`) and `domains` (`a{sa{sv}}`): for each domain its `effects` (`as`)
   and, if it is limited, `within` (`as`). Without `domains` a call is unlimited; a domain missing
   from it is `NotGranted`; an empty `within` contains nothing. They are passed on whole, and each
-  owner reads its own entry. An unknown key is `InvalidArgument`. `within` lists containers,
+  owner reads its own entry. `unchanged` (`a(sas)`, at most 10,000 things and their properties) is
+  for one Prepare only and never passed on: Perform is `Conflict` when, once allowed, one of them
+  looks different from when it was prepared. An unknown key is `InvalidArgument`. `within` lists containers,
   recursive for folders: folders for files and their views; mailboxes or accounts for mail; folders,
   lists, calendars, books or accounts for notes, tasks, calendar and contacts; panes for settings.
   Places is an entry `places` with `read`, which no program serves and the owner of `photos` reads
@@ -507,10 +509,12 @@ routines.
   one side. A job outlives its connection and ends only by itself, Cancel, Stop or the end of the
   session, which the owner delays until the thing in hand is whole.
 - **Undo** is prepared by the owner that holds the receipt; where it is another owner's intent, that
-  one prepares it with the limits and it is performed inside the plan. Private intents cannot be
-  prepared by name (`UnknownIntent`). It is refused, when prepared and again once allowed, while the
-  thing differs from what the plan left in the properties the plan changed, compared by meaning: a
-  server's new tag or rewriting of the same values is no difference. Successive changes undo in order; an undo leaves no receipt, except
+  one prepares it with the limits and the touched things as `unchanged`, asks the only question
+  about it, and it is performed inside the plan. Private intents cannot be prepared by name
+  (`UnknownIntent`). It is refused, when prepared and again once allowed, while the thing differs
+  from what the plan left in the properties the plan changed, compared by meaning: a server's new
+  tag or rewriting of the same values is no difference. Successive changes undo in order; an undo
+  leaves no receipt, except
   what another owner's intent leaves there. One that was stopped or left things out can be done
   again.
 - **A plan belongs to the connection** that made it; at most 16 wait per caller, and per agent for
@@ -570,12 +574,16 @@ compositor verified and accepted only from those a manifest names; it is not the
 stays as it is. `ask(question, channel)` passes one end of a socket pair to a new prompt unread: the
 description goes in as one line of JSON (`agent`, `foreign`, `summary`, `effects`, `rows`), and
 `allow` with the SHA-256 of that line, `deny` or `stop` comes out. One question is shown at a time,
-in the order asked; the next waits until the owner destroys the one shown, which after Allow it does
-only once a critical plan has ended. An owner asks one question of each requester (the calling
-program, with the agent it names) at a time, and after any question that is not allowed, or the
-system's No, the next one waits 5 seconds, twice as long after each further one, at most 5 minutes.
-An undo that another owner performs is asked about by that owner only. Destroying a question while
-it is shown withdraws it. While a question an owner asks waits for the person, its job's `State` is
+in the order asked, taking turns between the owners that ask. A question ends when its prompt
+exits (after the answer, at its time limit or killed), when the owner destroys it, which withdraws
+it while shown, or when the owner's connection closes; nothing else holds the next one back, so an
+owner can only keep its own questions waiting. The owner destroys a question as soon as it is
+answered. An owner asks one question of each requester (the calling program, with the agent it
+names) at a time, and after Allow the requester's next question waits until that plan has ended,
+so the system's own question about a critical plan is not followed by another of the same
+requester's; other requesters are asked meanwhile. After any question that is not allowed, or the system's No, the
+requester's next one waits 5 seconds, twice as long after each further one, at most 5 minutes.
+An undo that another owner performs is asked about by that owner only. While a question an owner asks waits for the person, its job's `State` is
 `waiting`.
 
 It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
@@ -622,8 +630,8 @@ can show the prompt, what must be asked is `Unavailable`; nothing falls back to 
   for any program. Only a critical plan calls a backend interactively; every other plan calls it
   without interaction, and one the backend would answer with a question is critical. A plan is one
   backend transaction, so one question. For an agent's plan the owner first drops its own temporary
-  authorisations. From Allow until the question has been answered no other critical plan runs and no
-  other prompt opens. A No ends the plan as `Declined` and counts as a Deny; no agent registered is
+  authorisations. From Allow until the plan has ended the same requester is asked nothing more;
+  other requesters' questions are not held back. A No ends the plan as `Declined` and counts as a Deny; no agent registered is
   `Unavailable`. The call has no timeout, so its answer, not the wait, decides. If the session
   locks, the plan ends.
 - **A password a step needs** (an encrypted volume, a network) is asked by its owner through

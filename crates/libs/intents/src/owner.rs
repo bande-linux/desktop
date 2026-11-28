@@ -244,6 +244,12 @@ struct Held {
     program: String,
     unkept: bool,
     undoes: Option<String>,
+    still: Option<Still>,
+}
+
+struct Still {
+    touched: Vec<(String, Vec<String>)>,
+    looks: Vec<String>,
 }
 
 struct Set {
@@ -461,7 +467,7 @@ impl Shared {
         let Some(undo) = self.store(of)?.recover(undo)? else {
             return Ok(None);
         };
-        let looks = self.looks(of, &undo)?;
+        let looks = self.looks(of, &undo.touched)?;
         Ok(Some((undo, looks)))
     }
 
@@ -488,9 +494,9 @@ impl Shared {
         }
     }
 
-    fn looks(&self, of: &str, undo: &Undo) -> Result<Vec<String>, Refusal> {
+    fn looks(&self, of: &str, touched: &[(String, Vec<String>)]) -> Result<Vec<String>, Refusal> {
         let store = self.store(of)?;
-        undo.touched
+        touched
             .iter()
             .map(|(reference, properties)| look(&*store, reference, properties))
             .collect()
@@ -860,6 +866,13 @@ impl Shared {
                 tr!("This cannot be undone: there is no room to keep it"),
             ));
         }
+        let still = match limits.unchanged() {
+            [] => None,
+            touched => Some(Still {
+                touched: touched.to_vec(),
+                looks: self.looks(&of, touched)?,
+            }),
+        };
         self.hold(Held {
             sender: caller.sender.clone(),
             limits: limits.clone(),
@@ -870,6 +883,7 @@ impl Shared {
             program: caller.program.clone(),
             unkept,
             undoes: None,
+            still,
         })
     }
 
@@ -910,7 +924,7 @@ impl Shared {
             Reason::UnknownIntent => expired(),
             _ => refusal,
         })?;
-        let undo = self.unchanged_since(of, name, limits.agent())?;
+        let (undo, looks) = self.unchanged_since(of, name, limits.agent())?;
         let ready = match self.entries.contains_key(&undo.intent) {
             true => {
                 let arguments = self
@@ -932,10 +946,19 @@ impl Shared {
             program: caller.program.clone(),
             unkept: true,
             undoes: Some(name.to_owned()),
+            still: Some(Still {
+                touched: undo.touched,
+                looks,
+            }),
         })
     }
 
-    fn unchanged_since(&self, of: &str, name: &str, agent: Option<&str>) -> Result<Undo, Refusal> {
+    fn unchanged_since(
+        &self,
+        of: &str,
+        name: &str,
+        agent: Option<&str>,
+    ) -> Result<(Undo, Vec<String>), Refusal> {
         let (undo, left, summary) = self.with_receipts(of, |receipts| {
             let found = receipts
                 .find(name)
@@ -945,8 +968,8 @@ impl Shared {
             let left = found.undo.as_ref().map(|undo| undo.left.clone());
             Ok((undo, left.unwrap_or_default(), found.summary.clone()))
         })?;
-        match self.looks(of, &undo)? == left {
-            true => Ok(undo),
+        match self.looks(of, &undo.touched)? == left {
+            true => Ok((undo, left)),
             false => Err(Refusal::conflict(tr!(
                 "This was changed again since: {change}",
                 change = summary
@@ -965,7 +988,9 @@ impl Shared {
             .into_iter()
             .map(|(undo, references)| {
                 let arguments = undo_arguments(definition, &undo)?;
-                let prepared = client.prepare(&manifest.bus, &undo.intent, &arguments)?;
+                let prepared = Client::new(&self.connection)
+                    .limited(limits.encode_unchanged(&undo.touched)?)
+                    .prepare(&manifest.bus, &undo.intent, &arguments)?;
                 Ok((prepared, references))
             })
             .collect::<Result<Vec<(Prepared, Vec<String>)>, Refusal>>()?;
@@ -1083,10 +1108,16 @@ impl Shared {
             Ok(allowed) => allowed.filter(|_| job.interactive()),
             Err(refusal) => return Outcome::refused(refusal),
         };
-        if let Some(undone) = &held.undoes
-            && let Err(refusal) = self.unchanged_since(&held.domain, undone, held.limits.agent())
-        {
-            return Outcome::refused(refusal);
+        if let Some(still) = &held.still {
+            match self.looks(&held.domain, &still.touched) {
+                Ok(looks) if looks == still.looks => {}
+                Ok(_) => {
+                    return Outcome::refused(Refusal::conflict(tr!(
+                        "This was changed while it waited to be allowed"
+                    )));
+                }
+                Err(refusal) => return Outcome::refused(refusal),
+            }
         }
         match held.limits.agent() {
             Some(_) => tracing::info!("performs {} for an agent", held.intent),
@@ -1114,7 +1145,7 @@ impl Shared {
         let mut receipt = String::new();
         let settled = left.and_then(|undo| match undo.filter(|_| !held.unkept) {
             Some(undo) => {
-                let looks = self.looks(&held.domain, &undo)?;
+                let looks = self.looks(&held.domain, &undo.touched)?;
                 self.store_receipt(record, State::Whole, Some((undo, looks)))?;
                 receipt = format!("{}:{}", held.domain, record.token);
                 Ok(())

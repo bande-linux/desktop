@@ -16,9 +16,10 @@
         out as one line: "allow" and the SHA-256 of that line in hex, "deny" or
         "stop". A channel that closes without an answer is no Allow.
 
-        The question stays the one shown, and no other is asked, until it is
-        destroyed: after the answer, and after Allow until the system's own
-        question that follows has been answered too.
+        The question ends when its prompt exits, when it is destroyed or when
+        this client's connection closes; then the next waiting question is
+        shown, taking turns between the clients that ask. Destroy it once
+        it is answered.
       </description>
       <arg name="question" type="new_id" interface="bande_approval_question_v1"/>
       <arg name="channel" type="fd"/>

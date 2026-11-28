@@ -714,13 +714,8 @@ impl Taskbar {
                 let running = self.running.iter().any(|running| running == app_id);
                 let mut items = Vec::new();
                 if running {
-                    let shown = window
-                        .app_windows(&self.window_app(app_id))
-                        .iter()
-                        .any(|shown| !shown.minimized);
-                    items.push(
-                        MenuItem::new(&tr!("Show Windows"), MENU_SHOW_WINDOWS).enabled(shown),
-                    );
+                    let any = !window.app_windows(&self.window_app(app_id)).is_empty();
+                    items.push(MenuItem::new(&tr!("Show Windows"), MENU_SHOW_WINDOWS).enabled(any));
                     items.push(MenuItem::separator());
                 } else {
                     items.push(MenuItem::new(&tr!("Open"), MENU_OPEN).enabled(installed));

@@ -95,6 +95,10 @@ fn changed_since() -> Refusal {
     Refusal::conflict(tr!("The note was changed by something else"))
 }
 
+fn in_trash() -> Refusal {
+    Refusal::conflict(tr!("The note is in the trash"))
+}
+
 fn has_pictures() -> Refusal {
     Refusal::conflict(tr!(
         "The note has pictures or attachments that would be lost"
@@ -721,7 +725,7 @@ impl Notes {
             .settled(&[id], move |store| store.note_named(&token))?
             .ok_or_else(no_note)?;
         match stored {
-            stored if stored.trashed => Err(Refusal::conflict(tr!("The note is in the trash"))),
+            stored if stored.trashed => Err(in_trash()),
             stored if stored.note.extras => Err(has_pictures()),
             stored => Ok(stored),
         }
@@ -902,7 +906,7 @@ struct Item {
 impl Deed {
     fn is_needed(self, stored: &Stored, in_place: bool, target: FolderId) -> Result<bool, Refusal> {
         match self {
-            Self::Move if stored.trashed => Err(Refusal::conflict(tr!("The note is in the trash"))),
+            Self::Move if stored.trashed => Err(in_trash()),
             Self::Move if stored.folder == target => Ok(false),
             Self::Move if stored.note.extras => Err(has_pictures()),
             Self::Restore if stored.trashed && stored.note.extras && !in_place => {
@@ -1197,7 +1201,7 @@ impl Perform<Notes> for Open {
         let folders = owner.folders()?;
         let stored = owner.reach(&self.note, &folders, limits)?;
         if stored.trashed {
-            return Err(Refusal::conflict(tr!("The note is in the trash")));
+            return Err(in_trash());
         }
         let shown = owner.shown(&stored, &folders, limits);
         Ok(Plan {
@@ -1210,10 +1214,13 @@ impl Perform<Notes> for Open {
     }
 
     fn perform(note: Ref<Note>, owner: &Notes, _job: &Job) -> Result<Done<()>, Refusal> {
-        let id = owner
+        let stored = owner
             .read(|store| store.note_named(note.token()))?
-            .ok_or_else(no_note)?
-            .id;
+            .ok_or_else(no_note)?;
+        if stored.trashed {
+            return Err(in_trash());
+        }
+        let id = stored.id;
         let (answer, typing) = mpsc::channel();
         owner.desk.with_window(Box::new(move |view| {
             let _ = answer.send(view.is_some_and(|view| view.is_typing_beside(id)));

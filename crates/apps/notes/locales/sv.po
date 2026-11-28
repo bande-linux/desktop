@@ -130,6 +130,9 @@ msgstr "Mappen finns inte"
 msgid "The note was changed by something else"
 msgstr "Anteckningen ändrades av något annat"
 
+msgid "The note is in the trash"
+msgstr "Anteckningen ligger i papperskorgen"
+
 msgid "The note has pictures or attachments that would be lost"
 msgstr "Anteckningen har bilder eller bilagor som skulle gå förlorade"
 
@@ -165,9 +168,6 @@ msgstr "Mapp"
 
 msgid "Text"
 msgstr "Text"
-
-msgid "The note is in the trash"
-msgstr "Anteckningen ligger i papperskorgen"
 
 msgid "text"
 msgstr "text"

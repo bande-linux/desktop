@@ -125,10 +125,7 @@ impl Namespaces {
 
 fn is_own(identifier: &str, own: &[&str]) -> bool {
     identifier.eq_ignore_ascii_case("owner")
-        || own.iter().any(|name| {
-            let local = name.split('@').next().unwrap_or(name);
-            identifier.eq_ignore_ascii_case(name) || identifier.eq_ignore_ascii_case(local)
-        })
+        || own.iter().any(|name| identifier.eq_ignore_ascii_case(name))
 }
 
 fn mailbox_argument(path: &str) -> Result<String> {

@@ -129,7 +129,12 @@ pub fn sync_account(
     let Some(mut tree) = find_tree(session)? else {
         return Ok(None);
     };
-    mark_shared(session, &mut tree.folders, &[&account.user, &account.email])?;
+    let login = account.user.split('@').next().unwrap_or(&account.user);
+    mark_shared(
+        session,
+        &mut tree.folders,
+        &[&account.user, login, &account.email],
+    )?;
     store.replace_folders(account.id, &tree.folders)?;
     let mut changed = false;
     for folder in store

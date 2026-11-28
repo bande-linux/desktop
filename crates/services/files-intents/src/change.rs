@@ -93,12 +93,27 @@ pub fn cancelled() -> Refusal {
 impl Files {
     pub fn subjects(&self, files: Refs<File>, scope: &Scope) -> Result<Vec<Reached>, Refusal> {
         let mut seen = HashSet::new();
-        files
+        let subjects = files
             .0
             .iter()
             .filter(|file| seen.insert(file.as_str().to_owned()))
             .map(|file| self.subject(file, scope))
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        let within = |inner: &Reached, outer: &Reached| {
+            inner.trashed.is_none()
+                && outer.trashed.is_none()
+                && inner.at.path != outer.at.path
+                && inner.at.path.starts_with(&outer.at.path)
+        };
+        let nested: Vec<bool> = subjects
+            .iter()
+            .map(|inner| subjects.iter().any(|outer| within(inner, outer)))
+            .collect();
+        Ok(subjects
+            .into_iter()
+            .zip(nested)
+            .filter_map(|(subject, nested)| (!nested).then_some(subject))
+            .collect())
     }
 
     /// The things of a job as they are now, for its result.

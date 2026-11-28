@@ -355,7 +355,7 @@ impl Tokens {
         Self::remove_others(&transaction, token, path)?;
         transaction
             .execute(
-                "UPDATE file SET path = ?2 WHERE token = ?1",
+                "UPDATE file SET path = ?2, next = NULL, next_identity = NULL WHERE token = ?1",
                 params![token, bytes(path)],
             )
             .and_then(|_| transaction.commit())

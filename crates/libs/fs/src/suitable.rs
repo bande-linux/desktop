@@ -173,20 +173,28 @@ fn suits_package(file: File, form: Form) -> bool {
 
 fn suits_archive(file: File, format: Format) -> bool {
     let mut suits = true;
-    let listed = list_archive(file, format, MOST_ARCHIVED, MOST_SCANNED, |name, _| {
-        let name = name.trim_start_matches("./");
-        let is_folder = name.is_empty() || name.ends_with('/');
-        let path = Path::new(name.trim_end_matches('/'));
-        let names = path.components().all(|part| {
-            matches!(part, std::path::Component::Normal(_))
-                && part.as_os_str().to_str().is_some_and(suits_name)
-        });
-        let known = path
-            .file_name()
-            .and_then(OsStr::to_str)
-            .is_some_and(|name| form(name).is_some_and(|form| !matches!(form, Form::Archive(_))));
-        suits &= names && (is_folder || known);
-    });
+    let listed = list_archive(
+        file,
+        format,
+        MOST_ARCHIVED,
+        MOST_SCANNED,
+        |name, _, kept| {
+            let name = name.trim_start_matches("./");
+            let is_folder = name.is_empty() || name.ends_with('/');
+            let path = Path::new(name.trim_end_matches('/'));
+            let names = path.components().all(|part| {
+                matches!(part, std::path::Component::Normal(_))
+                    && part.as_os_str().to_str().is_some_and(suits_name)
+            });
+            let known = path
+                .file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| {
+                    form(name).is_some_and(|form| !matches!(form, Form::Archive(_)))
+                });
+            suits &= kept && names && (is_folder || known);
+        },
+    );
     suits && listed.is_some_and(|contents| contents.items < MOST_ARCHIVED)
 }
 
@@ -287,6 +295,15 @@ mod tests {
         ] {
             assert!(!at(name, bytes), "{name}");
         }
+        let zipped = |mode: u32| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default().unix_permissions(mode);
+            zip.start_file("notes.txt", options).unwrap();
+            std::io::Write::write_all(&mut zip, b"milk").unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        assert!(at("plain.zip", &zipped(0o644)));
+        assert!(!at("runs.zip", &zipped(0o755)));
         std::fs::create_dir(place.path().join("folder")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", place.path().join("folder/a.txt")).unwrap();
         assert!(!suits_tree(&place.path().join("folder"), "folder").unwrap());

@@ -115,7 +115,7 @@ impl Describe<Archive> for Files {
         {
             true => {
                 let file = opened(&reached.at, OFlags::NONBLOCK)?;
-                list_archive(file, format, MOST_READ, MOST_SCANNED, |name, _| {
+                list_archive(file, format, MOST_READ, MOST_SCANNED, |name, _, _| {
                     if names.len() < MOST_NAMED {
                         names.push(Text::from(name));
                     }

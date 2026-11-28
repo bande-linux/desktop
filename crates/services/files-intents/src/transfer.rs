@@ -191,10 +191,20 @@ impl Files {
         let outcome = self.run(task, doing, |landing| {
             let name = landing.target.file_name().unwrap_or_default();
             self.check_agent(&landing.staged, name, doing.scope)?;
+            let metadata = identity_at(&landing.staged)?;
+            let file = match &made {
+                Some(file) => file.clone(),
+                None => {
+                    let staged = landing.staged.file_name().unwrap_or_default();
+                    Ref::new(&self.tokens.reserve(&metadata, &folder.path.join(staged))?)
+                }
+            };
+            self.tokens.expect(
+                file.token(),
+                &folder.path.join(name),
+                &Identity::of(&metadata),
+            )?;
             if made.is_none() {
-                let staged = landing.staged.file_name().unwrap_or_default();
-                let metadata = identity_at(&landing.staged)?;
-                let file = Ref::new(&self.tokens.reserve(&metadata, &folder.path.join(staged))?);
                 if let Some(undo) = undo {
                     doing.keep(undo(&file)?)?;
                 }

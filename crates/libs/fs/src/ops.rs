@@ -91,7 +91,7 @@ pub enum Task {
         sources: Vec<PathBuf>,
         archive: PathBuf,
     },
-    /// Makes `folder`, or one beside it when the name is taken.
+    /// Makes `folder`, asking what to do when the name is taken.
     NewFolder {
         folder: PathBuf,
     },
@@ -983,10 +983,13 @@ impl Worker {
             });
             self.unflushed = 0;
             let skipped = self.skipped;
-            let spots = Spot::of(source).and_then(|from| Ok((from, Spot::of(&path)?)));
+            let spots = self.attempt(source, |_| {
+                Spot::of(source).and_then(|from| Ok((from, Spot::of(&path)?)))
+            });
             let copied = match spots {
-                Ok((from, to)) => self.copy_tree(&from, &to),
-                Err(error) => self.trouble(source, error).map(|_| false),
+                Ok(Some((from, to))) => self.copy_tree(&from, &to),
+                Ok(None) => Ok(false),
+                Err(halt) => Err(halt),
             };
             let placed = match copied {
                 Ok(placed) => placed,

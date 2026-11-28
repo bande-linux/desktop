@@ -177,6 +177,9 @@ msgstr "Det finns ingen sådan fil"
 msgid "An agent may not make or change this"
 msgstr "En agent får inte skapa eller ändra detta"
 
+msgid "Saving here is not permitted"
+msgstr "Det är inte tillåtet att spara här"
+
 msgid "There is no home folder"
 msgstr "Det finns ingen hemmapp"
 

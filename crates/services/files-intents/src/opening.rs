@@ -16,7 +16,7 @@ use rustix::io::Errno;
 use crate::audience;
 use crate::change::{check, ended, what};
 use crate::intents::{self, ComputeUsage, File, Reveal, Usage};
-use crate::reach::{Held, Reached, Scope, is_hidden, no_file, not_for_agents};
+use crate::reach::{Held, Reached, Scope, is_hidden, no_file};
 use crate::store::{DOMAIN, Files};
 use crate::tokens::{Identity, Seen};
 use crate::transfer::{Doing, Frozen, Taken, changed};
@@ -484,7 +484,7 @@ impl bande_intents::Files for Files {
         if !limits.allows(DOMAIN, effect) {
             return Err(Refusal::new(
                 bande_intents::Reason::NotGranted,
-                not_for_agents().message,
+                tr!("Saving here is not permitted"),
             ));
         }
         let mut references = Vec::new();

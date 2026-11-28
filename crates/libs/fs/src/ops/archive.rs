@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -40,6 +40,8 @@ const XZ_PRESET: u32 = 6;
 const SEVEN_ZIP_UNIX: u32 = 0x8000;
 const MODE_TYPE: u32 = 0o170_000;
 const MODE_LINK: u32 = 0o120_000;
+const MODE_FILE: u32 = 0o100_000;
+const EXECUTE: u32 = 0o111;
 /// How much of a tar archive [`list_archive`] reads when it is not to read it all.
 pub const MOST_SCANNED: u64 = 4 << 30;
 
@@ -133,18 +135,22 @@ pub struct Contents {
 
 pub fn archive_contents(path: &Path, most: u64) -> Option<Contents> {
     let format = Format::of(path)?;
-    list_archive(File::open(path).ok()?, format, most, u64::MAX, |_, _| {})
+    list_archive(File::open(path).ok()?, format, most, u64::MAX, |_, _, _| {})
 }
 
-/// Counts what is in the archive `file`, with `each` told the name and size of at most `most` items.
+/// Counts what is in the archive `file`, with `each` told the name and size of at most `most` items,
+/// and whether the item is a folder or a file that cannot be run rather than a link or anything else.
 /// Nothing is counted of a tar archive with `scanned` bytes or more before its last item read.
 pub fn list_archive(
     file: File,
     format: Format,
     most: u64,
     scanned: u64,
-    mut each: impl FnMut(&str, u64),
+    mut each: impl FnMut(&str, u64, bool),
 ) -> Option<Contents> {
+    let plain = |mode: Option<u32>| {
+        mode.is_none_or(|mode| mode & EXECUTE == 0 && matches!(mode & MODE_TYPE, 0 | MODE_FILE))
+    };
     let file = BufReader::new(file);
     let mut contents = Contents { items: 0, bytes: 0 };
     match format {
@@ -154,7 +160,8 @@ pub fn list_archive(
             for index in 0..zip.len().min(most as usize) {
                 let entry = zip.by_index_raw(index).ok()?;
                 contents.bytes += entry.size();
-                each(&entry.name().ok()?, entry.size());
+                let kept = entry.is_dir() || (!entry.is_symlink() && plain(entry.unix_mode()));
+                each(&entry.name().ok()?, entry.size(), kept);
             }
         }
         Format::SevenZip => {
@@ -163,7 +170,9 @@ pub fn list_archive(
             contents.items = files.len() as u64;
             contents.bytes = files.iter().map(|entry| entry.size).sum();
             for entry in files.iter().take(most as usize) {
-                each(&entry.name, entry.size);
+                let mode = (entry.windows_attributes & SEVEN_ZIP_UNIX != 0)
+                    .then_some(entry.windows_attributes >> 16);
+                each(&entry.name, entry.size, entry.is_directory || plain(mode));
             }
         }
         format if format.single() => contents.items = 1,
@@ -174,7 +183,14 @@ pub fn list_archive(
                 let size = entry.header().size().unwrap_or(0);
                 contents.items += 1;
                 contents.bytes += size;
-                each(&entry.path().ok()?.to_string_lossy(), size);
+                let kept = match entry.header().entry_type() {
+                    EntryType::Directory => true,
+                    EntryType::Regular | EntryType::Continuous | EntryType::GNUSparse => {
+                        plain(entry.header().mode().ok())
+                    }
+                    _ => false,
+                };
+                each(&entry.path().ok()?.to_string_lossy(), size, kept);
             }
             if tar.into_inner().limit() == 0 {
                 return None;
@@ -182,6 +198,24 @@ pub fn list_archive(
         }
     }
     Some(contents)
+}
+
+fn special_header(header: &mut tar::Header, metadata: &Metadata) -> Result<(), Stop> {
+    let kind = metadata.file_type();
+    let entry = if kind.is_fifo() {
+        EntryType::Fifo
+    } else if kind.is_char_device() {
+        EntryType::Char
+    } else if kind.is_block_device() {
+        EntryType::Block
+    } else {
+        return Err(special().into());
+    };
+    header.set_entry_type(entry);
+    header.set_size(0);
+    header.set_device_major(rustix::fs::major(metadata.rdev()))?;
+    header.set_device_minor(rustix::fs::minor(metadata.rdev()))?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -571,7 +605,10 @@ impl Worker {
                 Item::Link(target) => tar.append_link(&mut header, &name, target),
                 Item::Folder(_) => tar.append_data(&mut header, &name, io::empty()),
                 Item::File(inner) => tar.append_data(&mut header, &name, Watched { inner, worker }),
-                Item::Special => return Err(special().into()),
+                Item::Special => {
+                    special_header(&mut header, metadata)?;
+                    tar.append_data(&mut header, &name, io::empty())
+                }
             };
             if let Err(error) = added {
                 worker.check()?;

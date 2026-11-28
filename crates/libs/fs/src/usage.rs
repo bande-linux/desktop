@@ -24,7 +24,7 @@ impl Tally {
 /// How much what is below `root` takes on its disk, without `skip`, and the `most` largest files.
 pub fn tally(root: &Path, skip: &[&Path], most: usize) -> Tally {
     let mut tally = Tally::default();
-    let Ok(top) = fs::symlink_metadata(root) else {
+    let Ok(top) = fs::metadata(root) else {
         return tally;
     };
     tally.bytes = measure(
@@ -50,7 +50,7 @@ pub fn usage(
     listed: impl Fn(&Path) -> bool,
 ) -> Vec<(PathBuf, u64)> {
     let mut tally = Tally::default();
-    if let Ok(top) = fs::symlink_metadata(root) {
+    if let Ok(top) = fs::metadata(root) {
         measure(root, top.dev(), &[], 0, &mut |path, level, bytes, _| {
             if level <= depth && listed(path) {
                 tally.add(most, path, bytes);
@@ -70,12 +70,12 @@ fn measure(
     let Ok(entries) = fs::read_dir(folder) else {
         return 0;
     };
+    let entries: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)))
+        .collect();
     let mut total = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
+    for (path, metadata) in entries {
         if metadata.dev() != device || skip.contains(&path.as_path()) {
             continue;
         }

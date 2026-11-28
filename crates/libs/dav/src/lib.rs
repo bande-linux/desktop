@@ -15,8 +15,8 @@ pub mod xml;
 
 pub use carddav::{FoundAddressBooks, RemoteAddressBook};
 pub use client::{
-    Client, Component, Delta, Discovered, Precondition, RemoteCalendar, Resource, Service, candidates,
-    mail_address,
+    Client, Component, Delta, Discovered, Precondition, RemoteCalendar, Resource, Service,
+    candidates, mail_address,
 };
 pub use http::{Credentials, Error, Response, join, same_resource};
 pub use keeper::{Keeper, Kept, Lock};

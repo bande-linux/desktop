@@ -430,6 +430,24 @@ Description: Bande system operations for Search, the command line and scripts
  programs of the same person, on org.bande.Intents.System on the session
  bus. Started by D-Bus activation, and ends when it is idle.
 
+Package: bande-agent
+Architecture: any
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Section: misc
+Depends: ${shlibs:Depends},
+ default-dbus-session-bus | dbus-session-bus,
+ init-system-helpers (>= 1.66),
+ systemd,
+ ${misc:Depends}
+Suggests: bande-terminal
+Description: Bande broker for the agents the person adds
+ Lets programs the person adds in Settings, under Agents, use what the
+ installed applications offer to other programs, as far as the person
+ permits, and logs what they did and asked for so it can be undone.
+ Started by D-Bus activation and ends when it is idle; installing it
+ starts nothing and adds no agent.
+
 Package: bande-power
 Architecture: any
 Built-Using: ${cargo:Built-Using}

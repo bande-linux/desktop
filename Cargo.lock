@@ -2324,7 +2324,9 @@ dependencies = [
  "bande-app",
  "bande-app-menu",
  "bande-datetime",
+ "bande-fs",
  "bande-inbox",
+ "bande-intents",
  "bande-l10n",
  "bande-rich-text",
  "bande-toolkit",
@@ -2338,8 +2340,10 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tempfile",
  "tracing",
+ "zbus",
  "zip",
 ]
 

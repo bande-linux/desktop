@@ -9,15 +9,19 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+bande-fs.workspace = true
+bande-intents.workspace = true
 bande-volumes.workspace = true
 accesskit.workspace = true
 encoding_rs.workspace = true
 regex.workspace = true
 roxmltree.workspace = true
-rustix = { workspace = true, features = ["fs"] }
+rustix = { workspace = true, features = ["fs", "rand"] }
+sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+zbus.workspace = true
 zip.workspace = true
 bande-app.workspace = true
 bande-datetime.workspace = true

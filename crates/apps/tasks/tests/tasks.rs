@@ -103,7 +103,11 @@ fn a_list_edited_here_and_by_another_client_agrees_offline_and_after_a_conflict(
     seen.sort();
     assert_eq!(seen, titles(&library), "both clients show the same");
     assert_eq!(seen, [("Milk".into(), true), ("Oat milk".into(), false)]);
-    assert_eq!(on_server.len(), 3, "the event stays Calendar's");
+    let event = other.get(&format!("{url}standup.ics")).expect("the event");
+    assert!(
+        event.data.contains("SUMMARY:Standup"),
+        "the event stays Calendar’s"
+    );
 
     let milk = library.find(&library.lists[at].info.id, "milk").unwrap();
     let mut again = library.task(milk).unwrap().clone();
@@ -124,7 +128,7 @@ impl Home {
         let (home, script) = (self.0.path().display(), self.0.path().join("tasks"));
         let program = env!("CARGO_BIN_EXE_bande-tasks");
         let text = format!(
-            "#!/bin/sh\nexport XDG_DATA_HOME={home} XDG_CONFIG_HOME={home} XDG_STATE_HOME={home}\n\
+            "#!/bin/sh\nexport XDG_DATA_HOME={home} XDG_CONFIG_HOME={home}\n\
              [ $# -gt 0 ] || set -- --intents\nexec {program} \"$@\"\n"
         );
         std::fs::write(&script, text).expect("a script");

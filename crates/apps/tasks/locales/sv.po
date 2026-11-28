@@ -129,30 +129,40 @@ msgstr "Ändra tillbaka ”{title}”"
 
 msgid "Change {count} task back"
 msgid_plural "Change {count} tasks back"
+msgstr[0] "Ändra tillbaka {count} uppgift"
+msgstr[1] "Ändra tillbaka {count} uppgifter"
 
 msgid "Mark “{title}” done"
 msgstr "Markera ”{title}” som klar"
 
 msgid "Mark {count} task done"
 msgid_plural "Mark {count} tasks done"
+msgstr[0] "Markera {count} uppgift som klar"
+msgstr[1] "Markera {count} uppgifter som klara"
 
 msgid "Mark “{title}” not done"
 msgstr "Markera ”{title}” som inte klar"
 
 msgid "Mark {count} task not done"
 msgid_plural "Mark {count} tasks not done"
+msgstr[0] "Markera {count} uppgift som inte klar"
+msgstr[1] "Markera {count} uppgifter som inte klara"
 
 msgid "Remove “{title}”"
 msgstr "Ta bort ”{title}”"
 
 msgid "Remove {count} task"
 msgid_plural "Remove {count} tasks"
+msgstr[0] "Ta bort {count} uppgift"
+msgstr[1] "Ta bort {count} uppgifter"
 
 msgid "Bring back “{title}”"
 msgstr "Ta tillbaka ”{title}”"
 
 msgid "Bring back {count} task"
 msgid_plural "Bring back {count} tasks"
+msgstr[0] "Ta tillbaka {count} uppgift"
+msgstr[1] "Ta tillbaka {count} uppgifter"
 
 msgid "Show “{title}” in Tasks"
 msgstr "Visa ”{title}” i Uppgifter"
@@ -195,6 +205,8 @@ msgstr "Servern godtog inte ”{title}” ({status}). Din ändring sparas på de
 
 msgid "A task changed on another device too"
 msgid_plural "Tasks changed on another device too"
+msgstr[0] "En uppgift ändrades på en annan enhet också"
+msgstr[1] "Uppgifter ändrades på en annan enhet också"
 
 msgid "{titles}: Tasks kept the version on the server and your change as a second task."
 msgstr "{titles}: Uppgifter behöll versionen på servern och din ändring som en andra uppgift."

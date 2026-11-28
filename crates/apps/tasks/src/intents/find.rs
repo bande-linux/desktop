@@ -99,7 +99,7 @@ impl Find<Tasks> for FindTasks {
                     Some((order, held))
                 })
                 .collect();
-            found.sort_by(|a, b| a.0.cmp(&b.0));
+            found.sort_by_key(|(order, _)| *order);
             Ok(Found {
                 references: found
                     .iter()

@@ -3,12 +3,14 @@ use bande_l10n::text;
 
 use crate::note::MAX_NOTE_BYTES;
 
+pub const TITLE_BYTES: usize = 65536;
+
 /// A note.
 #[derive(Thing)]
 #[thing(id = "notes.note", title = text!("Note"))]
 pub struct Note {
     pub reference: Ref<Self>,
-    pub title: Text<65536>,
+    pub title: Text<TITLE_BYTES>,
     /// What comes after the title.
     #[thing(content)]
     pub body: Option<RichText>,

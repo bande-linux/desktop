@@ -186,7 +186,9 @@ impl Workers {
             .filter(|account| used.contains(&account.id))
             .collect();
         let ids: Vec<AccountId> = used.iter().map(|account| account.id).collect();
-        Store::open(store)?.keep_accounts(&ids)?;
+        if let Err(error) = Store::open(store).and_then(|kept| kept.keep_accounts(&ids)) {
+            tracing::warn!("cannot forget unused accounts: {error}");
+        }
         let mut syncing = self.syncing();
         let previous = std::mem::replace(&mut syncing.accounts, used.clone());
         let followed: Vec<AccountId> = syncing

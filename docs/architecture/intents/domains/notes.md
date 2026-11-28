@@ -28,7 +28,7 @@ Phrases in Search: "new note {title}", "open note {note}".
 
 A note's title is its first line and its body what follows; a `notes.create` without `title` takes
 the first line of the body for it. Without `folder` the note is on this computer, so `notes.create`
-works offline. Text is kept in Notes' own format, so an appended note loses nothing, and one with
+works offline. A folder's `account` comes with the `accounts` domain (D3). Text is kept in Notes' own format, so an appended note loses nothing, and one with
 pictures or attachments is `Conflict` for what would write it again: `append`, `update`, `move`, and
 `restore` once the server has moved it. The trash keeps a note for 30 days. Pins, tags and locks do
 not exist.

@@ -552,9 +552,9 @@ impl NotesView {
         Ok(())
     }
 
-    /// Whether the person is typing, so that another note cannot be shown now.
-    pub fn is_typing(&self) -> bool {
-        self.composing || self.settle_at.is_some()
+    /// Whether the person is typing in a note other than `note`, so that `note` cannot be shown now.
+    pub fn is_typing_beside(&self, note: NoteId) -> bool {
+        (self.composing || self.settle_at.is_some()) && self.note != Some(note)
     }
 
     /// Whether the text of this note is being composed, so that it cannot be changed now.

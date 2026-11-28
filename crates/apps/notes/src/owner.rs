@@ -334,10 +334,11 @@ impl Notes {
 
     fn thing(&self, note: &Ref<Note>, stored: &Stored, folders: &Folders, wanted: &Wanted) -> Note {
         let rich = &stored.note.rich;
-        let title = match note::title(rich) {
+        let mut title = match note::title(rich) {
             title if title.is_empty() => tr!("New Note"),
             title => title,
         };
+        title.truncate(title.floor_char_boundary(intents::TITLE_BYTES));
         Note {
             reference: note.clone(),
             title: title.into(),
@@ -391,9 +392,12 @@ fn beside_window<T>(
 
 impl bande_intents::Store for Notes {
     fn look(&self, reference: &str, properties: &[String]) -> Result<String, Refusal> {
-        let note = Ref::<Note>::parse(reference).ok_or_else(no_note)?;
+        let token = Ref::<Note>::parse(reference)
+            .ok_or_else(no_note)?
+            .token()
+            .to_owned();
         let stored = self
-            .read(|store| store.note_named(note.token()))?
+            .settled(&[], move |store| store.note_named(&token))?
             .ok_or_else(no_note)?;
         let parts: Vec<String> = properties
             .iter()
@@ -1206,9 +1210,13 @@ impl Perform<Notes> for Open {
     }
 
     fn perform(note: Ref<Note>, owner: &Notes, _job: &Job) -> Result<Done<()>, Refusal> {
+        let id = owner
+            .read(|store| store.note_named(note.token()))?
+            .ok_or_else(no_note)?
+            .id;
         let (answer, typing) = mpsc::channel();
         owner.desk.with_window(Box::new(move |view| {
-            let _ = answer.send(view.is_some_and(|view| view.is_typing()));
+            let _ = answer.send(view.is_some_and(|view| view.is_typing_beside(id)));
         }))?;
         if typing.recv().unwrap_or(false) {
             return Err(Refusal::conflict(tr!(

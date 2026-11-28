@@ -123,11 +123,12 @@ impl Namespaces {
     }
 }
 
-fn is_user(identifier: &str, user: &str) -> bool {
-    let local = user.split('@').next().unwrap_or(user);
-    ["owner", user, local]
-        .iter()
-        .any(|own| identifier.eq_ignore_ascii_case(own))
+fn is_own(identifier: &str, own: &[&str]) -> bool {
+    identifier.eq_ignore_ascii_case("owner")
+        || own.iter().any(|name| {
+            let local = name.split('@').next().unwrap_or(name);
+            identifier.eq_ignore_ascii_case(name) || identifier.eq_ignore_ascii_case(local)
+        })
 }
 
 fn mailbox_argument(path: &str) -> Result<String> {
@@ -483,14 +484,15 @@ impl Session {
             .unwrap_or_default())
     }
 
-    /// Whether the server's access list (RFC 4314) names anyone but `user`, or is not for `user` to
-    /// see, so that the mailbox is someone else's; a server without lists shares nothing.
-    pub fn is_shared(&mut self, path: &str, user: &str) -> Result<bool> {
+    /// Whether the server's access list (RFC 4314) names anyone but the user, known by the names
+    /// `own`, or is not for the user to see, so that the mailbox is someone else's; a server without
+    /// lists shares nothing. A command that fails leaves the next one to tell a broken connection.
+    pub fn is_shared(&mut self, path: &str, own: &[&str]) -> Result<bool> {
         if !self.has("ACL") {
             return Ok(false);
         }
         let reply = match self.run(&format!("GETACL {}", mailbox_argument(path)?)) {
-            Err(Error::Refused(_)) => return Ok(true),
+            Err(Error::Refused(_) | Error::Protocol(_)) => return Ok(true),
             reply => reply?,
         };
         Ok(reply
@@ -501,7 +503,7 @@ impl Session {
             .any(|[identifier, rights]| {
                 let identifier = identifier.text().unwrap_or_default();
                 !identifier.starts_with('-')
-                    && !is_user(&identifier, user)
+                    && !is_own(&identifier, own)
                     && rights.text().is_none_or(|rights| !rights.is_empty())
             }))
     }

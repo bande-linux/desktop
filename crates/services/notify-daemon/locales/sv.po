@@ -67,6 +67,9 @@ msgstr "Text"
 msgid "Show the notification “{title}”"
 msgstr "Visa notisen ”{title}”"
 
+msgid "Notifications from {app} are turned off"
+msgstr "Notiser från {app} är avstängda"
+
 msgid "Dismiss {count} notification"
 msgid_plural "Dismiss {count} notifications"
 msgstr[0] "Stäng {count} notis"

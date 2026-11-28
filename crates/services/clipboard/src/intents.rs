@@ -194,6 +194,10 @@ impl Store for Clipboard {
         let held = history.current().is_some_and(|current| current.id == id);
         Ok(format!("{} {held}", entry.copied))
     }
+
+    fn recover(&self, _undo: Undo) -> Result<Option<Undo>, Refusal> {
+        Ok(None)
+    }
 }
 
 impl Perform<Clipboard> for Set {

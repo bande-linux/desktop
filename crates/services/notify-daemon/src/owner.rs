@@ -42,8 +42,12 @@ fn delivery(rule: AppRule) -> Delivery {
 }
 
 fn applied(rule: AppRule, wanted: Delivery) -> AppRule {
+    let allowed = AppRule {
+        allow: true,
+        ..rule
+    };
     match wanted {
-        Delivery::On if rule.allow && rule.banners != Banners::Off => rule,
+        Delivery::On if delivery(allowed) == Delivery::On => allowed,
         Delivery::On => AppRule::default(),
         Delivery::Quiet => AppRule {
             allow: true,
@@ -402,8 +406,9 @@ impl Perform<Delivered> for Create {
         owner: &Delivered,
         _job: &Job,
     ) -> Result<Done<()>, Refusal> {
+        let from = agent.clone().unwrap_or_else(|| PERSON.to_owned());
         let id = owner.notices.post(bande_notify::Notification {
-            app_name: agent.clone().unwrap_or_else(|| PERSON.to_owned()),
+            app_name: from.clone(),
             summary: create.title.0,
             body: create.body.map(|body| body.0).unwrap_or_default(),
             ..bande_notify::Notification::default()
@@ -415,7 +420,10 @@ impl Perform<Delivered> for Create {
             .map(|(notification, _)| notification.id)
             .collect();
         if !shown.contains(&id) {
-            return Ok(Done::new(()));
+            return Err(Refusal::unavailable(tr!(
+                "Notifications from {app} are turned off",
+                app = from
+            )));
         }
         if let Some(agent) = agent {
             let mut made_by = owner.made_by();
@@ -478,15 +486,19 @@ impl Perform<Delivered> for Dismiss {
     type Output = ();
 
     fn prepare(self, owner: &Delivered, limits: &Limits) -> Result<Plan<Vec<u32>>, Refusal> {
+        let shown = owner.shown(limits);
         let mut ids = Vec::new();
         for reference in &self.notifications.0 {
-            ids.push(owner.notification(reference, limits)?.0.id);
+            let id = owner.id_of(reference).ok_or_else(gone)?;
+            if !shown.iter().any(|(notification, _)| notification.id == id) {
+                return Err(gone());
+            }
+            ids.push(id);
         }
         if let Some(app) = &self.app {
             let group = owner.installed(app)?.group;
             ids.extend(
-                owner
-                    .shown(limits)
+                shown
                     .iter()
                     .filter(|(notification, _)| notification.group() == group)
                     .map(|(notification, _)| notification.id),

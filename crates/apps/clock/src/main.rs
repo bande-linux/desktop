@@ -1,7 +1,6 @@
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, WindowId};
@@ -49,7 +48,7 @@ struct ClockApp {
     main: Option<WindowId>,
     parked: Option<ClockView>,
     clock: Clock,
-    saver: Arc<Saver>,
+    saver: Saver,
     dirty: bool,
     zone: TimeZone,
     formats: DateFormats,

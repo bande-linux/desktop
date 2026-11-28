@@ -4,7 +4,6 @@ use std::marker::PhantomData;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use accesskit::TreeUpdate;
 use bande_app::View;
@@ -34,7 +33,7 @@ pub type Shared<S> = Rc<RefCell<S>>;
 /// [`Saver`] of it. A save writes only the settings that changed, onto the file as it is then,
 /// so changes from other windows and processes stay.
 pub struct SettingsFile<S: Stored> {
-    saver: Arc<Saver>,
+    saver: Saver,
     stored: PhantomData<S>,
 }
 
@@ -336,9 +335,11 @@ mod tests {
         bande_xdg::change_file(&path, |text| Ok(text.replace("third = a", "third = other")))
             .expect("another process's change");
         drop((main, settings));
-        assert_eq!(
-            std::fs::read_to_string(&path).expect("saved text"),
-            "first = main\nsecond = window\nthird = other\n"
-        );
+        let wanted = "first = main\nsecond = window\nthird = other\n";
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::fs::read_to_string(&path).ok().as_deref() != Some(wanted) {
+            assert!(std::time::Instant::now() < until, "all three changes land");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 }

@@ -38,6 +38,9 @@ pub trait NetworkManager {
     fn set_wireless_enabled(&self, enabled: bool) -> zbus::Result<()>;
 
     #[zbus(property)]
+    fn wireless_hardware_enabled(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
     fn connectivity(&self) -> zbus::Result<u32>;
 
     #[zbus(property)]

@@ -448,8 +448,15 @@ impl NetworkManager {
         Ok(NetworkManagerProxyBlocking::new(&self.bus)?)
     }
 
+    /// Whether Wi-Fi is on, which it cannot be while a switch or key on the computer turns it off.
     pub fn wifi_enabled(&self) -> Result<bool> {
-        Ok(self.manager()?.wireless_enabled()?)
+        let manager = self.manager()?;
+        Ok(manager.wireless_enabled()? && !self.wifi_switched_off()?)
+    }
+
+    /// Whether a switch or key on the computer turns Wi-Fi off.
+    pub fn wifi_switched_off(&self) -> Result<bool> {
+        Ok(!self.manager()?.wireless_hardware_enabled()?)
     }
 
     pub fn set_wifi_enabled(&self, enabled: bool) -> Result<()> {

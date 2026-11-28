@@ -16,7 +16,7 @@ use crate::session::SessionRole;
 use crate::state::{ClientState, State, is_mapped};
 use crate::trust::Claimant;
 
-pub const APPROVAL: &str = "/usr/bin/bande-approval";
+pub(crate) const APPROVAL: &str = "/usr/bin/bande-approval";
 const VERSION: u32 = 1;
 
 pub(crate) struct Asked {

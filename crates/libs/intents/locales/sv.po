@@ -25,8 +25,26 @@ msgstr "{intent} har ingen ”{parameter}”"
 msgid "Files cannot be written here"
 msgstr "Filer kan inte skrivas här"
 
-msgid "This has to be allowed first, and there is nothing to ask with yet"
-msgstr "Det här måste tillåtas först, och det finns inget att fråga med än"
+msgid "This has to be allowed, and no session of yours can show the question"
+msgstr "Det här måste tillåtas, och ingen av dina sessioner kan visa frågan"
+
+msgid "This was cancelled before it was allowed"
+msgstr "Det här avbröts innan det tilläts"
+
+msgid "The question closed: {error}"
+msgstr "Frågan stängdes: {error}"
+
+msgid "You chose Deny"
+msgstr "Du valde Neka"
+
+msgid "You stopped this agent"
+msgstr "Du stoppade den här agenten"
+
+msgid "The question closed without an answer"
+msgstr "Frågan stängdes utan svar"
+
+msgid "The answer was not about what was asked"
+msgstr "Svaret gällde inte det som frågades"
 
 msgid "This was started by another program"
 msgstr "Det här startades av ett annat program"

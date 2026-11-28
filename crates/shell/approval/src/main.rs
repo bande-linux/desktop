@@ -318,11 +318,11 @@ impl Prompt {
     fn perform(&mut self, request: &ActionRequest) -> bool {
         let before = self.ui.focus();
         let performed = self.ui.perform(request);
-        if self.ui.focus() == Some(self.allow)
-            && before != Some(self.allow)
-            && let Some(before) = before
-        {
-            self.ui.set_focus(before);
+        if self.ui.focus() == Some(self.allow) && before != Some(self.allow) {
+            match before {
+                Some(before) => self.ui.set_focus(before),
+                None => self.ui.clear_focus(),
+            }
         }
         performed
     }

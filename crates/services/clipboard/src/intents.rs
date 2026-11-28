@@ -86,22 +86,22 @@ impl Clipboard {
         }
     }
 
-    fn effect(&self, text: &str, limits: &Limits) -> Result<Effect, Refusal> {
-        if self.shared()? {
-            return Ok(Effect::Send);
-        }
+    fn effects(&self, text: &str, limits: &Limits) -> Result<Vec<Effect>, Refusal> {
+        let shared = self.shared()?;
         let history = lock(&self.pasting.history);
         let held = limits.agent().is_some()
             && (history.is_concealed()
                 || history.copied_by_person_after(now().saturating_sub(PERSON_MOMENT)));
-        Ok(match held || !one_line(text) {
-            true => Effect::Disrupt,
-            false => Effect::Change,
+        Ok(match (shared, held || !one_line(text)) {
+            (true, true) => vec![Effect::Send, Effect::Disrupt],
+            (true, false) => vec![Effect::Send],
+            (false, true) => vec![Effect::Disrupt],
+            (false, false) => vec![Effect::Change],
         })
     }
 
     fn plan(&self, text: &str, copy: Copy, limits: &Limits) -> Result<Plan<Copy>, Refusal> {
-        let effects = vec![self.effect(text, limits)?];
+        let effects = self.effects(text, limits)?;
         Ok(match copy.item {
             Some(_) => Plan {
                 effects,
@@ -212,7 +212,15 @@ impl Perform<Clipboard> for Set {
         if let Some(undo) = &undo {
             job.keep(undo.clone())?;
         }
-        let copied = owner.copy(copy)?;
+        let copied = match owner.copy(copy) {
+            Ok(copied) => copied,
+            Err(refusal) => {
+                if undo.is_some() {
+                    job.not_done()?;
+                }
+                return Err(refusal);
+            }
+        };
         Ok(match undo {
             Some(undo) => Done::undone_by((), undo.touching(&item(copied), &[HELD])),
             None => Done::new(()),

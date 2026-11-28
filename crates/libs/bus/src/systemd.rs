@@ -42,6 +42,12 @@ pub trait ServiceManager {
     #[zbus(property, name = "DefaultLimitMEMLOCKSoft")]
     fn default_limit_memlock_soft(&self) -> zbus::Result<u64>;
 
+    fn start_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
+    fn restart_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
+    fn stop_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
     #[zbus(property)]
     fn virtualization(&self) -> zbus::Result<String>;
 }

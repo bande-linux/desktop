@@ -9,7 +9,16 @@ repository.workspace = true
 
 [dependencies]
 bande-intents.workspace = true
+bande-intents-lookup.workspace = true
+bande-intents-session.workspace = true
 bande-log.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+bande-cli.workspace = true
+bande-test-bus.workspace = true
+bande-test-intents.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true

@@ -425,6 +425,10 @@ Depends: ${shlibs:Depends},
  default-dbus-session-bus | dbus-session-bus,
  init-system-helpers (>= 1.66),
  ${misc:Depends}
+Recommends: bande-power,
+ default-logind | logind
+Suggests: bande-lookup,
+ upower
 Description: Bande system operations for Search, the command line and scripts
  Offers the operations of the system that no application owns to other
  programs of the same person, on org.bande.Intents.System on the session

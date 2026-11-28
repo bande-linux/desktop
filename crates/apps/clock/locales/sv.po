@@ -13,6 +13,156 @@ msgstr "Klocka"
 msgid "An alarm or timer is ringing"
 msgstr "Ett alarm eller en timer ringer"
 
+msgid "Alarm"
+msgstr "Alarm"
+
+msgid "Find Alarms"
+msgstr "Hitta alarm"
+
+msgid "New Alarm"
+msgstr "Nytt alarm"
+
+msgid "alarm {time}"
+msgstr "alarm {time}"
+
+msgid "Change Alarm"
+msgstr "Ändra alarm"
+
+msgid "Remove Alarm"
+msgstr "Ta bort alarm"
+
+msgid "Restore Alarm"
+msgstr "Återställ alarm"
+
+msgid "Snooze Alarm"
+msgstr "Snooza alarm"
+
+msgid "Stop Alarm"
+msgstr "Stoppa alarm"
+
+msgid "nothing when there is a date"
+msgstr "inget när det finns ett datum"
+
+msgid "a day when the time is still to come"
+msgstr "en dag då tiden ännu inte har varit"
+
+msgid "a time still to come on that day"
+msgstr "en tid som ännu inte har passerat den dagen"
+
+msgid "Time"
+msgstr "Tid"
+
+msgid "Date"
+msgstr "Datum"
+
+msgid "Repeats"
+msgstr "Upprepas"
+
+msgid "Label"
+msgstr "Etikett"
+
+msgid "On"
+msgstr "På"
+
+msgid "Off"
+msgstr "Av"
+
+msgid "New alarm: {time}"
+msgstr "Nytt alarm: {time}"
+
+msgid "Change alarm: {time}"
+msgstr "Ändra alarm: {time}"
+
+msgid "Remove alarm: {time}"
+msgstr "Ta bort alarm: {time}"
+
+msgid "Restore alarm: {time}"
+msgstr "Återställ alarm: {time}"
+
+msgid "The alarm is not ringing"
+msgstr "Alarmet ringer inte"
+
+msgid "Snooze alarm: {time}"
+msgstr "Snooza alarm: {time}"
+
+msgid "The alarm does not snooze"
+msgstr "Alarmet kan inte snoozas"
+
+msgid "Stop alarm: {time}"
+msgstr "Stoppa alarm: {time}"
+
+msgid "City"
+msgstr "Stad"
+
+msgid "Find Cities"
+msgstr "Hitta städer"
+
+msgid "Time in City"
+msgstr "Tid i en stad"
+
+msgid "{time} in {city}"
+msgstr "{time} i {city}"
+
+msgid "Timer"
+msgstr "Timer"
+
+msgid "Find Timers"
+msgstr "Hitta timers"
+
+msgid "Start Timer"
+msgstr "Starta timer"
+
+msgid "timer {length}"
+msgstr "timer {length}"
+
+msgid "Pause Timer"
+msgstr "Pausa timer"
+
+msgid "Resume Timer"
+msgstr "Fortsätt timer"
+
+msgid "Stop Timer"
+msgstr "Stoppa timer"
+
+msgid "Length"
+msgstr "Längd"
+
+msgid "Timer: {length}"
+msgstr "Timer: {length}"
+
+msgid "Pause timer: {length}"
+msgstr "Pausa timer: {length}"
+
+msgid "The timer is not running"
+msgstr "Timern är inte igång"
+
+msgid "Resume timer: {length}"
+msgstr "Fortsätt timer: {length}"
+
+msgid "Stop timer: {length}"
+msgstr "Stoppa timer: {length}"
+
+msgid "Clock's alarms cannot be read: {error}"
+msgstr "Klockas alarm kan inte läsas: {error}"
+
+msgid "Clock could not be saved: {error}"
+msgstr "Klocka kunde inte sparas: {error}"
+
+msgid "Clock could not start or is quitting. Try again in a moment."
+msgstr "Klocka kunde inte starta eller avslutas. Försök igen om en stund."
+
+msgid "Nothing new may be made here"
+msgstr "Inget nytt får skapas här"
+
+msgid "There is no such alarm, timer or city"
+msgstr "Det finns inget sådant alarm, ingen sådan timer eller stad"
+
+msgid "This was changed by something else"
+msgstr "Det här har ändrats av något annat"
+
+msgid "The unreadable file could not be kept: {error}"
+msgstr "Den oläsbara filen kunde inte sparas undan: {error}"
+
 msgid "Timer Done"
 msgstr "Timern är klar"
 
@@ -42,6 +192,9 @@ msgstr "Lägg till stad…"
 
 msgid "View"
 msgstr "Visa"
+
+msgid "An alarm has a time that does not exist"
+msgstr "Ett alarm har en tid som inte finns"
 
 msgid "Snooze"
 msgstr "Snooza"
@@ -76,9 +229,6 @@ msgstr "{count} min"
 msgid "{count} s"
 msgstr "{count} s"
 
-msgid "Alarm"
-msgstr "Alarm"
-
 msgid "Weekdays"
 msgstr "Vardagar"
 
@@ -112,23 +262,14 @@ msgstr "Imorgon"
 msgid "{day}, {difference}"
 msgstr "{day}, {difference}"
 
-msgid "Label"
-msgstr "Etikett"
-
 msgid "Sound"
 msgstr "Ljud"
-
-msgid "Time"
-msgstr "Tid"
 
 msgid "Hour"
 msgstr "Timme"
 
 msgid "Minute"
 msgstr "Minut"
-
-msgid "New Alarm"
-msgstr "Nytt alarm"
 
 msgid "Edit Alarm"
 msgstr "Redigera alarm"
@@ -154,14 +295,20 @@ msgstr "Starta"
 msgid "Search Cities"
 msgstr "Sök städer"
 
-msgid "City"
-msgstr "Stad"
-
 msgid "Country"
 msgstr "Land"
 
 msgid "Add City"
 msgstr "Lägg till stad"
+
+msgid "Start Over"
+msgstr "Börja om"
+
+msgid "Clock's Alarms Could Not Be Read"
+msgstr "Klockas alarm kunde inte läsas"
+
+msgid "Start Over keeps the unreadable file next to it, named with today's date, and begins with no alarms, timers or cities."
+msgstr "Börja om sparar den oläsbara filen bredvid, med dagens datum i namnet, och börjar utan alarm, timers eller städer."
 
 msgid "No Alarms"
 msgstr "Inga alarm"

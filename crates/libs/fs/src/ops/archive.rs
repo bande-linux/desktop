@@ -22,7 +22,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use super::spot::{Item, Spot, children};
-use super::{Change, Failure, Halt, Place, Worker, claim, free_space, rename_new, special};
+use super::{Change, Failure, Halt, Place, Worker, claim, free_space, special};
+use bande_xdg::rename_new;
 use bande_xdg::sync_folder;
 
 use crate::naming::keep_both_name;

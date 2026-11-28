@@ -24,7 +24,7 @@ use jiff::{Timestamp, Zoned};
 
 use self::widgets::{Digits, Fixed, Line};
 use crate::cities::{self, City};
-use crate::model::{Alarm, Clock, DEFAULT_SOUND, Days, Timer, TimerState, boot_now};
+use crate::model::{Alarm, Clock, DEFAULT_SOUND, Days, LABEL_LIMIT, Timer, TimerState, boot_now};
 
 const HEADER: f32 = WINDOW_HEADER_HEIGHT as f32;
 const SEGMENT_WIDTH: f32 = 96.0;
@@ -86,6 +86,7 @@ pub enum Change {
     StopwatchReset,
     AddCity(String),
     RemoveCity(String),
+    StartOver,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -159,6 +160,8 @@ pub struct ClockView {
     live: Vec<(WidgetId, Live)>,
     scroll: Rc<RefCell<ScrollState>>,
     visible: bool,
+    unreadable: Option<String>,
+    label_field: Option<WidgetId>,
 }
 
 const PLUS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="#201E1A" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>"##;
@@ -248,7 +251,7 @@ fn short_weekday(formats: &DateFormats, day: Weekday) -> String {
     formats.short_weekday(weekday_date(day))
 }
 
-fn repeat_text(formats: &DateFormats, days: Days) -> String {
+pub fn repeat_text(formats: &DateFormats, days: Days) -> String {
     match days {
         Days::ONCE => String::new(),
         Days::WEEKDAYS => tr!("Weekdays"),
@@ -260,6 +263,20 @@ fn repeat_text(formats: &DateFormats, days: Days) -> String {
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+pub fn day_text(formats: &DateFormats, day: Date) -> String {
+    day.to_zoned(TimeZone::UTC)
+        .map(|at| formats.date(&at, true))
+        .unwrap_or_default()
+}
+
+pub fn alarm_time(formats: &DateFormats, alarm: &Alarm) -> String {
+    MONDAY
+        .at(alarm.hour, alarm.minute, 0, 0)
+        .to_zoned(TimeZone::UTC)
+        .map(|at| clock_time(formats, &at))
+        .unwrap_or_default()
 }
 
 fn weekdays() -> impl Iterator<Item = Weekday> {
@@ -358,6 +375,8 @@ impl ClockView {
             live: Vec::new(),
             scroll: Rc::default(),
             visible: true,
+            unreadable: None,
+            label_field: None,
         };
         view.rebuild();
         view
@@ -367,9 +386,10 @@ impl ClockView {
         self.page
     }
 
-    pub fn show(&mut self, clock: &Clock) {
-        if *clock != self.clock {
+    pub fn show(&mut self, clock: &Clock, unreadable: Option<&str>) {
+        if *clock != self.clock || self.unreadable.as_deref() != unreadable {
             self.clock = clock.clone();
+            self.unreadable = unreadable.map(str::to_owned);
             self.rebuild();
         }
     }
@@ -420,7 +440,7 @@ impl ClockView {
     }
 
     pub fn can_add(&self) -> bool {
-        self.page != Page::Stopwatch
+        self.page != Page::Stopwatch && self.unreadable.is_none()
     }
 
     fn pump(&mut self) -> bool {
@@ -452,13 +472,27 @@ impl ClockView {
     }
 
     fn edit_draft(&mut self, field: Field) {
+        let field = match field {
+            Field::Label(text) if text.len() > LABEL_LIMIT => {
+                let clipped = text[..text.floor_char_boundary(LABEL_LIMIT)].to_owned();
+                if let Some(id) = self.label_field {
+                    self.ui
+                        .update_widget::<TextField>(id, |field, _| field.replace_text(&clipped));
+                }
+                Field::Label(clipped)
+            }
+            field => field,
+        };
         let clamp = |value: f64, top: u64| (value.max(0.0) as u64).min(top);
         match (&mut self.sheet, field) {
             (Some(Sheet::Alarm(alarm)), Field::Hour(value)) => alarm.hour = clamp(value, 23) as i8,
             (Some(Sheet::Alarm(alarm)), Field::Minute(value)) => {
                 alarm.minute = clamp(value, 59) as i8
             }
-            (Some(Sheet::Alarm(alarm)), Field::Day(day)) => alarm.days = alarm.days.toggled(day),
+            (Some(Sheet::Alarm(alarm)), Field::Day(day)) => {
+                alarm.days = alarm.days.toggled(day);
+                alarm.date = None;
+            }
             (Some(Sheet::Alarm(alarm)), Field::Label(text)) => alarm.label = text,
             (Some(Sheet::Alarm(alarm)), Field::Sound(index)) => {
                 alarm.sound = Sound::ALL
@@ -492,13 +526,8 @@ impl ClockView {
                 let length =
                     Duration::from_secs(draft.hours * 3600 + draft.minutes * 60 + draft.seconds);
                 if !length.is_zero() {
-                    self.changes.push(Change::NewTimer(Timer {
-                        id: 0,
-                        label: draft.label.trim().to_owned(),
-                        length,
-                        sound: draft.sound,
-                        state: TimerState::Idle,
-                    }));
+                    let timer = Timer::new(length, &draft.label, &draft.sound);
+                    self.changes.push(Change::NewTimer(timer));
                 }
             }
             (Sheet::City { chosen, .. }, "add") => {
@@ -528,7 +557,7 @@ impl ClockView {
     }
 
     fn open_sheet(&mut self, alarm: Option<u64>) {
-        if self.ui.has_sheet() {
+        if self.ui.has_sheet() || self.unreadable.is_some() {
             return;
         }
         let page = match alarm {
@@ -569,7 +598,10 @@ impl ClockView {
                 list: *list,
                 chosen,
             },
-            (sheet, _) => sheet,
+            (sheet, (_, label)) => {
+                self.label_field = *label;
+                sheet
+            }
         };
         self.ui.present_sheet(alert.0);
         self.sheet = Some(sheet);
@@ -590,9 +622,11 @@ impl ClockView {
         };
         let label_field = |text: &str| {
             let send = sender(&self.intents);
-            boxed(TextField::new(&tr!("Label"), text, move |text| {
+            let field = TextField::new(&tr!("Label"), text, move |text| {
                 send(Intent::Field(Field::Label(text.to_owned())))
-            }))
+            });
+            let id = field.id();
+            (boxed(field), id)
         };
         let sound_choice = |keyword: &str| {
             let send = sender(&self.intents);
@@ -621,8 +655,9 @@ impl ClockView {
                     })
                     .collect();
                 let later_days = days.split_off(4);
+                let (label, label_id) = label_field(&alarm.label);
                 let send = sender(&self.intents);
-                let lines = vec![
+                let mut lines = vec![
                     FormLine::Row(
                         tr!("Time"),
                         boxed(Stack::new(
@@ -645,7 +680,7 @@ impl ClockView {
                             boxed(Stack::new(Axis::Horizontal, 8.0, 0.0, later_days)),
                         ],
                     ))),
-                    FormLine::Row(tr!("Label"), label_field(&alarm.label)),
+                    FormLine::Row(tr!("Label"), label),
                     FormLine::Row(tr!("Sound"), sound_choice(&alarm.sound)),
                     FormLine::Row(
                         tr!("Snooze"),
@@ -654,6 +689,10 @@ impl ClockView {
                         })),
                     ),
                 ];
+                if let Some(day) = alarm.date {
+                    let shown = boxed(Label::new(&day_text(&self.formats, day)));
+                    lines.insert(1, FormLine::Row(tr!("Date"), shown));
+                }
                 let title = match alarm.id {
                     0 => tr!("New Alarm"),
                     _ => tr!("Edit Alarm"),
@@ -666,10 +705,11 @@ impl ClockView {
                     alert
                         .cancel(&tr!("Cancel"), "cancel")
                         .primary(&tr!("Save"), "save"),
-                    None,
+                    Some(label_id),
                 )
             }
             Sheet::Timer(draft) => {
+                let (label, label_id) = label_field(&draft.label);
                 let lines = vec![
                     FormLine::Wide(boxed(Stack::new(
                         Axis::Horizontal,
@@ -683,7 +723,7 @@ impl ClockView {
                             stepper(&tr!("Second"), draft.seconds, 59.0, Field::Second),
                         ],
                     ))),
-                    FormLine::Row(tr!("Label"), label_field(&draft.label)),
+                    FormLine::Row(tr!("Label"), label),
                     FormLine::Row(tr!("Sound"), sound_choice(&draft.sound)),
                 ];
                 let title = tr!("New Timer");
@@ -692,7 +732,7 @@ impl ClockView {
                         .accessory(Form::new(&title, lines))
                         .cancel(&tr!("Cancel"), "cancel")
                         .primary(&tr!("Start"), "start"),
-                    None,
+                    Some(label_id),
                 )
             }
             Sheet::City { .. } => {
@@ -727,11 +767,12 @@ impl ClockView {
 
     fn rebuild(&mut self) {
         self.live.clear();
-        let body = match self.page {
-            Page::Alarms => self.alarms_page(),
-            Page::Timers => self.timers_page(),
-            Page::Stopwatch => self.stopwatch_page(),
-            Page::World => self.world_page(),
+        let body = match (&self.unreadable, self.page) {
+            (Some(error), _) => self.unreadable_page(error),
+            (None, Page::Alarms) => self.alarms_page(),
+            (None, Page::Timers) => self.timers_page(),
+            (None, Page::Stopwatch) => self.stopwatch_page(),
+            (None, Page::World) => self.world_page(),
         };
         let (root, old) = (self.root, self.body);
         let mut replaced = None;
@@ -756,6 +797,26 @@ impl ClockView {
         ))
     }
 
+    fn unreadable_page(&self, error: &str) -> Stack {
+        let send = sender(&self.intents);
+        let start_over = Button::new(&tr!("Start Over"), move || {
+            send(Intent::Change(Change::StartOver))
+        });
+        self.list(vec![boxed(Stack::new(
+            Axis::Vertical,
+            8.0,
+            PADDING * 2.0,
+            vec![
+                boxed(Label::heading(&tr!("Clock's Alarms Could Not Be Read"))),
+                boxed(Label::new(error).secondary()),
+                boxed(Label::new(&tr!(
+                    "Start Over keeps the unreadable file next to it, named with today's date, and begins with no alarms, timers or cities."
+                ))),
+                boxed(start_over),
+            ],
+        ))])
+    }
+
     fn list(&self, lines: Vec<Box<dyn Widget>>) -> Stack {
         Stack::new(Axis::Vertical, 0.0, PADDING, lines)
     }
@@ -769,13 +830,11 @@ impl ClockView {
         let lines = alarms
             .iter()
             .map(|alarm| {
-                let at = MONDAY
-                    .at(alarm.hour, alarm.minute, 0, 0)
-                    .to_zoned(TimeZone::UTC);
-                let time = at
-                    .map(|at| clock_time(&self.formats, &at))
-                    .unwrap_or_default();
-                let repeat = repeat_text(&self.formats, alarm.days);
+                let time = alarm_time(&self.formats, alarm);
+                let repeat = match alarm.date {
+                    Some(day) => day_text(&self.formats, day),
+                    None => repeat_text(&self.formats, alarm.days),
+                };
                 let snoozed = alarm.snoozed.map(|until| {
                     tr!(
                         "snoozed until {time}",
@@ -817,13 +876,8 @@ impl ClockView {
                 let send = sender(&self.intents);
                 let length = Duration::from_secs(*seconds);
                 boxed(Button::new(&length_name(length), move || {
-                    send(Intent::Change(Change::NewTimer(Timer {
-                        id: 0,
-                        label: String::new(),
-                        length,
-                        sound: DEFAULT_SOUND.to_owned(),
-                        state: TimerState::Idle,
-                    })))
+                    let timer = Timer::new(length, "", DEFAULT_SOUND);
+                    send(Intent::Change(Change::NewTimer(timer)))
                 }))
             })
             .collect();

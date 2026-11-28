@@ -3,12 +3,13 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use bande_fs::{Task, check_name, rename_new, restore_to, usage};
+use bande_fs::{Task, check_name, restore_to, usage};
 use bande_intents::{
     Access, ComputedList, Done, Effect, Job, LISTED, Limits, Opened, Perform, Plan, Ref, Refusal,
     Row, RowKind, Written,
 };
 use bande_l10n::tr;
+use bande_xdg::rename_new;
 use bande_xdg::{Apps, MimeDatabase, config_dirs, data_dirs, launch_with, show_items};
 use rustix::fs::{CWD, OFlags, RenameFlags, renameat_with};
 use rustix::io::Errno;

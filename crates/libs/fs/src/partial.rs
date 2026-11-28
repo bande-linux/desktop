@@ -48,7 +48,11 @@ impl Anchor {
     }
 
     pub(crate) fn folder(path: &Path) -> io::Result<Self> {
-        let fd = OwnedFd::from(File::open(path)?);
+        Self::folder_of(&File::open(path)?)
+    }
+
+    pub(crate) fn folder_of(folder: &File) -> io::Result<Self> {
+        let fd = OwnedFd::from(folder.try_clone()?);
         hold(&fd);
         Ok(Self::Folder(fd))
     }

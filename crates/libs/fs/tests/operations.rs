@@ -93,3 +93,44 @@ fn names_that_are_not_utf8_survive_listing_copy_and_keep_both() {
     let second = to.join(OsStr::from_bytes(b"caf\xe9 2.txt"));
     assert_eq!(fs::read_to_string(second).expect("second"), "text");
 }
+
+#[test]
+fn a_move_between_disks_keeps_a_file_edited_while_it_was_copied() {
+    let Ok(disk) = TempDir::new_in("/dev/shm") else {
+        return;
+    };
+    let place = TempDir::new().expect("dir");
+    let from = disk.path().join("project");
+    fs::create_dir_all(from.join("src")).expect("from");
+    fs::write(from.join("src/a.txt"), "old").expect("a");
+    fs::write(from.join("b.txt"), "b").expect("b");
+    let device =
+        |path: &Path| std::os::unix::fs::MetadataExt::dev(&fs::metadata(path).expect("dev"));
+    if device(disk.path()) == device(place.path()) {
+        return;
+    }
+
+    let to = place.path().join("project");
+    let job = Job::announcing(
+        Task::MoveTo {
+            from: from.clone(),
+            to: to.clone(),
+        },
+        trash(&place),
+    )
+    .expect("job");
+    assert!(matches!(job.wait(), Report::Landing(_)));
+    fs::write(from.join("src/a.txt"), "edited").expect("edit");
+    answer(&job, Resolution::KeepBoth);
+    let Report::Finished(outcome) = job.wait() else {
+        panic!("not finished");
+    };
+
+    assert_eq!(outcome.failures.len(), 1);
+    assert_eq!(
+        fs::read_to_string(from.join("src/a.txt")).expect("kept"),
+        "edited"
+    );
+    assert!(!from.join("b.txt").exists());
+    assert_eq!(fs::read_to_string(to.join("b.txt")).expect("moved"), "b");
+}

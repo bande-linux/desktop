@@ -1072,6 +1072,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-files-intents"
+version = "0.2.0"
+dependencies = [
+ "bande-cli",
+ "bande-fs",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-search",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-volumes",
+ "bande-xdg",
+ "jiff",
+ "rusqlite",
+ "rustix 1.1.6",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-fs"
 version = "0.2.0"
 dependencies = [

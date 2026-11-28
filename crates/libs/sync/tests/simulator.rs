@@ -242,8 +242,14 @@ impl Simulation {
         let Some(thread) = computer.running.take() else {
             return;
         };
-        self.shared.with(|world| world.steady[actor] = None);
-        match thread.join() {
+        let ended = thread.join();
+        self.shared.with(|world| {
+            if let Ok((_, Ok(report))) = &ended {
+                world.check_brake(actor, report);
+            }
+            world.steady[actor] = None;
+        });
+        match ended {
             Ok((pair, report)) => {
                 computer.pair = Some(pair);
                 let report = report.unwrap_or_else(|fault| {
@@ -759,9 +765,10 @@ fn simulate(seed: u64, steps: u64, trace: bool) -> Numbers {
     }
 }
 
-const FOUND: [u64; 22] = [
-    303133, 306672, 309403, 310301, 310415, 700099, 700148, 700154, 700210, 700244, 700294, 700365,
-    700387, 700392, 700448, 700509, 700522, 700575, 700589, 700596, 702410, 705068,
+const FOUND: [u64; 32] = [
+    50002, 50013, 50014, 50021, 50039, 50145, 50200, 50217, 50657, 72686, 303133, 306672, 309403,
+    310301, 310415, 700099, 700148, 700154, 700210, 700244, 700294, 700365, 700387, 700392, 700448,
+    700509, 700522, 700575, 700589, 700596, 702410, 705068,
 ];
 
 #[test]

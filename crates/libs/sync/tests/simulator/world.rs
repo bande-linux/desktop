@@ -3,7 +3,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use sha2::{Digest as _, Sha256};
 
-use bande_sync::{Capabilities, Fault, OWN, Result};
+use bande_sync::{Capabilities, Event, Fault, OWN, Place, Report, Result, State};
 
 use super::random::Random;
 use super::tree::{Content, Entry, File, Tree, name, parent, within};
@@ -124,6 +124,7 @@ pub struct World {
     pub unreadable: [BTreeSet<String>; 3],
     pub steady: [Option<[BTreeSet<String>; 2]>; 2],
     missed: [bool; 2],
+    pub saw_hidden: [bool; 2],
     pub restores_databases: bool,
     pub restores_backups: bool,
     orders_names: bool,
@@ -374,6 +375,7 @@ impl World {
             unreadable: [const { BTreeSet::new() }; 3],
             steady: [None, None],
             missed: [false; 2],
+            saw_hidden: [false; 2],
             restores_databases,
             restores_backups,
             orders_names,
@@ -570,15 +572,16 @@ impl World {
     }
 
     pub fn begins(&mut self, actor: usize) {
-        let files = |tree: &Tree| {
+        let items = |tree: &Tree| {
             tree.names
                 .iter()
-                .filter(|(path, entry)| !within(path, OWN) && matches!(entry, Entry::File(_)))
+                .filter(|(path, _)| !path.is_empty() && !within(path, OWN))
                 .map(|(path, _)| path.to_lowercase())
                 .collect::<BTreeSet<_>>()
         };
-        self.steady[actor] = Some([files(&self.disks[actor]), files(&self.server)]);
+        self.steady[actor] = Some([items(&self.disks[actor]), items(&self.server)]);
         self.missed[actor] = false;
+        self.saw_hidden[actor] = false;
     }
 
     pub fn disturbs(&mut self, place: usize, paths: &[&str]) {
@@ -603,7 +606,7 @@ impl World {
         }
     }
 
-    pub fn is_steady(&self, actor: usize, place: usize, path: &str) -> bool {
+    pub fn steady(&self, actor: usize, place: usize, path: &str) -> Option<&Entry> {
         let faults = &self.faults;
         let hidden = faults.server_hidden || faults.gone[actor] || faults.other_root[actor];
         let tree = if place == SERVER {
@@ -611,12 +614,34 @@ impl World {
         } else {
             &self.disks[place]
         };
-        let steady = self.steady[actor].as_ref();
-        !hidden
-            && matches!(tree.names.get(path), Some(Entry::File(_)))
-            && steady.is_some_and(|steady| {
-                steady[usize::from(place == SERVER)].contains(&path.to_lowercase())
-            })
+        let steady = self.steady[actor].as_ref().is_some_and(|steady| {
+            steady[usize::from(place == SERVER)].contains(&path.to_lowercase())
+        });
+        tree.names.get(path).filter(|_| !hidden && steady)
+    }
+
+    pub fn is_steady(&self, actor: usize, place: usize, path: &str) -> bool {
+        matches!(self.steady(actor, place, path), Some(Entry::File(_)))
+    }
+
+    pub fn check_brake(&mut self, actor: usize, report: &Report) {
+        let State::Braked(brake) = &report.state else {
+            return;
+        };
+        if brake.kind != Event::Deleted || self.missed[actor] || self.saw_hidden[actor] {
+            return;
+        }
+        let other = match brake.side {
+            Place::Here => SERVER,
+            Place::There => actor,
+        };
+        for path in &brake.paths {
+            if self.is_steady(actor, other, path) {
+                self.violate(format!(
+                    "{actor} would delete {path} for being gone at {other}"
+                ));
+            }
+        }
     }
 
     pub fn trashed(&self, actor: usize, token: u64) -> Result<u64> {
@@ -922,7 +947,24 @@ impl World {
             self.inode_changed(actor, inode, None);
             self.placed(actor, inode);
         }
+        self.written_at_once(actor, to);
         Ok(())
+    }
+
+    fn written_at_once(&mut self, actor: usize, path: &str) {
+        let told_apart = self.kind.capabilities.conditions || !self.kind.sets_time;
+        if !self.faults.on || !told_apart || within(path, OWN) || !self.random.chance(50) {
+            return;
+        }
+        let Some(inode) = self.disks[actor].inode(path) else {
+            return;
+        };
+        let modified = self.disks[actor].files[&inode].modified;
+        self.note(|| format!("{path} at {actor} is written in the same tick, keeping its time"));
+        self.someone_writes(actor, path);
+        if let Some(file) = self.disks[actor].files.get_mut(&inode) {
+            file.modified = modified;
+        }
     }
 
     fn placed(&mut self, actor: usize, inode: u64) {
@@ -961,6 +1003,7 @@ impl World {
             let by = (by.content.clone(), by.modified, told);
             self.displaced.insert((actor, one.to_owned()), by);
         }
+        self.written_at_once(actor, other);
         Ok(())
     }
 

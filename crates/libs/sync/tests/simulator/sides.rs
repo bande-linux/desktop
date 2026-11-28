@@ -278,6 +278,12 @@ impl Disk for SimDisk {
         self.step(|world| {
             world.may_reach(self.actor, path)?;
             world.engine_changes(self.actor, &[path], "remove folder");
+            if world.steady(self.actor, SERVER, path) == Some(&Entry::Folder) {
+                world.violate(format!(
+                    "{} removed folder {path} here, which is there",
+                    self.actor
+                ));
+            }
             let tree = &mut world.disks[self.actor];
             if tree.entry(path) != Some(Entry::Folder) {
                 return Err(Fault::Missing);
@@ -444,6 +450,7 @@ impl Backend for SimBackend {
             || format!("list {folder:?}"),
             |world| {
                 if world.faults.server_hidden {
+                    world.saw_hidden[self.actor] = true;
                     return match folder {
                         "" => Ok(Vec::new()),
                         _ => Err(Fault::Missing),
@@ -605,7 +612,15 @@ impl Backend for SimBackend {
     fn remove_folder(&self, path: &str) -> Result<()> {
         self.ask(
             || format!("remove folder {path}"),
-            |world| world.server_remove_folder(path),
+            |world| {
+                if world.steady(self.actor, self.actor, path) == Some(&Entry::Folder) {
+                    world.violate(format!(
+                        "{} removed folder {path} there, which is here",
+                        self.actor
+                    ));
+                }
+                world.server_remove_folder(path)
+            },
         )
     }
 

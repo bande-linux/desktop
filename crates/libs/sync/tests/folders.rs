@@ -238,6 +238,14 @@ impl Live {
                 let Ok(mut open) = OpenOptions::new().read(true).write(true).open(&file) else {
                     return;
                 };
+                let inode = open.metadata().unwrap().ino();
+                if self
+                    .writing
+                    .iter()
+                    .any(|(other, _)| other.metadata().unwrap().ino() == inode)
+                {
+                    return;
+                }
                 let mut old = String::new();
                 open.read_to_string(&mut old).unwrap();
                 self.contents.remove(&old);

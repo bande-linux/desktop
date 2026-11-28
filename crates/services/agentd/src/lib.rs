@@ -268,9 +268,21 @@ impl Broker {
         }
     }
 
-    pub fn add_run(&self, token: String, run: Run) {
-        locked(&self.links).runs.insert(token, run);
+    /// Keeps a run unless its agent is stopped, which ends the run instead.
+    pub fn add_run(&self, token: String, run: Run) -> Result<(), String> {
+        let mut links = locked(&self.links);
+        if locked(&self.agents)
+            .get(&run.agent)
+            .is_ok_and(|found| found.stopped)
+        {
+            drop(links);
+            start::end_run(&self.session, &run);
+            return Err(was_stopped(&run.agent));
+        }
+        links.runs.insert(token, run);
+        drop(links);
         self.changed();
+        Ok(())
     }
 
     pub fn end_run(&self, token: &str) {

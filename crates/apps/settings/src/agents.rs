@@ -101,23 +101,12 @@ pub enum AgentsCommand {
 }
 
 /// What is typed into Add Agent… before it is added.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NewAgent {
     pub name: String,
     pub command: String,
     pub sandboxed: bool,
     pub host: String,
-}
-
-impl Default for NewAgent {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            command: String::new(),
-            sandboxed: true,
-            host: String::new(),
-        }
-    }
 }
 
 fn said(error: &zbus::Error) -> String {
@@ -372,12 +361,15 @@ impl SettingsView {
                 .caption(),
             ),
         ));
-        let mut sandboxed = intent(&self.intents, Intent::NewAgentSandboxed);
-        let toggle = Toggle::new(&tr!("Run in a sandbox"), form.sandboxed, move |on| {
-            sandboxed(on)
+        let toggle = self.agents.sandbox.then(|| {
+            let mut sandboxed = intent(&self.intents, Intent::NewAgentSandboxed);
+            let toggle = Toggle::new(&tr!("Run in a sandbox"), form.sandboxed, move |on| {
+                sandboxed(on)
+            });
+            self.anchors
+                .push((Anchor::Item("new-agent-sandbox".to_owned()), toggle.id()));
+            boxed(toggle)
         });
-        self.anchors
-            .push((Anchor::Item("new-agent-sandbox".to_owned()), toggle.id()));
         let detail = match form.sandboxed {
             _ if !self.agents.sandbox => tr!(
                 "This computer cannot run agents in a sandbox yet, so an agent can do anything you can."
@@ -392,7 +384,7 @@ impl SettingsView {
         rows.push(boxed(
             Row::new(
                 Text::new(&tr!("Run in a sandbox"), Tone::Primary),
-                Some(boxed(toggle)),
+                toggle,
             )
             .detail(Text::new(&detail, Tone::Muted).caption()),
         ));

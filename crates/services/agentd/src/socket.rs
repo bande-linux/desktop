@@ -92,7 +92,7 @@ pub fn listen_for_run(
             listener,
             scope,
         },
-    );
+    )?;
     Ok((token, path))
 }
 

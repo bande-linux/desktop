@@ -2,3 +2,6 @@ debian/build/bin/bande-agentd usr/libexec/
 crates/services/agentd/data/bande-agentd.service usr/lib/systemd/user/
 crates/services/agentd/data/org.bande.Agents.service usr/share/dbus-1/services/
 debian/build/l10n/development/bande-agentd/* usr/share/bande/l10n/bande-agentd/
+debian/build/bin/bande-mcp usr/bin/
+debian/build/l10n/development/bande-mcp/* usr/share/bande/l10n/bande-mcp/
+data/skills/bande-desktop usr/share/bande/skills/

@@ -416,10 +416,11 @@ impl<P: Program> Runner<P> {
             return self.cx.quit();
         };
         let id = self.cx.info.id;
-        let called = intents.let_go(&session, id).unwrap_or_else(|error| {
-            tracing::warn!("cannot let a new start of {id} take its calls: {error}");
-            false
-        });
+        let called = connected
+            && intents.let_go(&session, id).unwrap_or_else(|error| {
+                tracing::warn!("cannot let a new start of {id} take its calls: {error}");
+                false
+            });
         let launches = self
             .instance
             .as_mut()

@@ -440,7 +440,7 @@ impl ClockView {
     }
 
     pub fn can_add(&self) -> bool {
-        self.page != Page::Stopwatch
+        self.page != Page::Stopwatch && self.unreadable.is_none()
     }
 
     fn pump(&mut self) -> bool {

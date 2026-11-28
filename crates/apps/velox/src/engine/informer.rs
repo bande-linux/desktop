@@ -244,10 +244,12 @@ fn run(
     out: &Updates,
 ) {
     let mut retry = RETRY;
+    let mut patience = RETRY;
     while !stopped.load(Ordering::SeqCst) {
         while recheck.try_recv().is_ok() {}
         match readiness::probe(candidates) {
             Probe::Ready(info) => {
+                patience = RETRY;
                 let engine = Engine::new(&info.socket);
                 if !out.send(Update::Ready(info)) {
                     return;
@@ -266,6 +268,12 @@ fn run(
                 }
             }
             Probe::Blocked(state) => {
+                let starting = !matches!(
+                    state,
+                    Readiness::TooOld | Readiness::NoAccess | Readiness::Relogin
+                ) && candidates
+                    .iter()
+                    .any(|socket| socket.symlink_metadata().is_ok());
                 let state = match remote {
                     Some((host, failure)) => Readiness::Unreachable {
                         host: host.clone(),
@@ -279,16 +287,16 @@ fn run(
                 if !out.send(Update::Blocked(state)) {
                     return;
                 }
-                let starting = candidates
-                    .iter()
-                    .any(|socket| socket.symlink_metadata().is_ok());
                 let waited = match starting {
                     true => {
-                        let waited = recheck.recv_timeout(retry);
-                        retry = (retry * 2).min(LONGEST_RETRY);
+                        let waited = recheck.recv_timeout(patience);
+                        patience = (patience * 2).min(LONGEST_RETRY);
                         waited
                     }
-                    false => recheck.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                    false => {
+                        patience = RETRY;
+                        recheck.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                    }
                 };
                 if waited == Err(RecvTimeoutError::Disconnected) {
                     return;

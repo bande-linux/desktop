@@ -1142,7 +1142,7 @@ impl Perform<Post> for CreateFiles {
         rows.extend(attachments.iter().enumerate().map(|(index, attachment)| {
             Row::new(
                 RowKind::Text,
-                tr!("File"),
+                tr!("Saved As"),
                 plain_name(&attachment.name, index),
             )
         }));

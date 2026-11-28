@@ -284,7 +284,7 @@ pub struct CreateForward {
 
 /// Move messages to the archive of their account.
 #[derive(Intent)]
-#[intent(id = "mail.archive", title = text!("Archive"), effects = [Change, Send], undo)]
+#[intent(id = "mail.archive", title = text!("Archive Messages"), effects = [Change, Send], undo)]
 pub struct Archive {
     pub messages: Refs<Message>,
 }

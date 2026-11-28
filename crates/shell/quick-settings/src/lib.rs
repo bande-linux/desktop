@@ -25,7 +25,6 @@ use modules::{Caption, Module, Tile, TileSpec};
 
 use bande_intents_media::mpris::{Command, Player};
 pub use client::{QuickSettings, role};
-pub use now_playing::clock;
 
 pub const HUD_SIZE: (f32, f32) = (232.0, 64.0);
 pub const PANEL_WIDTH: f32 = 344.0;

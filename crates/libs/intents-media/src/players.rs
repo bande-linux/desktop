@@ -466,7 +466,7 @@ impl Perform<Players> for SetPosition {
             .ok_or_else(|| Refusal::invalid("position", Vec::new()))?;
         let summary = tr!(
             "Go to {position} in {player}",
-            position = format!("{}:{:02}", position.as_secs() / 60, position.as_secs() % 60),
+            position = mpris::clock(position),
             player = playing.name()
         );
         let command = Command::SetPosition {

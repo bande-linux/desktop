@@ -6,7 +6,7 @@ mod random;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
@@ -194,6 +194,12 @@ impl Live {
     }
 
     fn took(&mut self, aside: &Path) {
+        let gone = fs::metadata(aside).unwrap().ino();
+        for (open, content) in &self.writing {
+            if open.metadata().unwrap().ino() == gone {
+                self.contents.remove(content);
+            }
+        }
         if let Ok(old) = fs::read_to_string(aside) {
             self.contents.remove(&old);
         }
@@ -287,7 +293,7 @@ fn nothing_is_lost_when_it_is_killed() {
         contents: HashMap::new(),
         number: 0,
         writing: Vec::new(),
-        random: Random::new(1),
+        random: Random::new(u64::from(std::process::id())),
     };
     let start = |computer: &str| {
         Command::new(std::env::current_exe().unwrap())
@@ -380,23 +386,22 @@ fn many_files_cost_little_when_nothing_changed() {
         let line = io.lines().find(|line| line.starts_with("wchar")).unwrap();
         line.rsplit_once(' ').unwrap().1.parse::<u64>().unwrap()
     };
-    settle();
-    let mut one = pair(path, "one");
-    for what in ["first", "second", "third", "fourth"] {
-        let (began, before) = (Instant::now(), written());
-        let report = sync(&mut one);
-        let (took, wrote) = (began.elapsed(), written() - before);
-        eprintln!(
-            "{what}: {took:?}, {wrote} bytes written, {}, {}",
-            report.up,
-            memory()
-        );
-        settle();
-        if matches!(what, "third" | "fourth") {
-            assert!(
-                took < Duration::from_secs(10) && wrote < 4096,
-                "{took:?} {wrote}"
+    for computer in ["one", "two"] {
+        let mut pair = pair(path, computer);
+        for number in 1..=3 {
+            settle();
+            let (began, before) = (Instant::now(), written());
+            let report = sync(&mut pair);
+            let (took, wrote) = (began.elapsed(), written() - before);
+            let done = (report.up, report.down);
+            eprintln!(
+                "{computer} {number}: {took:?}, {wrote} bytes, {done:?}, {}",
+                memory()
             );
+            if number == 3 {
+                assert_eq!(done, (0, 0));
+                assert!(took < Duration::from_secs(10) && wrote < 4096);
+            }
         }
     }
 }

@@ -30,7 +30,7 @@ pub trait Disk {
     /// A new file that must not exist.
     fn create(&self, path: &str) -> Result<Box<dyn Staged + '_>>;
     /// Gives `path` the permissions and attributes of `like`, and the time and executable bit it
-    /// is to have, and flushes it.
+    /// is to have.
     fn dress(
         &self,
         path: &str,

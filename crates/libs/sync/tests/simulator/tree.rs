@@ -170,7 +170,7 @@ impl Tree {
         if self.entry(to).is_some() && !(same_file && from != to) {
             return Err(Fault::Exists);
         }
-        if within(to, &from) {
+        if within(&to.to_lowercase(), &from.to_lowercase()) {
             return Err(Fault::Other(std::io::ErrorKind::InvalidInput.into()));
         }
         let to = format!(

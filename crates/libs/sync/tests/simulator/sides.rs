@@ -251,7 +251,7 @@ impl Disk for SimDisk {
                 file.exec = exec;
             }
             world.inode_changed(self.actor, inode, None);
-            world.disk_flush(self.actor, path)
+            Ok(())
         })
     }
 

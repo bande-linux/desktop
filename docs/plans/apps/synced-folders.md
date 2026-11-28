@@ -75,8 +75,10 @@ by the last sync.**
   the same moment is not protected against.
 - **Without conditions** (SFTP, such servers), Bande computers take turns: a lock folder
   `.bande-sync/lock`, made atomically and renewed, is held while a batch is put in place, and a lost
-  or stale lock stops the batch. Just before replacing, the version there is kept in
-  `.bande-sync/replaced` (`hardlink@openssh.com`) and compared; if it is not the known one it
+  or stale lock stops the batch. Who breaks a stale lock first removes what its holder was
+  uploading, so that a rename still on its way finds nothing, and a computer whose answer was lost
+  leaves its lock to go stale; one's own from before a crash is taken over at once. Just before
+  replacing, the version there is kept in `.bande-sync/replaced` (`hardlink@openssh.com`) and compared; if it is not the known one it
   becomes a conflict. The gap left is another program writing between those two requests; set-up
   says so. Without hard links or atomic replace, the version there is renamed to `replaced`,
   compared, and put back if it is not the known one; the new one then takes the free name. That
@@ -104,17 +106,18 @@ by the last sync.**
   are not made again for the same two digests.
 - **Interrupted anywhere** (crash, power, network, logout), the next run starts from the three
   states again; an action is done only when seen on both sides. What is here is flushed before it is
-  recorded, so that a power cut does not look like a deletion. A request whose answer was lost may
-  still be carried out later, so what was to be moved away is looked for for another day. Moving to
-  Trash, into place and to `deleted` or `replaced` is written down first and checked again by the
-  next run. A full disk, a quota or one unacceptable file holds that file, not the pair.
+  recorded, so that a power cut does not look like a deletion; more than 20 files at once with one
+  `syncfs`, and new downloads a hundred at a time. A request whose answer was lost may still be
+  carried out later, so what was to be moved away is looked for for another day. Moving to Trash,
+  into place and to `deleted` or `replaced` is written down first and checked again by the next
+  run. A full disk, a quota or one unacceptable file holds that file, not the pair.
 - **Names** the other side cannot hold are left out and listed, never renamed silently. Links,
   sockets and devices are left out; times and, over SFTP, the executable bit are kept.
-- **Left out always**: partial downloads, lock and swap files, `.bande-sync`, a disk's own Trash, and
-  what the person left out. SQLite files with a `-wal` or `-journal` beside them wait until it is gone. A folder
-  with `.git` gets one sentence at set-up recommending it be left out. Set-up refuses pairs inside
-  pairs, network and FUSE folders, Trash and the mount of the same server; a pair does not cross
-  mounts.
+- **Left out always**: partial downloads, lock and swap files, `.bande-sync`, a disk's own Trash,
+  and what the person left out. SQLite files with a `-wal` or `-journal` beside them wait until it
+  is gone. A folder with `.git` gets one sentence at set-up recommending it be left out. Set-up
+  refuses pairs inside pairs, network and FUSE folders, Trash and the mount of the same server; a
+  pair does not cross mounts.
 - **The server's `.bande-sync`** (id, lock, replaced, deleted) is made with no-replace, and who
   loses the race takes the winner's id. Each computer prunes only what it put there and its database
   says was seen, after 30 days by the server's clock, earliest first when the server is full.

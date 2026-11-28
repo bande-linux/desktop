@@ -106,7 +106,10 @@ impl Computer {
     fn agreed(&self) -> BTreeSet<(u64, i64, [u8; 32])> {
         let mut statement = self
             .keeper
-            .prepare("SELECT inode, changed, digest FROM records WHERE inode IS NOT NULL")
+            .prepare(
+                "SELECT inode, changed, digest FROM records
+                 WHERE inode IS NOT NULL AND changed + 3000000000 < here_at",
+            )
             .unwrap();
         statement
             .query_map([], |row| {
@@ -585,7 +588,9 @@ impl Simulation {
             let done = self.computers[actor].done;
             self.answer(actor, Answer::Continue);
             let after = self.world(|world| world.changes);
-            still = if after == before && done {
+            let held = &self.computers[actor].held;
+            let tries_again = held.iter().any(|(_, why)| *why == Held::Failed);
+            still = if (after == before || tries_again) && done {
                 still + 1
             } else {
                 0

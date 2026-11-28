@@ -22,7 +22,7 @@ use crate::model::{Fault, Here, OWN, Result, SECOND, Stamp, There, Version, name
 use crate::watch::Watch;
 
 const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
-const MANY: usize = 100;
+const MANY: usize = 20;
 const F_SETSIG: libc::c_int = 10;
 const NETWORKED: [i64; 9] = [
     0x6969,
@@ -421,8 +421,7 @@ impl Disk for Folder {
         };
         let mode = exec.map_or(mode, |exec| with_runnable(mode, exec));
         fchmod(&file, Mode::from_raw_mode(mode & 0o777))?;
-        set_time(&file, modified)?;
-        Ok(fsync(&file)?)
+        set_time(&file, modified)
     }
 
     fn exchange(&self, one: &str, other: &str) -> Result<()> {

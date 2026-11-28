@@ -333,7 +333,7 @@ impl World {
         } else {
             self.some_name(place)
         };
-        if to == from || within(&to, &from) {
+        if to == from || within(&to.to_lowercase(), &from.to_lowercase()) {
             return;
         }
         let same = self.tree(place).ignores_case && to.to_lowercase() == from.to_lowercase();

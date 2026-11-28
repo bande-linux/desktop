@@ -732,7 +732,8 @@ impl World {
                 if let Entry::File(inode) = entry
                     && let Some(file) = now.files.get(inode)
                 {
-                    before.files.entry(*inode).or_insert_with(|| file.clone());
+                    let known = before.files.entry(*inode).or_insert_with(|| file.clone());
+                    known.placed = file.placed;
                 }
                 before.names.insert(path, *entry);
             }
@@ -1228,7 +1229,7 @@ impl World {
         }
         self.numbers.lost_answers += 1;
         self.note(|| format!("{actor} rename {from} {to} will come late"));
-        let due = self.time + self.random.between(0, 600 * SECOND);
+        let due = self.time + self.random.between(0, 1200 * SECOND);
         self.late.push((
             due,
             actor,

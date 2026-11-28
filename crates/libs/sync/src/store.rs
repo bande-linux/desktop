@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::model::{Agreed, Digest, Record, Result, Stamp, Version};
+use crate::model::{Agreed, Digest, OWN, Record, Result, Stamp, Version};
 
 const SCHEMA_VERSION: i32 = 1;
 
@@ -24,7 +24,9 @@ CREATE TABLE records(
 CREATE TABLE past(id INTEGER PRIMARY KEY, path TEXT, digest BLOB, UNIQUE(path, digest));
 CREATE INDEX past_digest ON past(digest);
 CREATE INDEX records_digest ON records(digest);
-CREATE TABLE intended(path TEXT, digest BLOB, PRIMARY KEY(path, digest)) WITHOUT ROWID;
+CREATE TABLE intended(
+    path TEXT, digest BLOB, at INTEGER NOT NULL, PRIMARY KEY(path, digest)
+) WITHOUT ROWID;
 CREATE TABLE staged(
     name TEXT PRIMARY KEY, path TEXT NOT NULL, fetched BLOB, displaced BLOB
 ) WITHOUT ROWID;
@@ -55,6 +57,12 @@ pub struct Stage {
     pub fetched: Option<Digest>,
     /// What it replaces, if what it replaces was seen.
     pub displaced: Option<Digest>,
+}
+
+impl Stage {
+    pub fn staged(&self) -> String {
+        format!("{OWN}/{}", self.name)
+    }
 }
 
 /// Something taken from its place on the server, to be put elsewhere or kept as deleted.
@@ -250,7 +258,7 @@ impl Store {
     /// Both sides are seen to have this: what was under way to get there is over.
     pub fn settle(&self, path: &str, record: &Record) -> Result<()> {
         self.agree(path, record)?;
-        self.change("DELETE FROM intended WHERE path = ?1", [path])?;
+        self.intends_no_more(path)?;
         self.change("DELETE FROM allowed WHERE path = ?1", [path])
     }
 
@@ -262,7 +270,7 @@ impl Store {
                 [from, to],
             )?;
             self.change("DELETE FROM records WHERE path = ?1", [from])?;
-            self.change("DELETE FROM intended WHERE path = ?1", [to])?;
+            self.intends_no_more(to)?;
             self.change("DELETE FROM allowed WHERE path = ?1", [from])
         })
     }
@@ -319,11 +327,25 @@ impl Store {
         )
     }
 
-    pub fn intend(&self, path: &str, digest: &Digest) -> Result<()> {
+    /// This is about to be sent to the server, by whose clock it is `at`.
+    pub fn intend(&self, path: &str, digest: &Digest, at: i64) -> Result<()> {
         self.change(
-            "INSERT OR IGNORE INTO intended(path, digest) VALUES(?1, ?2)",
-            params![path, digest],
+            "INSERT INTO intended(path, digest, at) VALUES(?1, ?2, ?3)
+             ON CONFLICT DO UPDATE SET at = ?3 WHERE at <> ?3",
+            params![path, digest, at],
         )
+    }
+
+    pub fn intended_before(&self, at: i64) -> Result<BTreeSet<String>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT path FROM intended WHERE at < ?1")?;
+        let rows = statement.query_map([at], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn intends_no_more(&self, path: &str) -> Result<()> {
+        self.change("DELETE FROM intended WHERE path = ?1", [path])
     }
 
     pub fn intended(&self, path: &str) -> Result<BTreeSet<Digest>> {

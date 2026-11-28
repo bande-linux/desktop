@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::names;
 use crate::pair::{Digests, Held, Look, Report, Settings, State, Stop};
-use crate::server::Server;
+use crate::server::{LATE, Server};
 use crate::store::{Event, Place, Stage, Store};
 
 const SETTLE: i64 = 3 * SECOND;
@@ -20,6 +20,7 @@ const REREAD: i64 = 30 * DAY;
 const PASSES: usize = 12;
 const ROOM: usize = 1000;
 const AT_ONCE: usize = 100;
+const AT_ONCE_BYTES: u64 = 32 << 20;
 
 #[derive(Debug, Clone, Copy)]
 struct Seen {
@@ -27,6 +28,14 @@ struct Seen {
     exec: bool,
     at: i64,
     digest: Digest,
+}
+
+struct Fetched {
+    stage: Stage,
+    digest: Digest,
+    stamp: Stamp,
+    exec: bool,
+    version: Version,
 }
 
 pub struct Run<'a, D: Disk, B: Backend> {
@@ -90,7 +99,10 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     ) -> Result<()> {
         let ended = self.all(look, stopped);
         let settled = self.settle_all();
-        let released = self.server.release();
+        let released = match ended {
+            Err(Fault::Away) => Ok(()),
+            _ => self.server.release(),
+        };
         let seen = &self.seen_here;
         let records = &self.records;
         self.digests.retain(|path, (stamp, ..)| {
@@ -136,6 +148,11 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                         allowed.remove(&path);
                     }
                 }
+                for path in self.store.intended_before(self.there_at - LATE)? {
+                    if self.here.is_absent(&path) && self.there.is_absent(&path) {
+                        self.store.intends_no_more(&path)?;
+                    }
+                }
             }
             if let Some(brake) = brake::check(
                 &self.planned(&plan, &allowed),
@@ -155,6 +172,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             let mut blocked = BTreeSet::new();
             self.flush_ahead(&plan)?;
             let mut uploads = self.uploads(&plan).into_iter().peekable();
+            let mut new = Vec::new();
             for (path, action) in plan.actions {
                 if action == Action::Upload && uploads.peek().is_some_and(|(next, _)| *next == path)
                 {
@@ -162,10 +180,16 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                         uploads
                             .by_ref()
                             .take(AT_ONCE)
-                            .try_for_each(|(path, digest)| self.store.intend(&path, &digest))
+                            .try_for_each(|(path, digest)| {
+                                self.store.intend(&path, &digest, self.there_at)
+                            })
                     })?;
                 }
                 if ancestors(&path).any(|above| blocked.contains(above)) {
+                    continue;
+                }
+                if action == Action::Take && self.is_new_here(&path) {
+                    new.push(path);
                     continue;
                 }
                 let gives_way = match action {
@@ -194,6 +218,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 }
             }
             self.settle_all()?;
+            self.take_new(new)?;
             self.report.held.extend(waiting);
             if !self.again {
                 break;
@@ -320,9 +345,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         let Some(Here::File { stamp, exec }) = before else {
             return Err(Fault::Changed);
         };
-        if self.disk.written_to(path)? == Some(true) {
-            return Err(Fault::Busy);
-        }
         let digest = digest_of(self.disk.read(path)?)?.0;
         if self.disk.look(path)? != before {
             return Err(Fault::Busy);
@@ -340,7 +362,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
 
     fn recover_here(&mut self) -> Result<()> {
         for stage in self.store.staged()? {
-            let staged = format!("{OWN}/{}", stage.name);
+            let staged = stage.staged();
             if self.disk.look(&staged)?.is_some() {
                 match self.end_stage(&stage, &staged) {
                     Ok(()) => {}
@@ -536,9 +558,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                     continue;
                 }
             };
-            if folder.is_empty() && !items.iter().any(|(name, _)| name == OWN) {
-                return Err(Fault::Gone);
-            }
             for name in unnameable {
                 self.report.held.insert((join(&folder, &name), Held::Name));
             }
@@ -792,9 +811,6 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                     continue;
                 }
             };
-            if folder.is_empty() && !items.iter().any(|(name, _)| name == OWN) {
-                return Err(Fault::Away);
-            }
             let in_use = self.in_use_there(&folder, &items)?;
             for (name, item) in items {
                 let path = join(&folder, &name);
@@ -1226,7 +1242,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn put(&mut self, path: &str, replaces: Option<&Agreed>, seen: Seen) -> Result<()> {
-        self.store.intend(path, &seen.digest)?;
+        self.store.intend(path, &seen.digest, self.there_at)?;
         let meta = Meta {
             size: seen.stamp.size,
             modified: seen.stamp.modified,
@@ -1263,6 +1279,177 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         self.settled(path, agreed)
     }
 
+    fn is_new_here(&self, path: &str) -> bool {
+        !self.here.items.contains_key(path) && !self.records.contains_key(path)
+    }
+
+    fn take_new(&mut self, paths: Vec<String>) -> Result<()> {
+        let mut paths = paths.into_iter().peekable();
+        while paths.peek().is_some() {
+            let mut some = Vec::new();
+            let mut bytes = 0;
+            while some.len() < AT_ONCE && bytes < AT_ONCE_BYTES {
+                let Some(path) = paths.next() else { break };
+                bytes += self.seen_there.get(&path).map_or(0, |there| there.size);
+                some.push(path);
+            }
+            self.take_some(some)?;
+        }
+        Ok(())
+    }
+
+    fn new_stage(&self, path: String) -> Result<Stage> {
+        let number = self.store.next_number()?;
+        Ok(Stage {
+            name: format!("{}-{number}", self.settings.computer),
+            path,
+            fetched: None,
+            displaced: None,
+        })
+    }
+
+    fn take_some(&mut self, paths: Vec<String>) -> Result<()> {
+        let stages = self.store.together(|| {
+            let mut stages = Vec::new();
+            for path in paths {
+                let stage = self.new_stage(path)?;
+                self.store.stage(&stage)?;
+                stages.push(stage);
+            }
+            Ok(stages)
+        })?;
+        let mut ended = Ok(());
+        let mut fetched = Vec::new();
+        let mut over = Vec::new();
+        for mut stage in stages {
+            match self.fetch_new(&mut stage) {
+                Ok(Some((stamp, exec, version))) => {
+                    let digest = stage.fetched.ok_or(Fault::Changed)?;
+                    fetched.push(Fetched {
+                        stage,
+                        digest,
+                        stamp,
+                        exec,
+                        version,
+                    });
+                }
+                Ok(None) => over.push(stage.name),
+                Err(fault) if fault.stops() => {
+                    ended = Err(fault);
+                    break;
+                }
+                Err(fault) => {
+                    self.hold(&stage.path, &fault);
+                    self.drop_stage(&stage, &stage.staged())?;
+                }
+            }
+        }
+        self.place_some(fetched, over)?;
+        ended
+    }
+
+    fn fetch_new(&mut self, stage: &mut Stage) -> Result<Option<(Stamp, bool, Version)>> {
+        let staged = stage.staged();
+        let path = stage.path.clone();
+        let version = self.fetch(&path, stage, &staged)?;
+        let digest = stage.fetched.ok_or(Fault::Changed)?;
+        if self.store.intended(&path)?.contains(&digest) {
+            self.again = true;
+            self.disk.remove_file(&staged)?;
+            let agreed = Agreed {
+                digest,
+                exec: version.exec.unwrap_or(false),
+                stamp: None,
+                here_at: 0,
+                version: Some(version),
+                there_at: self.there_at,
+            };
+            self.agree(&path, Record::File(agreed))?;
+            return Ok(None);
+        }
+        let exec = version.exec.filter(|_| self.server.capabilities.exec);
+        self.disk.dress(&staged, None, version.modified, exec)?;
+        match self.disk.look(&staged)? {
+            Some(Here::File { stamp, exec }) => Ok(Some((stamp, exec, version))),
+            _ => Err(Fault::Changed),
+        }
+    }
+
+    fn place_some(&mut self, fetched: Vec<Fetched>, mut over: Vec<String>) -> Result<()> {
+        let staged = fetched
+            .iter()
+            .map(|fetched| fetched.stage.staged())
+            .collect::<Vec<_>>();
+        let staged = staged.iter().map(String::as_str).collect::<Vec<_>>();
+        let flushed = match self.disk.flush_files(&staged) {
+            Err(fault) if fault.stops() => return Err(fault),
+            flushed => flushed.is_ok(),
+        };
+        let mut placed = Vec::new();
+        for (fetched, staged) in fetched.into_iter().zip(staged) {
+            let renamed = if flushed {
+                self.disk.rename(staged, &fetched.stage.path)
+            } else {
+                Err(Fault::Busy)
+            };
+            match renamed {
+                Ok(()) => placed.push(fetched),
+                Err(fault) if fault.stops() => return Err(fault),
+                Err(fault) => {
+                    self.hold(&fetched.stage.path, &fault);
+                    self.drop_stage(&fetched.stage, staged)?;
+                }
+            }
+        }
+        let folders = placed
+            .iter()
+            .map(|fetched| parent(&fetched.stage.path).to_owned())
+            .collect::<BTreeSet<_>>();
+        let mut unflushed = BTreeSet::new();
+        for folder in folders {
+            if let Err(fault) = self.disk.flush(&folder) {
+                stopping(fault)?;
+                unflushed.insert(folder);
+            }
+        }
+        let mut records = Vec::new();
+        for fetched in placed {
+            over.push(fetched.stage.name);
+            let path = fetched.stage.path;
+            if unflushed.contains(parent(&path)) {
+                self.again = true;
+                continue;
+            }
+            let stamp = match self.disk.look(&path) {
+                Ok(Some(Here::File { stamp, .. })) => {
+                    Some(stamp).filter(|stamp| stamp.same_but_for_rename(&fetched.stamp))
+                }
+                Ok(_) => None,
+                Err(fault) => {
+                    stopping(fault)?;
+                    None
+                }
+            };
+            let record = Record::File(Agreed {
+                digest: fetched.digest,
+                exec: fetched.exec,
+                stamp,
+                here_at: self.disk.now(),
+                version: Some(fetched.version),
+                there_at: self.there_at,
+            });
+            records.push((path, record));
+        }
+        self.store.together(|| {
+            let mut settled = records.iter();
+            settled.try_for_each(|(path, record)| self.store.settle(path, record))?;
+            over.iter().try_for_each(|name| self.store.unstage(name))
+        })?;
+        self.report.down += records.len();
+        self.records.extend(records);
+        Ok(())
+    }
+
     fn fetch(&self, path: &str, stage: &mut Stage, staged: &str) -> Result<Version> {
         let file = self.disk.create(staged)?;
         let mut sink = Hashing::new(file);
@@ -1279,14 +1466,8 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         if self.here.items.contains_key(path) {
             self.seen(path)?;
         }
-        let number = self.store.next_number()?;
-        let mut stage = Stage {
-            name: format!("{}-{number}", self.settings.computer),
-            path: path.to_owned(),
-            fetched: None,
-            displaced: None,
-        };
-        let staged = format!("{OWN}/{}", stage.name);
+        let mut stage = self.new_stage(path.to_owned())?;
+        let staged = stage.staged();
         self.store.stage(&stage)?;
         let version = match self.fetch(path, &mut stage, &staged) {
             Ok(version) => version,
@@ -1395,6 +1576,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         let like = seen.is_some().then_some(path);
         let exec = if keeps_exec { version.exec } else { None };
         self.disk.dress(staged, like, version.modified, exec)?;
+        self.disk.flush(staged)?;
         let Some(Here::File {
             stamp: placed,
             exec,

@@ -11,7 +11,7 @@ use crate::store::{Store, Taking};
 
 const FOLDERS: [&str; 3] = ["new", "replaced", "deleted"];
 const KEPT: i64 = 30 * DAY;
-const LATE: i64 = DAY;
+pub const LATE: i64 = DAY;
 const STALE_LOCK: i64 = 180 * SECOND;
 const RENEW: i64 = 20 * SECOND;
 const ID_LENGTH: usize = 32;

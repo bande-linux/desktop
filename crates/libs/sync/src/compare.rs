@@ -57,6 +57,10 @@ impl Side {
         self.state(path) == State::Agreed
     }
 
+    pub fn is_absent(&self, path: &str) -> bool {
+        self.state(path) == State::Absent
+    }
+
     fn state(&self, path: &str) -> State {
         let unknown = self.unknown.contains(path)
             || ancestors(path).any(|above| self.unknown.contains(above));

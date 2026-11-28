@@ -52,7 +52,7 @@ pub struct Run<'a, D: Disk, B: Backend> {
     seen_there: HashMap<String, Version>,
     there_at: i64,
     again: bool,
-    touched: Vec<(String, Record)>,
+    touched: Vec<(String, Seen)>,
     flushed: BTreeSet<String>,
     unsettled: Vec<(String, Record)>,
     stuck_here: BTreeSet<(String, Held)>,
@@ -427,7 +427,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             Ok(_) | Err(Fault::Changed | Fault::Missing) => return Ok(()),
             Err(fault) => return Err(fault),
         };
-        self.disk.flush(parent(&stage.path))?;
+        self.disk.flush_files(&[&stage.path])?;
         self.agree(
             &stage.path,
             Record::File(Agreed {
@@ -586,10 +586,11 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn agree_touched(&mut self) -> Result<()> {
-        let touched = std::mem::take(&mut self.touched);
+        let mut touched = std::mem::take(&mut self.touched);
         if touched.is_empty() {
             return Ok(());
         }
+        touched.sort_by(|(one, _), (other, _)| one.cmp(other));
         let paths = touched
             .iter()
             .map(|(path, _)| path.as_str())
@@ -598,10 +599,16 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             return stopping(fault);
         }
         self.store.together(|| {
-            let mut touched = touched.iter();
-            touched.try_for_each(|(path, record)| self.store.agree(path, record))
+            touched
+                .iter()
+                .try_for_each(|(path, seen)| self.store.read_again(path, &seen.stamp, seen.at))
         })?;
-        self.records.extend(touched);
+        for (path, seen) in touched {
+            if let Some(Record::File(agreed)) = self.records.get_mut(&path) {
+                agreed.stamp = Some(seen.stamp);
+                agreed.here_at = seen.at;
+            }
+        }
         Ok(())
     }
 
@@ -746,18 +753,11 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         };
         self.digests
             .insert(path.clone(), (seen.stamp, seen.at, seen.digest));
-        let mut agreed = false;
-        if let Some(known) = known
-            && known.digest == seen.digest
-            && (!keeps_exec || seen.exec == known.exec)
-        {
-            agreed = true;
-            let known = Agreed {
-                stamp: Some(seen.stamp),
-                here_at: seen.at,
-                ..known
-            };
-            self.touched.push((path.clone(), Record::File(known)));
+        let agreed = known.is_some_and(|known| {
+            known.digest == seen.digest && (!keeps_exec || seen.exec == known.exec)
+        });
+        if agreed {
+            self.touched.push((path.clone(), seen));
         }
         self.note_here(path, seen, agreed);
         Ok(())
@@ -1073,6 +1073,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             return self.take(to, false);
         }
         self.gone_there(from)?;
+        let at = self.disk.now();
         self.disk.rename(from, to)?;
         self.disk.flush(parent(to))?;
         self.disk.flush(parent(from))?;
@@ -1082,7 +1083,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         };
         let moved = Record::File(Agreed {
             stamp,
-            here_at: self.disk.now(),
+            here_at: at,
             version,
             ..agreed
         });
@@ -1389,6 +1390,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             Err(fault) if fault.stops() => return Err(fault),
             flushed => flushed.is_ok(),
         };
+        let at = self.disk.now();
         let mut placed = Vec::new();
         for (fetched, staged) in fetched.into_iter().zip(staged) {
             let renamed = if flushed {
@@ -1438,7 +1440,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 digest: fetched.digest,
                 exec: fetched.exec,
                 stamp,
-                here_at: self.disk.now(),
+                here_at: at,
                 version: Some(fetched.version),
                 there_at: self.there_at,
             });
@@ -1588,6 +1590,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         else {
             return Err(Fault::Changed);
         };
+        let at = self.disk.now();
         match seen {
             None => self.place(staged, path)?,
             Some(seen) if same_here || seen.digest == fetched => {
@@ -1623,7 +1626,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             digest: fetched,
             exec,
             stamp,
-            here_at: self.disk.now(),
+            here_at: at,
             version: Some(version),
             there_at: self.there_at,
         };

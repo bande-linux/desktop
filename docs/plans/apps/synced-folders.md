@@ -52,10 +52,12 @@ by the last sync.**
   folder that could not be listed suspends only itself.
 - **Changed or not.** A local file is unchanged only if inode, size, modification and change time
   (nanoseconds) all match and the change time was three seconds old when its content was read, since
-  two writes within one tick of the clock look the same. On SFTP size and time decide; a server time
-  within two seconds of the listing, by the server's clock, is compared by content, and every file
-  is read again over 30 days at idle. Absence is looked at again in its place before anything is
-  deleted for it: a listing made while names change can miss one.
+  two writes within one tick of the clock look the same; a file put in place here counts as read
+  just before, so the next look reads it again. On SFTP size and time decide; a server time within
+  two seconds of the listing, by the server's clock, is compared by content, and every file is read
+  again over 30 days at idle, which is when a change there that kept size and time is found. Absence
+  is looked at again in its place before anything is deleted for it: a listing made while names
+  change can miss one.
 - **The brake.** Counted over a rolling hour per side: more than 20 deletions that are a tenth of
   the folder, more than 500, or everything (two or more files); more than 100 replaced files that
   are a third of it, or any 20 whose time goes backwards. It offers Continue, Put Back (from the

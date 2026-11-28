@@ -256,6 +256,22 @@ impl Store {
         )
     }
 
+    /// The agreed content is still here, read again under a new stamp.
+    pub fn read_again(&self, path: &str, stamp: &Stamp, at: i64) -> Result<()> {
+        self.change(
+            "UPDATE records SET inode = ?2, size = ?3, modified = ?4, changed = ?5, here_at = ?6
+             WHERE path = ?1",
+            params![
+                path,
+                stamp.inode.cast_signed(),
+                stamp.size.cast_signed(),
+                stamp.modified,
+                stamp.changed,
+                at
+            ],
+        )
+    }
+
     /// Both sides are seen to have this: what was under way to get there is over.
     pub fn settle(&self, path: &str, record: &Record) -> Result<()> {
         self.agree(path, record)?;

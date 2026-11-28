@@ -24,7 +24,7 @@ use jiff::{Timestamp, Zoned};
 
 use crate::intents::{Held, list_name, named, priority_title};
 use crate::store::{AccountKind, COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo, Unsent};
-use crate::todo::{Priority, TaskObject, Todo};
+use crate::todo::{Priority, TaskObject, Todo, alert_due};
 use crate::worker::{Job, SignedIn};
 
 pub const NEW_TASK: &str = "new-task";
@@ -124,7 +124,6 @@ enum Signal {
 pub enum Request {
     Run(Job),
     Sync,
-    Open(String),
 }
 
 /// What the person's change replaced, to put back with Undo: each task as it was, or nothing
@@ -256,26 +255,6 @@ fn dot(colour: Color) -> Option<Image> {
         colour.r, colour.g, colour.b
     );
     Image::from_svg(svg.as_bytes(), DOT_PIXELS, DOT_PIXELS)
-}
-
-/// A due time an alert can still reach, for a task due on a day or not at all: nine in the
-/// morning of that day, or of today, or the next hour when that has passed.
-fn alert_due(due: Option<&Moment>, now: &Zoned) -> Option<Moment> {
-    let day = due.map_or(now.date(), Moment::date);
-    let morning = day.at(9, 0, 0, 0).to_zoned(now.time_zone().clone()).ok()?;
-    let at = match morning > *now {
-        true => morning,
-        false => now
-            .with()
-            .minute(0)
-            .second(0)
-            .subsec_nanosecond(0)
-            .build()
-            .ok()?
-            .checked_add(jiff::Span::new().hours(1))
-            .ok()?,
-    };
-    Some(Moment::in_zone(at))
 }
 
 fn priority_marks(priority: Priority) -> &'static str {
@@ -459,8 +438,8 @@ impl TasksView {
                 .is_some_and(|shows| held.contains(shows))
     }
 
-    /// Does a program's `work` on the lists and shows it; `false` when one of `held` is being
-    /// edited.
+    /// Does a program's `work` on the lists and shows it, so that Undo no longer puts back what
+    /// the program changed; `false` when one of `held` is being edited.
     pub fn change_for_program(
         &mut self,
         held: &[Held],
@@ -472,6 +451,11 @@ impl TasksView {
         if !work(&mut self.library) {
             self.library.read_again();
         }
+        self.history.retain(|step| {
+            !step
+                .iter()
+                .any(|(list, uid, _)| held.iter().any(|it| it.list == *list && it.uid == *uid))
+        });
         self.refresh();
         true
     }

@@ -2,9 +2,9 @@ use std::collections::HashSet;
 
 use bande_content_lines::{self as lines, Component, Property, escape, unescape};
 use bande_icalendar::{Alarm, Duration, Moment, Rule, Trigger, Zones, vtimezone};
-use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
+use jiff::{Span, Timestamp, Zoned};
 
 const PRODUCT: &str = "-//Bande//Tasks 0.1//EN";
 const PRODUCT_PROPERTY: &str = "PRODID";
@@ -88,6 +88,26 @@ impl Status {
             Self::Cancelled => "CANCELLED",
         }
     }
+}
+
+/// A due time an alert can still reach, for a task due on a day or not at all: nine in the
+/// morning of that day, or of today, or the next hour when that has passed.
+pub fn alert_due(due: Option<&Moment>, now: &Zoned) -> Option<Moment> {
+    let day = due.map_or(now.date(), Moment::date);
+    let morning = day.at(9, 0, 0, 0).to_zoned(now.time_zone().clone()).ok()?;
+    let at = match morning > *now {
+        true => morning,
+        false => now
+            .with()
+            .minute(0)
+            .second(0)
+            .subsec_nanosecond(0)
+            .build()
+            .ok()?
+            .checked_add(Span::new().hours(1))
+            .ok()?,
+    };
+    Some(Moment::in_zone(at))
 }
 
 /// A to-do (`VTODO`, RFC 5545): what Tasks shows of it, and the component it came in, so that

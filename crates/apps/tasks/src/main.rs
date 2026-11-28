@@ -324,14 +324,6 @@ impl Tasks {
 
     /// Does what the window asked.
     fn serve(&mut self, cx: &mut Cx<Self>) {
-        let token = self.main.and_then(|main| {
-            cx.window(main).and_then(|(window, _)| {
-                window
-                    .activation_token(APP_ID)
-                    .inspect_err(|error| tracing::warn!("cannot get an activation token: {error}"))
-                    .ok()
-            })
-        });
         let Some(view) = self.view(cx) else {
             return;
         };
@@ -345,11 +337,6 @@ impl Tasks {
             match request {
                 Request::Run(job) => self.worker.send(job),
                 Request::Sync => self.sync(cx, true),
-                Request::Open(url) => {
-                    if let Err(error) = bande_xdg::open(&url, token.as_deref()) {
-                        tracing::warn!("cannot open {url}: {error}");
-                    }
-                }
             }
         }
         self.check_alerts(cx);
@@ -378,15 +365,17 @@ impl Tasks {
             .first()
             .map_or(horizon, |due| due.at);
         let formats = view.formats.clone();
+        let mut shown = false;
         for due in due {
             if self.fired.insert((due.held.clone(), due.at)) {
                 self.notices.notify(due, &formats);
+                shown = true;
             }
         }
         let forget = now.saturating_sub(FIRED_MEMORY).unwrap_or(now);
         self.fired.retain(|(_, at)| *at >= forget);
         self.alerts_checked = until;
-        if until.duration_since(self.checked_saved) >= SAVE_CHECKED_EVERY {
+        if shown || until.duration_since(self.checked_saved) >= SAVE_CHECKED_EVERY {
             save_checked(until);
             self.checked_saved = until;
         }

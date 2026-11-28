@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bande_intents::{Find, Found, IN_SET, Limits, Refusal};
+use bande_intents::{Effect, Find, Found, IN_SET, Limits, Refusal};
 use jiff::tz::TimeZone;
 
 use super::declared::{Find as FindTasks, FindList, Order, Task, TaskList};
@@ -23,8 +23,15 @@ fn matches(words: &[String], texts: &[String]) -> bool {
 }
 
 impl FindTasks {
-    /// Whether the task fits, and whether text someone else chose was needed to tell.
-    fn fits(&self, words: &[String], todo: &Todo, shared: bool, local: &TimeZone) -> Option<bool> {
+    /// Whether the task fits, and whether text someone else chose was needed to tell; that text
+    /// is only searched when `foreign` may be read.
+    fn fits(
+        &self,
+        words: &[String],
+        todo: &Todo,
+        (shared, foreign): (bool, bool),
+        local: &TimeZone,
+    ) -> Option<bool> {
         if self.done.is_some_and(|done| done != todo.done())
             || self
                 .priority
@@ -43,10 +50,14 @@ impl FindTasks {
             return None;
         }
         let title = todo.summary.to_lowercase();
-        if !shared && matches(words, std::slice::from_ref(&title)) {
+        let own = match shared {
+            true => String::new(),
+            false => title.clone(),
+        };
+        if matches(words, std::slice::from_ref(&own)) {
             return Some(false);
         }
-        matches(words, &[title, todo.description.to_lowercase()]).then_some(true)
+        (foreign && matches(words, &[title, todo.description.to_lowercase()])).then_some(true)
     }
 }
 
@@ -66,6 +77,7 @@ impl Find<Tasks> for FindTasks {
 
     fn find(self, owner: &Tasks, limits: &Limits) -> Result<Found<Task>, Refusal> {
         let words = words(self.text.as_ref().map(|text| text.0.as_str()));
+        let readable = limits.allows(super::DOMAIN, Effect::ReadForeign);
         let (names, limits) = (Arc::clone(&owner.names), limits.clone());
         owner.read(move |library| {
             let list = match &self.list {
@@ -94,7 +106,7 @@ impl Find<Tasks> for FindTasks {
                 .filter(|(list, ..)| within(*list))
                 .filter_map(|(list, held, task)| {
                     let shared = library.lists[list].info.shared;
-                    foreign |= self.fits(&words, &task.todo, shared, &local)?;
+                    foreign |= self.fits(&words, &task.todo, (shared, readable), &local)?;
                     let order = order_key(self.order.unwrap_or(Order::Due), &task.todo, &local);
                     Some((order, held))
                 })

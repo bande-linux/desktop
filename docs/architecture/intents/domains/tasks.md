@@ -28,7 +28,8 @@ A task is a `VTODO` (RFC 5545) on this computer or in a CalDAV collection that h
 keeps every property Tasks does not show. A resource that also holds an event is Calendar's, and is
 read-only here. `find` matches titles and notes; without `order` the soonest due come first, and
 those without a due date last. `done` is a completed or cancelled task; marking a repeating task
-done moves it to its next time instead. `alerts` are durations before it is due, and need a due or start day; a task made due
+done moves it to its next time instead. `alerts` are durations before it is due, and need a due or start day; one due on a day is then due at
+nine that morning, or at the next hour when that has passed, as in the window. A task made due
 at a time without `alerts` alerts then. Tasks shows them while it runs, and runs in the background while a
 task waits to alert. `trash` removes the subtasks (`RELATED-TO`) too, and `update` to another `list` takes them along; a
 task moved there without a `parent` there is no longer part of the one it left. The order the person gives is

@@ -34,7 +34,9 @@ and in sync. Packaged as `bande-tasks`.
 - **Alerts.** A task's alerts are notifications that open it; a due time given to a task without
   alerts brings an alert at that time, which Alert ▸ None turns off.
   Tasks runs in the background (`--background`, from its autostart entry) while a task waits to
-  alert, and shows those it missed in the last day once.
+  alert, and shows those it missed in the last day once. An alert a program adds while Tasks does
+  not run is shown at the next start of Tasks, until a process that only serves intents can turn
+  into the background one.
 - **Intents.** The [tasks domain](../../../docs/architecture/intents/domains/tasks.md), served
   from `--intents` without a window.
 

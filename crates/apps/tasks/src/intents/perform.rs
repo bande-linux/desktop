@@ -10,7 +10,7 @@ use bande_intents::{
 };
 use bande_l10n::{tr, trn};
 use bande_rich_text::markdown;
-use jiff::{Span, SpanRelativeTo, Timestamp};
+use jiff::{Span, SpanRelativeTo, Timestamp, Zoned};
 
 use super::declared::{
     Create, CreateList, Open, Priority, PutBack, RemoveList, Restore, SetDone, Task, TaskList,
@@ -22,7 +22,7 @@ use super::store::{
 };
 use super::todo_priority;
 use crate::store::{COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo};
-use crate::todo::{TaskObject, Todo};
+use crate::todo::{TaskObject, Todo, alert_due};
 
 pub(super) const EVERYTHING: [&str; 11] = [
     "title",
@@ -128,6 +128,25 @@ impl Given {
         match alerting && !day {
             true => Err(Refusal::invalid("due", vec![tr!("a day it is due")])),
             false => Ok(()),
+        }
+    }
+
+    /// Gives alerts of a task due on a day a time they can reach, as the window does.
+    fn reach(&mut self, todo: Option<&Todo>) {
+        let alerting = self
+            .alerts
+            .as_ref()
+            .is_some_and(|alerts| !alerts.is_empty());
+        let due = self
+            .due
+            .as_ref()
+            .or(todo.and_then(|todo| todo.due.as_ref()));
+        if !alerting || !due.is_some_and(Moment::is_date) {
+            return;
+        }
+        let now = Zoned::now().with_time_zone(bande_datetime::local_zone());
+        if let Some(reached) = alert_due(due, &now) {
+            self.due = Some(reached);
         }
     }
 
@@ -298,7 +317,7 @@ impl Perform<Tasks> for Create {
     type Output = Task;
 
     fn prepare(self, owner: &Tasks, limits: &Limits) -> Result<Plan<New>, Refusal> {
-        let given = Given::of(Asked {
+        let mut given = Given::of(Asked {
             title: Some(self.title),
             due: self.due,
             starts: self.starts,
@@ -312,6 +331,7 @@ impl Perform<Tasks> for Create {
             return Err(Refusal::invalid("title", vec![tr!("Milk")]));
         }
         given.has_a_day(None)?;
+        given.reach(None);
         let (names, limits) = (Arc::clone(&owner.names), limits.clone());
         owner.read(move |library| {
             let index = in_list(library, self.list.as_ref(), &limits)?;
@@ -406,7 +426,7 @@ impl Perform<Tasks> for Update {
     type Output = Task;
 
     fn prepare(self, owner: &Tasks, limits: &Limits) -> Result<Plan<Edit>, Refusal> {
-        let given = Given::of(Asked {
+        let mut given = Given::of(Asked {
             title: self.title,
             due: self.due,
             starts: self.starts,
@@ -438,6 +458,7 @@ impl Perform<Tasks> for Update {
             )?;
             let task = library.task(found).ok_or_else(no_task)?;
             given.has_a_day(Some(&task.todo))?;
+            given.reach(Some(&task.todo));
             let moving = match to {
                 Some(_) => library.subtasks(found.list, &task.todo.uid),
                 None => Vec::new(),

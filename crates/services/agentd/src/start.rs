@@ -35,7 +35,7 @@ pub fn stop_unit(session: &Connection, unit: &str) {
 
 /// The scope a process runs in, if it is an agent's own; a service, a terminal or an app is never
 /// stopped for an agent.
-fn scope_of(process: u32) -> Option<String> {
+pub fn scope_of(process: u32) -> Option<String> {
     let groups = std::fs::read_to_string(format!("/proc/{process}/cgroup")).ok()?;
     let unit = groups
         .lines()
@@ -53,8 +53,8 @@ pub fn end_run(session: &Connection, run: &Run) {
     {
         tracing::debug!("the run's folder was already gone: {error}");
     }
-    if let Some(scope) = run.process.and_then(scope_of) {
-        stop_unit(session, &scope);
+    if let Some(scope) = &run.scope {
+        stop_unit(session, scope);
     }
 }
 

@@ -70,7 +70,7 @@ pub fn stop_listening(listener: &UnixListener) {
 pub fn listen_for_run(
     broker: &Arc<Broker>,
     agent: &str,
-    process: Option<u32>,
+    scope: Option<String>,
 ) -> Result<(String, PathBuf), String> {
     let token = handle()?;
     let folder = runtime()?.join("runs").join(&token);
@@ -90,7 +90,7 @@ pub fn listen_for_run(
             agent: agent.to_owned(),
             socket: path.clone(),
             listener,
-            process,
+            scope,
         },
     );
     Ok((token, path))
@@ -193,12 +193,7 @@ fn serve(broker: &Arc<Broker>, stream: UnixStream, run: Option<Caller>) {
             };
             match hello(&line, None) {
                 Ok(Some(caller)) => match broker.agent(&caller.agent) {
-                    Ok(agent) if !agent.sandboxed => {
-                        if !send(&mut writer, &json!({ "agent": agent.name })) {
-                            return;
-                        }
-                        caller
-                    }
+                    Ok(agent) if !agent.sandboxed => caller,
                     Ok(agent) => {
                         send(
                             &mut writer,
@@ -238,6 +233,10 @@ fn serve(broker: &Arc<Broker>, stream: UnixStream, run: Option<Caller>) {
             return;
         }
     };
+    if !caller.sandboxed && !send(&mut writer, &json!({ "agent": caller.agent })) {
+        broker.unlink(link);
+        return;
+    }
     if caller.sandboxed
         && let Some(line) = read_line(&mut reader)
     {

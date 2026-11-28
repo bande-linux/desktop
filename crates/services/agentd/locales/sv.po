@@ -250,6 +250,9 @@ msgstr "{agent} körs i en sandlåda; starta den från Inställningar eller med 
 msgid "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to connect it."
 msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Stäng av Kör i en sandlåda för att ansluta den."
 
+msgid "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
+msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Stäng av Kör i en sandlåda för att lägga till den."
+
 msgid "{agent} cannot be started: {error}"
 msgstr "{agent} kan inte startas: {error}"
 

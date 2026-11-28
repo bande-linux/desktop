@@ -46,6 +46,7 @@ pub struct Agent {
     pub sandboxed: bool,
     pub host: String,
     pub connected: bool,
+    pub stopped: bool,
     pub permissions: Vec<Permission>,
 }
 
@@ -293,9 +294,10 @@ impl SettingsView {
             true => tr!("Runs in a sandbox"),
             false => tr!("Not in a sandbox: this is not a security boundary"),
         };
-        match agent.connected {
-            true => format!("{} · {how}", tr!("Connected")),
-            false => how,
+        match (agent.connected, agent.stopped) {
+            (true, _) => format!("{} · {how}", tr!("Connected")),
+            (false, true) => format!("{} · {how}", tr!("Stopped until you connect it")),
+            (false, false) => how,
         }
     }
 

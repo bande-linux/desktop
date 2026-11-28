@@ -49,6 +49,9 @@ msgstr "Inte i en sandlåda: detta är inget säkerhetsskydd"
 msgid "Connected"
 msgstr "Ansluten"
 
+msgid "Stopped until you connect it"
+msgstr "Stoppad tills du ansluter den"
+
 msgid "Add Agent…"
 msgstr "Lägg till agent…"
 

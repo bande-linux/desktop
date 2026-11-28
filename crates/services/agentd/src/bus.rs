@@ -57,6 +57,7 @@ fn shown(agent: &Agent, connected: bool) -> Json {
         "sandboxed": agent.sandboxed,
         "host": agent.host,
         "connected": connected,
+        "stopped": agent.stopped,
         "permissions": permissions,
     })
 }
@@ -107,6 +108,11 @@ impl Agents {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         self.work(&header, move |broker, _| {
+            if sandboxed && !Path::new(start::SANDBOX).exists() {
+                return Err(tr!(
+                    "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
+                ));
+            }
             locked(&broker.agents).add(&name, &command, sandboxed, &host)?;
             broker.changed();
             Ok(())
@@ -274,7 +280,8 @@ impl Agents {
                 ));
             }
             broker.restart(&agent.name);
-            let (run, socket) = socket::listen_for_run(&broker, &agent.name, Some(process))?;
+            let scope = start::scope_of(process);
+            let (run, socket) = socket::listen_for_run(&broker, &agent.name, scope)?;
             if let Err(error) = watch_run(&broker, &sender, &run) {
                 broker.end_run(&run);
                 return Err(error);
@@ -282,6 +289,7 @@ impl Agents {
             let folders = agent
                 .permissions
                 .iter()
+                .filter(|permission| permission.level != Level::Off)
                 .flat_map(|permission| permission.folders.iter())
                 .map(|folder| folder.path.to_string_lossy().into_owned())
                 .collect();

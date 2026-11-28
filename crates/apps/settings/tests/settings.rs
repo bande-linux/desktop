@@ -436,6 +436,7 @@ fn an_agent_is_added_given_notes_and_a_folder_and_undone_from_the_keyboard_in_it
         sandboxed: false,
         host: String::new(),
         connected: true,
+        stopped: false,
         permissions: vec![
             permission("files", "Files", "off", true),
             permission("notes", "Notes", "off", false),

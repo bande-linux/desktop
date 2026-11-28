@@ -59,7 +59,7 @@ pub(crate) struct Run {
     pub agent: String,
     pub socket: PathBuf,
     pub listener: Arc<std::os::unix::net::UnixListener>,
-    pub process: Option<u32>,
+    pub scope: Option<String>,
 }
 
 #[derive(Default)]
@@ -215,14 +215,17 @@ impl Broker {
                 }
             }
         }
-        let (streams, runs, started) = {
+        let (runs, started) = {
             let mut links = locked(&self.links);
-            let streams: Vec<UnixStream> = links
+            for link in links
                 .connections
                 .values()
                 .filter(|link| link.agent == agent)
-                .filter_map(|link| link.stream.try_clone().ok())
-                .collect();
+            {
+                if let Err(error) = link.stream.shutdown(std::net::Shutdown::Both) {
+                    tracing::debug!("a connection was already closed: {error}");
+                }
+            }
             let ended: Vec<String> = links
                 .runs
                 .iter()
@@ -233,13 +236,8 @@ impl Broker {
                 .iter()
                 .filter_map(|token| links.runs.remove(token))
                 .collect();
-            (streams, runs, links.started.remove(agent))
+            (runs, links.started.remove(agent))
         };
-        for stream in streams {
-            if let Err(error) = stream.shutdown(std::net::Shutdown::Both) {
-                tracing::debug!("a connection was already closed: {error}");
-            }
-        }
         for run in runs {
             start::end_run(&self.session, &run);
         }

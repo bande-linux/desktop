@@ -211,6 +211,11 @@ fn fit(mut answer: Json) -> Json {
             fields.insert("more".to_owned(), json!({ "get": more }));
         }
     }
+    if size(&answer) > ANSWER
+        && let Some(fields) = answer.as_object_mut()
+    {
+        fields.remove("call");
+    }
     while size(&answer) > ANSWER {
         let over = size(&answer) - ANSWER;
         let Some(longest) =
@@ -237,7 +242,12 @@ fn longest_text(value: &mut Json) -> Option<&mut String> {
             .max_by_key(|text| text.len()),
         Json::Object(fields) => fields
             .iter_mut()
-            .filter(|(name, _)| !matches!(name.as_str(), "reference" | "source" | "more"))
+            .filter(|(name, _)| {
+                !matches!(
+                    name.as_str(),
+                    "reference" | "references" | "source" | "more" | "receipt" | "cursor" | "job"
+                )
+            })
             .filter_map(|(_, value)| longest_text(value))
             .max_by_key(|text| text.len()),
         _ => None,

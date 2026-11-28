@@ -613,9 +613,10 @@ Description: Bande search index: file contents, mail, calendar and contacts
  and answers searches from Search and Files. Runs in the background at
  idle priority and is woken only by changes.
  .
- Also offers finding, moving, renaming, trashing and archiving files to
- other programs of the same person, on org.bande.Intents.Files on the session
- bus. Started by D-Bus activation, and ends when it is idle.
+ Also offers finding, moving, renaming, trashing and archiving files, and
+ finding photos and reading documents, to other programs of the same person,
+ on org.bande.Intents.Files on the session bus. Started by D-Bus activation,
+ and ends when it is idle.
 
 Package: bande-automount
 Architecture: any

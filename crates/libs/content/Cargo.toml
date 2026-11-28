@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 hayro.workspace = true
 image = { workspace = true, features = ["bmp", "gif", "ico", "jpeg", "tiff", "webp"] }
+jiff.workspace = true
 jxl-oxide.workspace = true
 kamadak-exif.workspace = true
 libc.workspace = true

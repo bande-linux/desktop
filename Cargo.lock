@@ -912,6 +912,7 @@ dependencies = [
  "bande-xdg",
  "hayro",
  "image",
+ "jiff",
  "jxl-oxide",
  "kamadak-exif",
  "libc",
@@ -1107,10 +1108,12 @@ name = "bande-files-intents"
 version = "0.2.0"
 dependencies = [
  "bande-cli",
+ "bande-content",
  "bande-fs",
  "bande-intents",
  "bande-l10n",
  "bande-log",
+ "bande-rich-text",
  "bande-search",
  "bande-test-bus",
  "bande-test-intents",

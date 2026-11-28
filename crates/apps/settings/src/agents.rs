@@ -382,11 +382,8 @@ impl SettingsView {
             ),
         };
         rows.push(boxed(
-            Row::new(
-                Text::new(&tr!("Run in a sandbox"), Tone::Primary),
-                toggle,
-            )
-            .detail(Text::new(&detail, Tone::Muted).caption()),
+            Row::new(Text::new(&tr!("Run in a sandbox"), Tone::Primary), toggle)
+                .detail(Text::new(&detail, Tone::Muted).caption()),
         ));
         if form.sandboxed {
             let mut host = intent(&self.intents, Intent::NewAgentHost);

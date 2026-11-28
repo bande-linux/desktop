@@ -190,7 +190,7 @@ impl Worker {
         match switch {
             Switch::Wifi(on) => {
                 if let Some(network) = &self.network {
-                    report("switch Wi-Fi", network.set_wifi_enabled(on));
+                    bande_status::devices::switch_wifi(network, on);
                 }
             }
             Switch::Bluetooth(on) => {

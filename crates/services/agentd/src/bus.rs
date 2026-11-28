@@ -279,7 +279,9 @@ impl Agents {
                     agent = agent.name
                 ));
             }
-            broker.restart(&agent.name);
+            if agent.stopped {
+                return Err(crate::was_stopped(&agent.name));
+            }
             let scope = start::scope_of(process);
             let (run, socket) = socket::listen_for_run(&broker, &agent.name, scope)?;
             if let Err(error) = watch_run(&broker, &sender, &run) {

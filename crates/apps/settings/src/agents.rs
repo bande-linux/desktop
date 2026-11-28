@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 
 use bande_app::choose_folder;
@@ -18,6 +18,7 @@ use crate::view::{Anchor, Detail, Intent, SettingsView, intent};
 use crate::widgets::{Caption, Card, Header, Row, Text, Tone};
 
 const BUS: &str = "org.bande.Agents";
+const SANDBOX: &str = "/usr/bin/bande-agent";
 const PATH: &str = "/org/bande/Agents";
 const LOGGED: u32 = 200;
 const SHOWN_PER_AGENT: usize = 20;
@@ -67,6 +68,8 @@ pub struct Logged {
 pub struct AgentsState {
     /// Whether agents can be added on this computer.
     pub installed: bool,
+    /// Whether agents can run in a sandbox on this computer.
+    pub sandbox: bool,
     pub agents: Vec<Agent>,
     pub log: Vec<Logged>,
     /// What the last Connect said.
@@ -229,6 +232,7 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
         }
         updates.send(Update::Agents(AgentsState {
             installed: true,
+            sandbox: Path::new(SANDBOX).exists(),
             ..AgentsState::default()
         }));
         let agents = match Proxy::new(&session, BUS, PATH, BUS) {
@@ -262,6 +266,7 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
             let state = match read(&agents) {
                 Ok((agents, log)) => AgentsState {
                     installed: true,
+                    sandbox: Path::new(SANDBOX).exists(),
                     agents,
                     log,
                     said,
@@ -374,6 +379,9 @@ impl SettingsView {
         self.anchors
             .push((Anchor::Item("new-agent-sandbox".to_owned()), toggle.id()));
         let detail = match form.sandboxed {
+            _ if !self.agents.sandbox => tr!(
+                "This computer cannot run agents in a sandbox yet, so an agent can do anything you can."
+            ),
             true => {
                 tr!("It sees only what you permit here, and reaches only the host its model is on.")
             }
@@ -424,7 +432,11 @@ impl SettingsView {
     }
 
     pub(crate) fn ask_new_agent(&mut self, asking: bool) {
-        self.new_agent = asking.then(NewAgent::default);
+        let sandboxed = self.agents.sandbox;
+        self.new_agent = asking.then(|| NewAgent {
+            sandboxed,
+            ..NewAgent::default()
+        });
         self.agent_wanted = None;
         self.focus_next = Some(Anchor::Item(if asking { NEW_NAME } else { ADD }.to_owned()));
     }

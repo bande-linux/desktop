@@ -13,6 +13,7 @@ pub(crate) const SANDBOX: &str = "/usr/bin/bande-agent";
 const TERMINAL: &str = "/usr/bin/bande-terminal";
 const SHELL: &str = "/bin/sh";
 const SCOPE_PREFIX: &str = "bande-agent-";
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
 
@@ -28,8 +29,12 @@ trait Units {
 pub fn stop_unit(session: &Connection, unit: &str) {
     let stopped =
         UnitsProxyBlocking::new(session).and_then(|units| units.stop_unit(unit, "replace"));
-    if let Err(error) = stopped {
-        tracing::warn!("cannot stop {unit}: {error}");
+    match stopped {
+        Ok(_) => {}
+        Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NO_SUCH_UNIT => {
+            tracing::debug!("{unit} had already ended");
+        }
+        Err(error) => tracing::warn!("cannot stop {unit}: {error}"),
     }
 }
 

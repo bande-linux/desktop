@@ -73,6 +73,9 @@ msgstr "Det som startar agenten, som du skulle skriva det i en terminal."
 msgid "Run in a sandbox"
 msgstr "Kör i en sandlåda"
 
+msgid "This computer cannot run agents in a sandbox yet, so an agent can do anything you can."
+msgstr "Den här datorn kan inte köra agenter i en sandlåda än, så en agent kan göra allt du kan."
+
 msgid "It sees only what you permit here, and reaches only the host its model is on."
 msgstr "Den ser bara det du ger behörighet till här och når bara värden som dess modell finns på."
 

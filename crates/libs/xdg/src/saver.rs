@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
+use std::time::{Duration, Instant};
 
 type Change = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
@@ -67,6 +68,7 @@ impl Shared {
                     );
                 }
                 state.writing = false;
+                self.woken.notify_all();
                 return;
             }
             let changes = state.queued.clone();
@@ -77,10 +79,12 @@ impl Shared {
                 Ok(()) => {
                     state.queued.drain(..changes.len());
                     state.failed = 0;
+                    self.woken.notify_all();
                 }
                 Err(error) => {
                     tracing::warn!("cannot save {}: {error}", self.file.display());
                     state.failed = changes.len();
+                    self.woken.notify_all();
                 }
             }
         }
@@ -151,6 +155,76 @@ impl Saver {
     }
 }
 
+/// Waits, for at most `within`, until the changes already queued for every file are written, and
+/// logs any that were not.
+pub fn finish_writes(within: Duration) {
+    let deadline = Instant::now() + within;
+    let live: Vec<Arc<Shared>> = SAVERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .flat_map(|savers| savers.values().filter_map(Weak::upgrade))
+        .collect();
+    for shared in live {
+        let mut state = shared.state();
+        while state.writing && state.queued.len() > state.failed {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            state = shared
+                .woken
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        if !state.queued.is_empty() {
+            tracing::warn!(
+                "{} change(s) to {} were not saved before the end",
+                state.queued.len(),
+                shared.file.display()
+            );
+        }
+    }
+}
+
+/// Makes SIGTERM finish the queued writes, for at most `within`, before it ends the process as
+/// it would have. Call it before any other thread starts, so that every thread leaves SIGTERM to
+/// the one that waits for it.
+pub fn finish_writes_on_terminate(within: Duration) -> io::Result<()> {
+    // SAFETY: an all-zero sigset_t is valid storage for sigemptyset to fill.
+    let mut terminate: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: terminate is a valid sigset_t owned by this frame; pthread_sigmask only reads it.
+    let blocked = unsafe {
+        libc::sigemptyset(&raw mut terminate);
+        libc::sigaddset(&raw mut terminate, libc::SIGTERM);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &raw const terminate, std::ptr::null_mut())
+    };
+    if blocked != 0 {
+        return Err(io::Error::from_raw_os_error(blocked));
+    }
+    thread::Builder::new()
+        .name("finish writes".to_owned())
+        .spawn(move || {
+            let mut signal = 0;
+            // SAFETY: terminate and signal are valid for the call; sigwait writes only signal.
+            while unsafe { libc::sigwait(&raw const terminate, &raw mut signal) } != 0 {}
+            finish_writes(within);
+            // SAFETY: restoring the default action and raising SIGTERM in this thread, where it
+            // is then unblocked, ends the process the way SIGTERM did before.
+            unsafe {
+                libc::signal(libc::SIGTERM, libc::SIG_DFL);
+                libc::pthread_sigmask(
+                    libc::SIG_UNBLOCK,
+                    &raw const terminate,
+                    std::ptr::null_mut(),
+                );
+                libc::raise(libc::SIGTERM);
+            }
+        })
+        .map(drop)
+}
+
 impl Drop for Saver {
     fn drop(&mut self) {
         self.shared.state().handles -= 1;
@@ -162,12 +236,10 @@ impl Drop for Saver {
 mod tests {
     #![allow(clippy::expect_used)]
 
+    use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
-
-    use super::*;
 
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 

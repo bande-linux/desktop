@@ -2462,6 +2462,7 @@ dependencies = [
  "bande-packages",
  "bande-volumes",
  "bande-watch",
+ "libc",
  "rustix 1.1.6",
  "tempfile",
  "tracing",

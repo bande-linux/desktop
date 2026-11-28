@@ -5,26 +5,32 @@ Work package A2.
 
 | Thing | Properties (* foreign, ~ name) | In `find` |
 | :--- | :--- | :--- |
-| `tasks.task` | title text (foreign in a shared list), list ref, parent ref, due date or date_time, starts, completed date_time, done bool, priority enum, notes\* rich_text, url\* url, message ref<mail.message>, repeats text, alerts list<duration> | title, list, due, done |
-| `tasks.list` | name~ text, account ref, colour text, shared bool | all |
+| `tasks.task` | title text (foreign in a shared list), list ref, parent ref, due, starts date or date_time, completed date_time, done bool, priority enum, notes\* rich_text, url\* url, message ref<mail.message>, repeats text, alerts list<duration> | title, list, due, done |
+| `tasks.list` | name~ text, account ref (with `accounts`), colour text, shared bool | all |
 
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `tasks.find` | `text`, `list`, `due_after`, `due_before`, `done`, `priority`, `order` (`due`, `priority`), `trash` | `read`; foreign where what is in it is |  | new | A |
-| `tasks.get` | `tasks`, `properties` | as `find` |  | new | A |
-| `tasks.find_list` | `text` | `read` |  | new | A |
-| `tasks.update` | `task` and the same | as `create` | the earlier tasks | new | A |
-| `tasks.trash`, `tasks.restore` | `tasks` | as `create` | each other | new | A |
-| `tasks.create` | `title`, `list`, `parent`, `due`, `starts`, `priority`, `notes`, `repeats`, `alerts`, `url`, `message` | `change`; shared: `send` | `tasks.trash` | new | A |
-| `tasks.open` | `task` | `show` |  | new | A |
-| `tasks.set_done` | `tasks`, `done` | `change`; shared: `send` | the earlier values | new | A |
-| `tasks.create_list` | `name` | `change`; shared: `send` | removes it while empty | new | B |
-| `tasks.update_list` | `list`, `name`, `colour` | `change`; shared: `send` | the earlier values | new | B |
+| `tasks.find` | `text`, `list`, `due_after`, `due_before`, `done`, `priority`, `order` (`due`, `priority`), `trash` | `read`; foreign where what is in it is |  | done | A |
+| `tasks.get` | `tasks`, `properties` | as `find` |  | done | A |
+| `tasks.find_list` | `text` | `read` |  | done | A |
+| `tasks.update` | `task` and the same | as `create` | the earlier tasks | done | A |
+| `tasks.trash`, `tasks.restore` | `tasks` | as `create` | each other | done | A |
+| `tasks.create` | `title`, `list`, `parent`, `due`, `starts`, `priority`, `notes`, `repeats`, `alerts`, `url`, `message` | `change`; shared: `send` | `tasks.trash` | done; `message` with D4 | A |
+| `tasks.open` | `task` | `show` |  | done | A |
+| `tasks.set_done` | `tasks`, `done` | `change`; shared: `send` | the earlier values | done | A |
+| `tasks.create_list` | `name`; on this computer until `account` with D3 | `change`; shared: `send` | removes it while empty | done | B |
+| `tasks.update_list` | `list`, `name`, `colour` | `change`; shared: `send` | the earlier values | done | B |
 | `tasks.delete_list` | `list` | `critical`; shared: also `send` |  | new | C |
 
 Phrases in Search: "add task {title}".
 
-There is no Tasks app and no VTODO model: see the [plan](../../../plans/apps/tasks.md). Calendar
-drops collections without events, and a resource with only a VTODO gives it nothing; one beside an
-event is kept for round trips. `bande-dav` and `bande-content-lines` on the `accounts` branch are
-what it builds on.
+A task is a `VTODO` (RFC 5545) on this computer or in a CalDAV collection that holds to-dos, and
+keeps every property Tasks does not show. A resource that also holds an event is Calendar's, and is
+read-only here. `find` matches titles and notes; without `order` the soonest due come first, and
+those without a due date last. `done` is a completed or cancelled task; marking a repeating task
+done moves it to its next time instead. `alerts` are durations before it is due, and a task due at
+a time with none alerts then; Tasks shows them while it runs, and runs in the background while a
+task waits to alert. `trash` removes the subtasks (`RELATED-TO`) too. The order the person gives is
+`X-APPLE-SORT-ORDER`, which other CalDAV clients keep. A task that is being edited in the window is
+`Conflict`. A list is shared when its server names another owner or someone it is shared with, as
+in [calendar](calendar.md).

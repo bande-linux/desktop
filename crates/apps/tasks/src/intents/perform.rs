@@ -24,7 +24,16 @@ use crate::store::{COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo, Unsent};
 use crate::todo::{TaskObject, Todo};
 
 pub(super) const EVERYTHING: [&str; 11] = [
-    "title", "list", "parent", "due", "starts", "completed", "done", "priority", "notes", "url",
+    "title",
+    "list",
+    "parent",
+    "due",
+    "starts",
+    "completed",
+    "done",
+    "priority",
+    "notes",
+    "url",
     "repeats",
 ];
 const AT_ONCE: usize = 500;
@@ -149,7 +158,8 @@ impl Given {
             (tr!("Starts"), self.starts.as_ref().map(shown)),
             (
                 tr!("Priority"),
-                self.priority.map(|it| super::priority_title(super::todo_priority(it))),
+                self.priority
+                    .map(|it| super::priority_title(super::todo_priority(it))),
             ),
             (tr!("Notes"), self.notes.clone()),
             (
@@ -223,7 +233,10 @@ fn parent_uid(
     let found = task_at(library, names, parent, limits)?;
     match found.list == list {
         true => Ok(library.task(found).map(|task| task.todo.uid.clone())),
-        false => Err(Refusal::invalid("parent", vec![tr!("a task in the same list")])),
+        false => Err(Refusal::invalid(
+            "parent",
+            vec![tr!("a task in the same list")],
+        )),
     }
 }
 
@@ -377,7 +390,10 @@ impl Perform<Tasks> for Update {
             let info = &library.lists[found.list].info;
             let mut rows = vec![Row::new(RowKind::Thing, tr!("Task"), named(&task.todo))];
             rows.extend(given.rows());
-            rows.push(list_row(library, &library.lists[to.unwrap_or(found.list)].info));
+            rows.push(list_row(
+                library,
+                &library.lists[to.unwrap_or(found.list)].info,
+            ));
             let edit = Edit {
                 held: Held {
                     list: info.id.clone(),
@@ -456,7 +472,9 @@ impl Perform<Tasks> for PutBack {
                 let found = task_at(library, &names, task, &limits)?;
                 writable(library, found)?;
                 lists.insert(found.list);
-                titles.push(named(&TaskObject::parse(&earlier.0).ok_or_else(conflict)?.todo));
+                titles.push(named(
+                    &TaskObject::parse(&earlier.0).ok_or_else(conflict)?.todo,
+                ));
             }
             for list in &self.lists.0 {
                 lists.insert(list_of(library, list, &limits)?);
@@ -510,7 +528,9 @@ impl Perform<Tasks> for PutBack {
             let mut back_at = Vec::new();
             for (index, (held, earlier)) in held.iter().zip(back.earlier.0).enumerate() {
                 let mut found = library.find(&held.list, &held.uid).ok_or_else(conflict)?;
-                let home = lists.get(index).and_then(|list| library.list_index(list.token()));
+                let home = lists
+                    .get(index)
+                    .and_then(|list| library.list_index(list.token()));
                 if let Some(home) = home.filter(|home| *home != found.list) {
                     found = library.move_task(found, home).ok_or_else(conflict)?;
                 }
@@ -542,7 +562,11 @@ fn count_rows(titles: &[String]) -> Vec<Row> {
         .map(|title| Row::new(RowKind::Thing, tr!("Task"), title.clone()))
         .collect();
     if titles.len() > LISTED {
-        rows.push(Row::new(RowKind::Count, tr!("Tasks"), titles.len().to_string()));
+        rows.push(Row::new(
+            RowKind::Count,
+            tr!("Tasks"),
+            titles.len().to_string(),
+        ));
     }
     rows
 }
@@ -672,7 +696,11 @@ fn put_back(some: &[Each], names: &Names) -> Result<Undo, Refusal> {
     let tasks: Vec<Ref<Task>> = some.iter().map(|each| names.task(&each.held)).collect();
     let undo = Undo::by(PutBack {
         tasks: Refs(tasks.clone()),
-        earlier: List(some.iter().map(|each| each.earlier.as_str().into()).collect()),
+        earlier: List(
+            some.iter()
+                .map(|each| each.earlier.as_str().into())
+                .collect(),
+        ),
         lists: List(Vec::new()),
     })?;
     Ok(tasks
@@ -1001,7 +1029,8 @@ impl Perform<Tasks> for RemoveList {
         owner.read(move |library| {
             let index = list_of(library, &self.list, &limits)?;
             let list = &library.lists[index];
-            if list.info.account != LOCAL_ACCOUNT || list.items.iter().any(|it| it.shown().is_some())
+            if list.info.account != LOCAL_ACCOUNT
+                || list.items.iter().any(|it| it.shown().is_some())
             {
                 return Err(Refusal::conflict(tr!("The list is not empty")));
             }
@@ -1021,7 +1050,11 @@ impl Perform<Tasks> for RemoveList {
     fn perform(id: String, owner: &Tasks, _job: &Job) -> Result<Done<()>, Refusal> {
         owner.change(Vec::new(), move |library| {
             let index = library.list_index(&id).ok_or_else(no_list)?;
-            match library.lists[index].items.iter().any(|it| it.shown().is_some()) {
+            match library.lists[index]
+                .items
+                .iter()
+                .any(|it| it.shown().is_some())
+            {
                 true => Err(Refusal::conflict(tr!("The list is not empty"))),
                 false => {
                     library.remove_list(index);
@@ -1065,7 +1098,7 @@ impl Perform<Tasks> for UpdateList {
                 rows: vec![
                     list_row(library, info),
                     Row::new(RowKind::Text, tr!("Name"), name.clone()),
-                    Row::new(RowKind::Text, tr!("Colour"), colour.clone()),
+                    Row::new(RowKind::Text, tr!("Color"), colour.clone()),
                 ],
                 references: vec![self.list.to_string()],
                 prepared: (info.id.clone(), name, colour),
@@ -1097,7 +1130,10 @@ impl Perform<Tasks> for UpdateList {
             let index = library.list_index(&id).ok_or_else(no_list)?;
             library.rename_list(index, &name, &colour);
             if library.lists[index].info.url.is_some() {
-                library.lists[index].info.unsent.get_or_insert(Unsent::Rename);
+                library.lists[index]
+                    .info
+                    .unsent
+                    .get_or_insert(Unsent::Rename);
                 library.save(index);
             }
             Ok(list_thing(library, index))

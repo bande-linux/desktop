@@ -32,7 +32,12 @@ pub struct Due {
 }
 
 /// The alerts of tasks not done yet that are due from `from` until before `to`, the first first.
-pub fn due_between(library: &Library, from: Timestamp, to: Timestamp, local: &TimeZone) -> Vec<Due> {
+pub fn due_between(
+    library: &Library,
+    from: Timestamp,
+    to: Timestamp,
+    local: &TimeZone,
+) -> Vec<Due> {
     let mut due: Vec<Due> = library
         .tasks()
         .filter(|(_, task)| !task.todo.done())

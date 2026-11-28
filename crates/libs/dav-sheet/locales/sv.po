@@ -1,0 +1,110 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "{app} could not reach the server. Check the address, and that this computer is online."
+msgstr "{app} kunde inte nå servern. Kontrollera adressen, och att datorn är ansluten till internet."
+
+msgid "The certificate of {server} could not be verified. Check that the address is exactly the one your provider gives."
+msgstr "Certifikatet för {server} kunde inte verifieras. Kontrollera att adressen är exakt den som din leverantör anger."
+
+msgid "The server did not accept the user name or password. Check both; some providers need a separate app password."
+msgstr "Servern godtog inte användarnamnet eller lösenordet. Kontrollera båda. Vissa leverantörer kräver ett separat applösenord."
+
+msgid "The server asks for a sign-in method {app} does not support ({schemes}). Ask your provider for sign-in with a password."
+msgstr "Servern begär en inloggningsmetod som {app} inte stöder ({schemes}). Fråga din leverantör om inloggning med lösenord."
+
+msgid "{server} offers no encrypted connection, so {app} does not send the password. Use an https:// address."
+msgstr "{server} erbjuder ingen krypterad anslutning, så {app} skickar inte lösenordet. Använd en https://-adress."
+
+msgid "The server answered with an error ({status}). Try again later."
+msgstr "Servern svarade med ett fel ({status}). Försök igen senare."
+
+msgid "There is no {protocol} server at this address. Check the server address and path your provider gives."
+msgstr "Det finns ingen {protocol}-server på den här adressen. Kontrollera serveradressen och sökvägen som din leverantör anger."
+
+msgid "Required"
+msgstr "Krävs"
+
+msgid "Password"
+msgstr "Lösenord"
+
+msgid "Address"
+msgstr "Adress"
+
+msgid "jane@example.org"
+msgstr "anna@exempel.se"
+
+msgid "Add a {protocol} Account"
+msgstr "Lägg till ett {protocol}-konto"
+
+msgid "{app} looks up the {protocol} server of your address’s domain and shows it to you before it signs in."
+msgstr "{app} slår upp {protocol}-servern för adressens domän och visar den för dig innan den loggar in."
+
+msgid "Server"
+msgstr "Server"
+
+msgid "https://dav.example.org/"
+msgstr "https://dav.exempel.se/"
+
+msgid "User name"
+msgstr "Användarnamn"
+
+msgid "Sign in to “{name}”"
+msgstr "Logga in på ”{name}”"
+
+msgid "{protocol} Server Settings"
+msgstr "{protocol}-serverinställningar"
+
+msgid "Enter the server address your provider gives, with its port and path if it has them. {app} sends the password only when the server asks for it."
+msgstr "Ange serveradressen som din leverantör anger, med port och sökväg om den har sådana. {app} skickar lösenordet bara när servern ber om det."
+
+msgid "The server did not accept the password for {user}. Enter it again, or check the server settings."
+msgstr "Servern godtog inte lösenordet för {user}. Ange det igen eller kontrollera serverinställningarna."
+
+msgid "Enter Server Settings Manually"
+msgstr "Ange serverinställningar manuellt"
+
+msgid "Back"
+msgstr "Tillbaka"
+
+msgid "Server Settings…"
+msgstr "Serverinställningar…"
+
+msgid "Continue"
+msgstr "Fortsätt"
+
+msgid "Sign In"
+msgstr "Logga in"
+
+msgid "Cancel"
+msgstr "Avbryt"
+
+msgid "Enter your address, such as jane@example.org."
+msgstr "Ange din adress, till exempel anna@exempel.se."
+
+msgid "Looking up the server…"
+msgstr "Slår upp servern…"
+
+msgid "Enter your password."
+msgstr "Ange ditt lösenord."
+
+msgid "Enter the address of the server."
+msgstr "Ange serverns adress."
+
+msgid "Enter your user name."
+msgstr "Ange ditt användarnamn."
+
+msgid "Signing in…"
+msgstr "Loggar in…"
+
+msgid "{app} found a {protocol} server for {domain}. Check that it belongs to your provider, then sign in."
+msgstr "{app} hittade en {protocol}-server för {domain}. Kontrollera att den tillhör din leverantör och logga sedan in."
+
+msgid "{app} found no {protocol} server for {domain}. Enter the server address your provider gives."
+msgstr "{app} hittade ingen {protocol}-server för {domain}. Ange serveradressen som din leverantör anger."

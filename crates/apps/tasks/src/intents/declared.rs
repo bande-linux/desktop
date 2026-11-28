@@ -1,4 +1,6 @@
-use bande_intents::{DateOrDateTime, Intent, List, Name, Ref, Refs, RichText, Text, Thing, Url, Words};
+use bande_intents::{
+    DateOrDateTime, Intent, List, Name, Ref, Refs, RichText, Text, Thing, Url, Words,
+};
 use bande_l10n::text;
 use jiff::{Span, Zoned};
 

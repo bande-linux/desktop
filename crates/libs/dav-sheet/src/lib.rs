@@ -237,10 +237,7 @@ impl Setup {
                 self.password_line(&mut lines);
                 self.also_lines(&mut lines);
                 (
-                    tr!(
-                        "Add a {protocol} Account",
-                        protocol = self.asker.protocol()
-                    ),
+                    tr!("Add a {protocol} Account", protocol = self.asker.protocol()),
                     tr!(
                         "{app} looks up the {protocol} server of your address’s domain and shows it to you before it signs in.",
                         app = (self.asker.app)(),

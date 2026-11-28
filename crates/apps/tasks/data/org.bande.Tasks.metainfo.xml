@@ -4,10 +4,10 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
   <name>Tasks</name>
-  <summary>A starting point for a Bande app</summary>
-  <summary xml:lang="sv">En startpunkt för en Bande-app</summary>
+  <summary>Keep lists of what to do, on this computer and on CalDAV servers</summary>
+  <summary xml:lang="sv">Håll listor över vad du ska göra, på datorn och på CalDAV-servrar</summary>
   <description>
-    <p>A window that says hello, with the menus, keys and single instance every Bande app has.</p>
+    <p>Lists of tasks on this computer and on CalDAV servers, kept offline and in sync: due dates and times, repeats, alerts, priorities, notes, links and subtasks, with Today, Scheduled and search, and the tasks put in the order you choose. Other CalDAV clients see the same lists, and an edit made in two places at once is kept as two tasks.</p>
   </description>
   <developer id="org.bande">
     <name>Bande</name>

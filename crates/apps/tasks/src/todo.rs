@@ -2,9 +2,9 @@ use std::collections::HashSet;
 
 use bande_content_lines::{self as lines, Component, Property, escape, unescape};
 use bande_icalendar::{Alarm, Duration, Moment, Rule, Trigger, Zones, vtimezone};
+use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
-use jiff::Timestamp;
 
 const PRODUCT: &str = "-//Bande//Tasks 0.1//EN";
 const PRODUCT_PROPERTY: &str = "PRODID";
@@ -222,7 +222,9 @@ impl Todo {
             .iter()
             .filter(|alarm| alarm.is_shown())
             .filter_map(|alarm| match alarm.trigger {
-                Trigger::Relative { offset, .. } if offset.negative || offset.total_seconds() == 0 => {
+                Trigger::Relative { offset, .. }
+                    if offset.negative || offset.total_seconds() == 0 =>
+                {
                     Some(Duration {
                         negative: false,
                         ..offset
@@ -315,7 +317,9 @@ impl Todo {
     fn to_component(&self, stamp: Timestamp) -> Component {
         let mut component = self.component.clone();
         component.properties.retain(|property| {
-            !MANAGED.contains(&property.name.as_str()) && property.name != ORDER && !is_parent(property)
+            !MANAGED.contains(&property.name.as_str())
+                && property.name != ORDER
+                && !is_parent(property)
         });
         component.components.retain(|child| child.name != "VALARM");
         let mut managed = vec![
@@ -326,7 +330,10 @@ impl Todo {
         if let Some(created) = self.created {
             managed.push(Moment::utc(created).property("CREATED"));
         }
-        for (name, value) in [("SUMMARY", &self.summary), ("DESCRIPTION", &self.description)] {
+        for (name, value) in [
+            ("SUMMARY", &self.summary),
+            ("DESCRIPTION", &self.description),
+        ] {
             if !value.is_empty() {
                 managed.push(Property::new(name, escape(value)));
             }
@@ -417,7 +424,11 @@ impl TaskObject {
             .components
             .iter()
             .position(|child| child.name == "VTODO" && child.property("RECURRENCE-ID").is_none())
-            .or_else(|| root.components.iter().position(|child| child.name == "VTODO"))?;
+            .or_else(|| {
+                root.components
+                    .iter()
+                    .position(|child| child.name == "VTODO")
+            })?;
         let todo = Todo::parse(&root.components[at], &zones)?;
         let mut calendar = root;
         calendar.components.remove(at);

@@ -36,12 +36,19 @@ pub fn sync_list(client: &Client, list: &TaskList) -> Result<Synced, Error> {
     Ok(sync_named(client, &offline, title, |data| {
         let uid = new_uid();
         let copy = TaskObject::parse(data)?.copied(&uid);
-        Some((href_for(Some(url), &uid, "ics"), copy.to_ics(Timestamp::now())))
+        Some((
+            href_for(Some(url), &uid, "ics"),
+            copy.to_ics(Timestamp::now()),
+        ))
     }))
 }
 
 /// Takes the lists an account's server has; whether one is new, to sync it too.
-pub fn take_lists(library: &mut Library, account: &str, lists: &[bande_dav::RemoteCalendar]) -> bool {
+pub fn take_lists(
+    library: &mut Library,
+    account: &str,
+    lists: &[bande_dav::RemoteCalendar],
+) -> bool {
     let infos = lists
         .iter()
         .enumerate()

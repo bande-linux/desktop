@@ -20,8 +20,8 @@ use bande_tasks::store::{Account, AccountKind, COLOURS, Library, ListInfo, Unsen
 use bande_tasks::sync::{apply, list_sent, take_lists};
 use bande_tasks::view::{
     ADD_ACCOUNT, ASKER, DELETE_LIST, DELETE_TASK, Done, FIND, MARK_DONE, MOVE_DOWN, MOVE_UP,
-    NEW_LIST, NEW_SUBTASK, NEW_TASK, REFRESH, REMOVE_ACCOUNT, RENAME_LIST, Request,
-    SHOW_COMPLETED, TasksView, WINDOW_SIZE,
+    NEW_LIST, NEW_SUBTASK, NEW_TASK, REFRESH, REMOVE_ACCOUNT, RENAME_LIST, Request, SHOW_COMPLETED,
+    TasksView, WINDOW_SIZE,
 };
 use bande_tasks::worker::{Job, Reply, Worker};
 use bande_toolkit::Appearance;
@@ -178,11 +178,7 @@ impl Tasks {
                 if lists.is_empty() {
                     let mut made = ListInfo::local(&tr!("Tasks"), COLOURS[0]);
                     made.account.clone_from(&id);
-                    made.url = Some(format!(
-                        "{}/{}/",
-                        found.home.trim_end_matches('/'),
-                        made.id
-                    ));
+                    made.url = Some(format!("{}/{}/", found.home.trim_end_matches('/'), made.id));
                     made.unsent = Some(Unsent::Make);
                     lists.push(made);
                 }

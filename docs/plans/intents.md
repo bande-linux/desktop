@@ -148,7 +148,7 @@ Each has a [plan of its own](README.md). The app serves its domain from the firs
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A1b | [Shared accounts](apps/contacts.md) | | | `crates/libs/accounts`, `crates/libs/mail-core`, `crates/apps/{mail,notes,calendar,contacts,tasks}`, its pane in `crates/apps/settings` | L |
 | A1c | [Contacts' domain](apps/contacts.md) | `contacts` | D5 | `crates/apps/contacts`, `crates/libs/address-book` | M |
-| A2 | [Tasks](apps/tasks.md) | `tasks` | D5 | `crates/apps/tasks`, `crates/libs/{dav,content-lines}` | M |
+| A2 | [Tasks](apps/tasks.md) | `tasks` | D5 | `crates/apps/tasks`, `crates/libs/{dav,content-lines,icalendar,dav-sheet}` | M |
 | A3 | [Photos](apps/photos.md) | `photos` | D1c | `crates/apps/photos` | L |
 | A4 | [Music](apps/music.md) | `music` | | `crates/apps/music` | L |
 | A5 | [Camera](apps/camera.md) | `camera` | C3, a computer with a camera | `crates/apps/camera` | M |

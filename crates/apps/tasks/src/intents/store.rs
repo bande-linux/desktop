@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 
 use super::DOMAIN;
-use super::declared::{PutBack, Restore, Task, TaskList, Trash};
+use super::declared::{PutBack, RemoveList, Restore, Task, TaskList, Trash};
 use crate::service::{KEEPER, Service};
 use crate::store::{Found, LOCAL_ACCOUNT, Library, ListInfo, data_dir};
 use crate::todo::{TaskObject, Todo};
@@ -261,9 +261,8 @@ pub(super) fn thing(library: &Library, names: &Names, list: usize, task: &TaskOb
         priority: Some(super::priority_word(todo.priority)),
         notes: (!todo.description.is_empty())
             .then(|| RichText(markdown::sanitise(&todo.description))),
-        url: Some(Url(todo.url.clone())).filter(|url| {
-            url.0.starts_with("https://") || url.0.starts_with("http://")
-        }),
+        url: Some(Url(todo.url.clone()))
+            .filter(|url| url.0.starts_with("https://") || url.0.starts_with("http://")),
         repeats: todo.rule.as_ref().map(|rule| Text::from(rule.to_text())),
         alerts: Some(List(
             todo.alerts_before()
@@ -385,6 +384,13 @@ fn remaining<I: bande_intents::Intent>(
 
 impl Store for Tasks {
     fn look(&self, reference: &str, _properties: &[String]) -> Result<String, Refusal> {
+        if let Some(list) = Ref::<TaskList>::parse(reference) {
+            return self.read(move |library| {
+                let index = library.list_index(list.token()).ok_or_else(no_list)?;
+                let info = &library.lists[index].info;
+                Ok(format!("{}\n{}", info.name, info.colour))
+            });
+        }
         let reference = Ref::<Task>::parse(reference).ok_or_else(no_task)?;
         let names = Arc::clone(&self.names);
         self.read(move |library| {
@@ -403,6 +409,11 @@ impl Store for Tasks {
             return remaining(undo, removed, restore.tasks.0.len(), |tasks| Restore {
                 tasks,
             });
+        }
+        if let Some(remove) = undo.arguments::<RemoveList>() {
+            let id = remove.list.token().to_owned();
+            let made = self.read(move |library| Ok(library.list_index(&id).is_some()))?;
+            return Ok(made.then_some(undo));
         }
         let Some(earlier) = undo.arguments::<PutBack>() else {
             return Ok(Some(undo));

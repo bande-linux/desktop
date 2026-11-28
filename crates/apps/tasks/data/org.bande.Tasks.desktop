@@ -1,10 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Tasks
-Name[sv]=Mall
-Comment=A starting point for a Bande app
-Comment[sv]=En startpunkt för en Bande-app
+Name[sv]=Uppgifter
+GenericName=To-Do List
+GenericName[sv]=Att göra-lista
+Comment=Keep lists of what to do, on this computer and on CalDAV servers
+Comment[sv]=Håll listor över vad du ska göra, på datorn och på CalDAV-servrar
 Icon=org.bande.Tasks
 Exec=bande-tasks %U
+Categories=Office;ProjectManagement;
+Keywords=tasks;to-do;todo;reminders;lists;shopping;caldav;vtodo;
+Keywords[sv]=uppgifter;att göra;påminnelser;listor;inköpslista;caldav;vtodo;
 StartupNotify=true
-Categories=Utility;

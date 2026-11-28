@@ -301,104 +301,8 @@ msgstr "Arkiv"
 msgid "View"
 msgstr "Visa"
 
-msgid "Contacts could not reach the server. Check the address, and that this computer is online."
-msgstr "Kontakter kunde inte nå servern. Kontrollera adressen, och att datorn är ansluten till internet."
-
-msgid "The certificate of {server} could not be verified. Check that the address is exactly the one your provider gives."
-msgstr "Certifikatet för {server} kunde inte verifieras. Kontrollera att adressen är exakt den som din leverantör anger."
-
-msgid "The server did not accept the user name or password. Check both; some providers need a separate app password."
-msgstr "Servern godtog inte användarnamnet eller lösenordet. Kontrollera båda. Vissa leverantörer kräver ett separat applösenord."
-
-msgid "The server asks for a sign-in method Contacts does not support ({schemes}). Ask your provider for sign-in with a password."
-msgstr "Servern begär en inloggningsmetod som Kontakter inte stöder ({schemes}). Fråga din leverantör om inloggning med lösenord."
-
-msgid "{server} offers no encrypted connection, so Contacts does not send the password. Use an https:// address."
-msgstr "{server} erbjuder ingen krypterad anslutning, så Kontakter skickar inte lösenordet. Använd en https://-adress."
-
-msgid "The server answered with an error ({status}). Try again later."
-msgstr "Servern svarade med ett fel ({status}). Försök igen senare."
-
-msgid "There is no CardDAV address book at this address. Check the server address and path your provider gives."
-msgstr "Det finns ingen CardDAV-adressbok på den här adressen. Kontrollera serveradressen och sökvägen som din leverantör anger."
-
-msgid "Required"
-msgstr "Krävs"
-
-msgid "Password"
-msgstr "Lösenord"
-
-msgid "Also use this account for Calendar"
-msgstr "Använd också det här kontot för Kalender"
-
-msgid "jane@example.org"
-msgstr "anna@exempel.se"
-
-msgid "Add a CardDAV Account"
-msgstr "Lägg till ett CardDAV-konto"
-
-msgid "Contacts looks up the CardDAV server of your address’s domain and shows it to you before it signs in."
-msgstr "Kontakter slår upp CardDAV-servern för adressens domän och visar den för dig innan den loggar in."
-
-msgid "Server"
-msgstr "Server"
-
-msgid "https://dav.example.org/"
-msgstr "https://dav.exempel.se/"
-
-msgid "User name"
-msgstr "Användarnamn"
-
-msgid "Sign in to “{name}”"
-msgstr "Logga in på ”{name}”"
-
-msgid "CardDAV Server Settings"
-msgstr "CardDAV-serverinställningar"
-
-msgid "Enter the server address your provider gives, with its port and path if it has them. Contacts sends the password only when the server asks for it."
-msgstr "Ange serveradressen som din leverantör anger, med port och sökväg om den har sådana. Kontakter skickar lösenordet bara när servern ber om det."
-
-msgid "The server did not accept the password for {user}. Enter it again, or check the server settings."
-msgstr "Servern godtog inte lösenordet för {user}. Ange det igen eller kontrollera serverinställningarna."
-
-msgid "Enter Server Settings Manually"
-msgstr "Ange serverinställningar manuellt"
-
-msgid "Back"
-msgstr "Tillbaka"
-
 msgid "Server Settings…"
 msgstr "Serverinställningar…"
-
-msgid "Continue"
-msgstr "Fortsätt"
-
-msgid "Sign In"
-msgstr "Logga in"
-
-msgid "Enter your address, such as jane@example.org."
-msgstr "Ange din adress, till exempel anna@exempel.se."
-
-msgid "Looking up the server…"
-msgstr "Slår upp servern…"
-
-msgid "Enter your password."
-msgstr "Ange ditt lösenord."
-
-msgid "Enter the address of the server."
-msgstr "Ange serverns adress."
-
-msgid "Enter your user name."
-msgstr "Ange ditt användarnamn."
-
-msgid "Signing in…"
-msgstr "Loggar in…"
-
-msgid "Contacts found a CardDAV server for {domain}. Check that it belongs to your provider, then sign in."
-msgstr "Kontakter hittade en CardDAV-server för {domain}. Kontrollera att den tillhör din leverantör och logga sedan in."
-
-msgid "Contacts found no CardDAV server for {domain}. Enter the server address your provider gives."
-msgstr "Kontakter hittade ingen CardDAV-server för {domain}. Ange serveradressen som din leverantör anger."
 
 msgid "Remove Account…"
 msgstr "Ta bort konto…"
@@ -513,6 +417,12 @@ msgstr "Vill du logga in på {host}?"
 
 msgid "The contacts of {address} are on this server. Check that it belongs to your provider before Contacts sends your password to it."
 msgstr "Kontakterna för {address} finns på den här servern. Kontrollera att den tillhör din leverantör innan Kontakter skickar ditt lösenord till den."
+
+msgid "Sign In"
+msgstr "Logga in"
+
+msgid "Also use this account for Calendar"
+msgstr "Använd också det här kontot för Kalender"
 
 msgid "Remove “{name}”?"
 msgstr "Vill du ta bort ”{name}”?"

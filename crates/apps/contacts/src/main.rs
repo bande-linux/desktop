@@ -14,15 +14,15 @@ use bande_app_menu::{Entry, edit_submenu};
 use bande_contacts::intents::{self, CONTACT, Held, Names, Work, owner};
 use bande_contacts::offer::CONTACT_ARGUMENT;
 use bande_contacts::service::{KEEPER, start_worker};
-use bande_dav_sheet::problem;
 use bande_contacts::view::{
-    ADD_ACCOUNT, ASKER, ContactsView, DELETE_CONTACT, Done, EDIT_CONTACT, EXPORT, FIND, IMPORT, MERGE,
-    NEW_CONTACT, REDO, REFRESH, Request, UNDO,
+    ADD_ACCOUNT, ASKER, ContactsView, DELETE_CONTACT, Done, EDIT_CONTACT, EXPORT, FIND, IMPORT,
+    MERGE, NEW_CONTACT, REDO, REFRESH, Request, UNDO,
 };
 use bande_contacts::widgets::{SIDEBAR_WIDTH, TOOLBAR_HEIGHT};
 use bande_contacts::worker::{Job, Reply, Worker};
 use bande_dav::offer::{Answer, Offer};
 use bande_dav::{Applied, Credentials, Error, FoundAddressBooks, Lock, new_uid};
+use bande_dav_sheet::problem;
 use bande_inbox::Inbox;
 use bande_intents::{Owner, Refusal, reference_token};
 use bande_l10n::{tr, trn};

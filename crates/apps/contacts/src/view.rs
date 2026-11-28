@@ -20,10 +20,10 @@ use crate::groups::{
     address_text, book_groups, categories, duplicates, group_cards, groups_of, href_of, set_groups,
 };
 use crate::intents::Held;
-use bande_dav::{FoundAddressBooks, Service};
-use bande_dav_sheet::{Asker, Setup};
 use crate::widgets::{Avatar, LetterIndex, Panes, TOOLBAR_HEIGHT};
 use crate::worker::Job;
+use bande_dav::{FoundAddressBooks, Service};
+use bande_dav_sheet::{Asker, Setup};
 
 /// Contacts, which speaks CardDAV, to the account sheet.
 pub const ASKER: Asker = Asker {

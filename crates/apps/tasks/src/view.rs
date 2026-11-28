@@ -11,19 +11,19 @@ use bande_dav_sheet::{Asker, Setup};
 use bande_icalendar::{Duration, Frequency, Moment, Rule};
 use bande_l10n::tr;
 use bande_toolkit::ui::{
-    Alert, Cell, CheckState, Checkbox, Column, Context, Event, Form, FormLine, FreeLayout,
-    Heading, Key, Label, Modifiers, PopUpButton, Row, ScrollView, SearchField, TEXT_FIELD_HEIGHT,
-    Table, TextField, TextView, Ui, Widget, WidgetId,
+    Alert, Cell, CheckState, Checkbox, Column, Context, Event, Form, FormLine, FreeLayout, Heading,
+    Key, Label, Modifiers, PopUpButton, Row, ScrollView, SearchField, TEXT_FIELD_HEIGHT, Table,
+    TextField, TextView, Ui, Widget, WidgetId,
 };
-use bande_toolkit::{Appearance, Color, Point, Rect, Scene, TextSystem, Window, WindowEvent};
+use bande_toolkit::{
+    Appearance, Color, Image, Point, Rect, Scene, TextSystem, Window, WindowEvent,
+};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
 use crate::intents::{Held, list_name, priority_title};
-use crate::store::{
-    AccountKind, COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo, Unsent,
-};
+use crate::store::{AccountKind, COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo, Unsent};
 use crate::todo::{Priority, TaskObject, Todo};
 use crate::worker::{Job, SignedIn};
 
@@ -53,6 +53,8 @@ pub type Done = bande_dav_sheet::Done<Discovered>;
 
 pub const WINDOW_SIZE: (u32, u32) = (1040, 640);
 const SIDEBAR_WIDTH: f32 = 200.0;
+const COUNT_WIDTH: f32 = 36.0;
+const DOT_PIXELS: u32 = 32;
 const INSPECTOR_WIDTH: f32 = 340.0;
 const MARGIN: f32 = 8.0;
 const SETTLE: Elapsed = Elapsed::from_secs(1);
@@ -62,7 +64,15 @@ const SCHEDULED: &str = "scheduled";
 const ALL: &str = "all";
 const LIST: &str = "list:";
 const ROW: &str = "task:";
-const ALERTS: [Option<i64>; 7] = [None, Some(0), Some(5), Some(15), Some(30), Some(60), Some(1440)];
+const ALERTS: [Option<i64>; 7] = [
+    None,
+    Some(0),
+    Some(5),
+    Some(15),
+    Some(30),
+    Some(60),
+    Some(1440),
+];
 const REPEATS: [Option<Frequency>; 5] = [
     None,
     Some(Frequency::Daily),
@@ -79,7 +89,7 @@ enum Shown {
     List(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Field {
     Title,
     Due,
@@ -126,19 +136,33 @@ type Step = Vec<(String, String, Option<String>)>;
 struct Inspector {
     form: Option<WidgetId>,
     title: Option<WidgetId>,
+    done: Option<WidgetId>,
     due: Option<WidgetId>,
     time: Option<WidgetId>,
+    alert: Option<WidgetId>,
+    repeat: Option<WidgetId>,
+    priority: Option<WidgetId>,
+    list: Option<WidgetId>,
     link: Option<WidgetId>,
     notes: Option<WidgetId>,
     problem: Option<WidgetId>,
     shows: Option<Held>,
-    typed: HashSet<FieldKey>,
+    typed: HashSet<Field>,
 }
 
-type FieldKey = u8;
-
-fn key_of(field: Field) -> FieldKey {
-    field as FieldKey
+/// What the inspector shows of a task: texts, and choices with the one chosen.
+struct Values {
+    title: String,
+    done: bool,
+    due: String,
+    time: String,
+    alert: (Vec<String>, usize),
+    repeat: (Vec<String>, usize),
+    priority: usize,
+    lists: Vec<String>,
+    list: usize,
+    link: String,
+    notes: String,
 }
 
 /// Whether the person's lists are reachable, and what went wrong with an account.
@@ -164,6 +188,7 @@ pub struct TasksView {
     query: String,
     rows: Vec<Held>,
     selected: Option<Held>,
+    fresh: Option<Held>,
     show_completed: bool,
     inspector: Inspector,
     settle_at: Option<Instant>,
@@ -225,6 +250,14 @@ fn hex_colour(text: &str) -> Option<Color> {
     })
 }
 
+fn dot(colour: Color) -> Option<Image> {
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="#{:02X}{:02X}{:02X}"/></svg>"#,
+        colour.r, colour.g, colour.b
+    );
+    Image::from_svg(svg.as_bytes(), DOT_PIXELS, DOT_PIXELS)
+}
+
 fn priority_marks(priority: Priority) -> &'static str {
     match priority {
         Priority::High => "!!! ",
@@ -234,7 +267,12 @@ fn priority_marks(priority: Priority) -> &'static str {
     }
 }
 
-const PRIORITIES: [Priority; 4] = [Priority::None, Priority::Low, Priority::Medium, Priority::High];
+const PRIORITIES: [Priority; 4] = [
+    Priority::None,
+    Priority::Low,
+    Priority::Medium,
+    Priority::High,
+];
 
 impl TasksView {
     pub fn new(library: Library, appearance: Appearance) -> Self {
@@ -249,15 +287,18 @@ impl TasksView {
             sender(&signals),
         );
         let sidebar = host.insert(
-            Table::new(vec![Column::new("", SIDEBAR_WIDTH).flexible()])
-                .without_header()
-                .sidebar()
-                .label(&tr!("Lists"))
-                .on_selection(move |keys| {
-                    if let Some(key) = keys.first() {
-                        pick(Signal::Sidebar(key.clone()));
-                    }
-                }),
+            Table::new(vec![
+                Column::new("", SIDEBAR_WIDTH - COUNT_WIDTH).flexible(),
+                Column::new("", COUNT_WIDTH).numeric(),
+            ])
+            .without_header()
+            .sidebar()
+            .label(&tr!("Lists"))
+            .on_selection(move |keys| {
+                if let Some(key) = keys.first() {
+                    pick(Signal::Sidebar(key.clone()));
+                }
+            }),
             Rect::default(),
         );
         let search = host.insert(
@@ -309,6 +350,7 @@ impl TasksView {
             query: String::new(),
             rows: Vec::new(),
             selected: None,
+            fresh: None,
             show_completed: false,
             inspector: Inspector::default(),
             settle_at: None,
@@ -358,9 +400,9 @@ impl TasksView {
             DELETE_LIST => list.is_some_and(|list| {
                 self.library.lists.len() > 1 && !self.library.lists[list].info.read_only
             }),
-            REMOVE_ACCOUNT => list.is_some_and(|list| {
-                self.library.lists[list].info.account != LOCAL_ACCOUNT
-            }),
+            REMOVE_ACCOUNT => {
+                list.is_some_and(|list| self.library.lists[list].info.account != LOCAL_ACCOUNT)
+            }
             _ => true,
         }
     }
@@ -523,7 +565,10 @@ impl TasksView {
 
     /// The rows of `tasks`, each with the tasks that are part of it beneath.
     fn nested(&mut self, tasks: &[(Found, &TaskObject)], with_list: bool) -> Vec<Row> {
-        let uids: HashSet<&str> = tasks.iter().map(|(_, task)| task.todo.uid.as_str()).collect();
+        let uids: HashSet<&str> = tasks
+            .iter()
+            .map(|(_, task)| task.todo.uid.as_str())
+            .collect();
         let tops: Vec<(Found, TaskObject)> = tasks
             .iter()
             .filter(|(_, task)| {
@@ -592,9 +637,12 @@ impl TasksView {
                 AccountKind::Local => tr!("On This Computer"),
                 AccountKind::CalDav { .. } => account.name.clone(),
             };
-            if let Some((_, failed)) = self.status.failed.iter().find(|(id, _)| *id == account.id)
-            {
-                title = tr!("{account} — {problem}", account = title, problem = failed.clone());
+            if let Some((_, failed)) = self.status.failed.iter().find(|(id, _)| *id == account.id) {
+                title = tr!(
+                    "{account} — {problem}",
+                    account = title,
+                    problem = failed.clone()
+                );
             } else if self.status.offline && account.kind != AccountKind::Local {
                 title = tr!("{account} — offline", account = title);
             }
@@ -617,7 +665,7 @@ impl TasksView {
                     format!("{LIST}{}", info.id),
                     vec![
                         Cell::new(list_name(&self.library, info))
-                            .badge(colour)
+                            .icon(dot(colour))
                             .label(),
                         Cell::new(open.to_string()).muted(),
                     ],
@@ -662,9 +710,13 @@ impl TasksView {
                         .all(|word| texts.iter().any(|text| text.contains(word)))
                 })
                 .collect();
-            found.sort_by_key(|(found, task)| (task.todo.done(), found.list, task.todo.sort_order()));
-            let found: Vec<(Found, TaskObject)> =
-                found.into_iter().map(|(at, task)| (at, task.clone())).collect();
+            found.sort_by_key(|(found, task)| {
+                (task.todo.done(), found.list, task.todo.sort_order())
+            });
+            let found: Vec<(Found, TaskObject)> = found
+                .into_iter()
+                .map(|(at, task)| (at, task.clone()))
+                .collect();
             found
                 .iter()
                 .map(|(at, task)| {
@@ -698,7 +750,8 @@ impl TasksView {
                             continue;
                         }
                         let info = &self.library.lists[index].info;
-                        headings.push(Heading::new(rows.len(), list_name(&self.library, info)));
+                        let title = list_name(&self.library, info);
+                        headings.push(Heading::new(self.rows.len(), title));
                         let borrowed: Vec<(Found, &TaskObject)> =
                             tasks.iter().map(|(at, task)| (*at, task)).collect();
                         rows.extend(self.nested(&borrowed, false));
@@ -718,19 +771,18 @@ impl TasksView {
                         .collect();
                     due.sort_by_key(|(when, _, task)| (*when, task.todo.sort_order()));
                     let mut rows = Vec::new();
-                    let mut last_day = None;
+                    let mut last = None;
                     for (when, at, task) in &due {
-                        let day = when.to_zoned(zone.clone()).date();
-                        if shown == Shown::Scheduled && last_day != Some(day) {
+                        let day =
+                            Some(when.to_zoned(zone.clone()).date()).filter(|day| *day >= today);
+                        if shown == Shown::Scheduled && (rows.is_empty() || last != day) {
                             let title = match day {
-                                day if day < today => tr!("Overdue"),
-                                day => self.due_text(&Moment::Date(day)),
+                                None => tr!("Overdue"),
+                                Some(day) => self.due_text(&Moment::Date(day)),
                             };
-                            if last_day.is_none_or(|last| last >= today || day >= today) {
-                                headings.push(Heading::new(rows.len(), title));
-                            }
-                            last_day = Some(day.max(today));
+                            headings.push(Heading::new(rows.len(), title));
                         }
+                        last = day;
                         rows.push(self.row(*at, task, true));
                         self.rows.extend(Held::of(&self.library, *at));
                     }
@@ -745,7 +797,9 @@ impl TasksView {
             (true, true, Shown::Scheduled) => tr!("Nothing Scheduled"),
             (true, true, _) => tr!("No Tasks"),
         };
-        let keys: Vec<String> = (0..self.rows.len()).map(|at| format!("{ROW}{at}")).collect();
+        let keys: Vec<String> = (0..self.rows.len())
+            .map(|at| format!("{ROW}{at}"))
+            .collect();
         let selected: Vec<String> = self
             .selected
             .as_ref()
@@ -794,11 +848,17 @@ impl TasksView {
     }
 
     fn refresh_inspector(&mut self) {
-        let same = self.inspector.shows == self.selected && self.inspector.form.is_some();
-        if same && !self.inspector.typed.is_empty() {
+        let selected = self
+            .selected_task()
+            .map(|(found, task)| (found, task.clone()));
+        if let Some((found, task)) = &selected
+            && self.inspector.form.is_some()
+            && self.inspector.shows == self.selected
+        {
+            let values = self.values(*found, task);
+            self.fill(&values);
             return;
         }
-        let selected = self.selected_task().map(|(found, task)| (found, task.clone()));
         let old = self.inspector.form.take();
         self.inspector = Inspector::default();
         let Some((found, task)) = selected else {
@@ -809,7 +869,8 @@ impl TasksView {
             }
             return;
         };
-        let form = self.inspector_form(found, &task);
+        let values = self.values(found, &task);
+        let form = self.inspector_form(&values, task.read_only);
         if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host) {
             let id = match old {
                 Some(old) => host.replace(old, form),
@@ -820,27 +881,142 @@ impl TasksView {
         self.inspector.shows = Held::of(&self.library, found);
     }
 
-    fn inspector_form(&mut self, found: Found, task: &TaskObject) -> ScrollView {
+    /// What the inspector shows of a task.
+    fn values(&self, found: Found, task: &TaskObject) -> Values {
         let todo = &task.todo;
-        let mut lines = Vec::new();
-        let field = |signals: &Rc<RefCell<Vec<Signal>>>, label: &str, placeholder: &str, text: &str, which: Field| {
-            let send = sender(signals);
-            TextField::new(placeholder, text, move |_| send(Signal::Typed(which))).named(label, None)
+        let due = todo.due.as_ref().map(|due| due.to_zoned(&self.zone));
+        let before = todo.alerts_before();
+        let alert = match before.as_slice() {
+            [] => Some(0),
+            [one] => ALERTS
+                .iter()
+                .position(|minutes| *minutes == Some(one.total_seconds() / 60)),
+            _ => None,
         };
-        let title = field(&self.signals, &tr!("Title"), &tr!("New Task"), &todo.summary, Field::Title);
+        let repeat = match &todo.rule {
+            None => Some(0),
+            Some(rule) if simple(rule) => REPEATS.iter().position(|it| *it == Some(rule.frequency)),
+            Some(_) => None,
+        };
+        let with_custom = |mut choices: Vec<String>, at: Option<usize>| match at {
+            Some(at) => (choices, at),
+            None => {
+                choices.push(tr!("Custom"));
+                let at = choices.len() - 1;
+                (choices, at)
+            }
+        };
+        Values {
+            title: todo.summary.clone(),
+            done: todo.done(),
+            due: due
+                .as_ref()
+                .map(|due| self.formats.numeric_date(due.date()))
+                .unwrap_or_default(),
+            time: due
+                .as_ref()
+                .filter(|_| todo.due.as_ref().is_some_and(|it| !it.is_date()))
+                .map(|due| self.formats.clock_time(due))
+                .unwrap_or_default(),
+            alert: with_custom(ALERTS.iter().map(|it| alert_title(*it)).collect(), alert),
+            repeat: with_custom(REPEATS.iter().map(|it| repeat_title(*it)).collect(), repeat),
+            priority: PRIORITIES
+                .iter()
+                .position(|it| *it == todo.priority)
+                .unwrap_or(0),
+            lists: self
+                .library
+                .lists
+                .iter()
+                .map(|list| list_name(&self.library, &list.info))
+                .collect(),
+            list: found.list,
+            link: todo.url.clone(),
+            notes: todo.description.clone(),
+        }
+    }
+
+    /// Shows `values` in the inspector, but for what is being typed or has the focus.
+    fn fill(&mut self, values: &Values) {
+        let focus = self.ui.focus();
+        let free = |id: Option<WidgetId>, field: Option<Field>| {
+            id.filter(|id| {
+                Some(*id) != focus
+                    && field.is_none_or(|field| !self.inspector.typed.contains(&field))
+            })
+        };
+        let texts = [
+            (
+                free(self.inspector.title, Some(Field::Title)),
+                &values.title,
+            ),
+            (free(self.inspector.due, Some(Field::Due)), &values.due),
+            (free(self.inspector.time, Some(Field::Time)), &values.time),
+            (free(self.inspector.link, Some(Field::Link)), &values.link),
+        ];
+        for (id, text) in texts {
+            if let Some(id) = id {
+                self.ui.update_widget::<TextField>(id, |field, _| {
+                    if field.text() != *text {
+                        field.replace_text(text);
+                    }
+                });
+            }
+        }
+        if let Some(id) = free(self.inspector.notes, Some(Field::Notes)) {
+            self.ui.update_widget::<TextView>(id, |view, _| {
+                if view.text() != values.notes {
+                    view.set_text(&values.notes);
+                }
+            });
+        }
+        if let Some(id) = free(self.inspector.done, None) {
+            let state = match values.done {
+                true => CheckState::On,
+                false => CheckState::Off,
+            };
+            self.ui
+                .update_widget::<Checkbox>(id, |checkbox, cx| checkbox.set_state(cx, state));
+        }
+        let priorities: Vec<String> = PRIORITIES.iter().map(|it| priority_title(*it)).collect();
+        let popups = [
+            (self.inspector.alert, &values.alert.0, values.alert.1),
+            (self.inspector.repeat, &values.repeat.0, values.repeat.1),
+            (self.inspector.priority, &priorities, values.priority),
+            (self.inspector.list, &values.lists, values.list),
+        ];
+        for (id, choices, selected) in popups {
+            if let Some(id) = id {
+                self.ui.update_widget::<PopUpButton>(id, |popup, _| {
+                    popup.set_choices(choices, selected);
+                });
+            }
+        }
+        self.signals
+            .borrow_mut()
+            .retain(|signal| !matches!(signal, Signal::Typed(_)));
+    }
+
+    fn inspector_form(&mut self, values: &Values, read_only: bool) -> ScrollView {
+        let mut lines = Vec::new();
+        let signals = Rc::clone(&self.signals);
+        let field = |label: &str, placeholder: &str, text: &str, which: Field| {
+            let send = sender(&signals);
+            TextField::new(placeholder, text, move |_| send(Signal::Typed(which)))
+                .named(label, None)
+        };
+        let title = field(&tr!("Title"), &tr!("New Task"), &values.title, Field::Title);
         self.inspector.title = Some(title.id());
         lines.push(FormLine::Wide(boxed(title)));
         let done = sender(&self.signals);
-        let state = match todo.done() {
+        let state = match values.done {
             true => CheckState::On,
             false => CheckState::Off,
         };
-        lines.push(FormLine::Wide(boxed(Checkbox::new(
-            &tr!("Done"),
-            state,
-            move |on| done(Signal::Done(on)),
-        ))));
-        if task.read_only {
+        let done = Checkbox::new(&tr!("Done"), state, move |on| done(Signal::Done(on)));
+        self.inspector.done = Some(done.id());
+        lines.push(FormLine::Wide(boxed(done)));
+        if read_only {
             lines.push(FormLine::Wide(boxed(
                 Label::new(&tr!(
                     "This task belongs to an event, so it is changed in Calendar."
@@ -849,95 +1025,56 @@ impl TasksView {
             )));
         }
         lines.push(FormLine::Heading(tr!("When")));
-        let due_date = todo
-            .due
-            .as_ref()
-            .map(|due| self.formats.numeric_date(due.to_zoned(&self.zone).date()))
-            .unwrap_or_default();
         let today = self.formats.numeric_date(Zoned::now().date());
-        let due = field(&self.signals, &tr!("Due"), &today, &due_date, Field::Due);
+        let due = field(&tr!("Due"), &today, &values.due, Field::Due);
         self.inspector.due = Some(due.id());
         lines.push(FormLine::Row(tr!("Due"), boxed(due)));
-        let due_time = todo
-            .due
-            .as_ref()
-            .filter(|due| !due.is_date())
-            .map(|due| self.formats.clock_time(&due.to_zoned(&self.zone)))
-            .unwrap_or_default();
-        let time = field(&self.signals, &tr!("Time"), &tr!("All day"), &due_time, Field::Time);
+        let time = field(&tr!("Time"), &tr!("All day"), &values.time, Field::Time);
         self.inspector.time = Some(time.id());
         lines.push(FormLine::Row(tr!("Time"), boxed(time)));
         let problem = Label::new("").secondary();
         self.inspector.problem = Some(problem.id());
         lines.push(FormLine::Wide(boxed(problem)));
-        let before = todo.alerts_before();
-        let alert = match before.as_slice() {
-            [] => 0,
-            [one] => ALERTS
-                .iter()
-                .position(|minutes| *minutes == Some(one.total_seconds() / 60))
-                .unwrap_or(ALERTS.len()),
-            _ => ALERTS.len(),
-        };
-        let mut alerts: Vec<String> = ALERTS.iter().map(|it| alert_title(*it)).collect();
-        if alert == ALERTS.len() {
-            alerts.push(tr!("Custom"));
-        }
-        let chose = sender(&self.signals);
-        lines.push(FormLine::Row(
-            tr!("Alert"),
-            boxed(PopUpButton::new(&tr!("Alert"), &alerts, alert, move |at| {
-                chose(Signal::Chose(Choice::Alert, at));
-            })),
-        ));
-        let repeat = match &todo.rule {
-            None => 0,
-            Some(rule) if simple(rule) => REPEATS
-                .iter()
-                .position(|it| *it == Some(rule.frequency))
-                .unwrap_or(REPEATS.len()),
-            Some(_) => REPEATS.len(),
-        };
-        let mut repeats: Vec<String> = REPEATS.iter().map(|it| repeat_title(*it)).collect();
-        if repeat == REPEATS.len() {
-            repeats.push(tr!("Custom"));
-        }
-        let chose = sender(&self.signals);
-        lines.push(FormLine::Row(
-            tr!("Repeats"),
-            boxed(PopUpButton::new(&tr!("Repeats"), &repeats, repeat, move |at| {
-                chose(Signal::Chose(Choice::Repeat, at));
-            })),
-        ));
-        lines.push(FormLine::Heading(tr!("Details")));
         let priorities: Vec<String> = PRIORITIES.iter().map(|it| priority_title(*it)).collect();
-        let priority = PRIORITIES.iter().position(|it| *it == todo.priority).unwrap_or(0);
-        let chose = sender(&self.signals);
-        lines.push(FormLine::Row(
-            tr!("Priority"),
-            boxed(PopUpButton::new(&tr!("Priority"), &priorities, priority, move |at| {
-                chose(Signal::Chose(Choice::Priority, at));
-            })),
-        ));
-        let lists: Vec<String> = self
-            .library
-            .lists
-            .iter()
-            .map(|list| list_name(&self.library, &list.info))
-            .collect();
-        let chose = sender(&self.signals);
-        lines.push(FormLine::Row(
-            tr!("List"),
-            boxed(PopUpButton::new(&tr!("List"), &lists, found.list, move |at| {
-                chose(Signal::Chose(Choice::List, at));
-            })),
-        ));
-        let link = field(&self.signals, &tr!("Link"), "https://", &todo.url, Field::Link);
+        let popups = [
+            (tr!("Alert"), &values.alert.0, values.alert.1, Choice::Alert),
+            (
+                tr!("Repeats"),
+                &values.repeat.0,
+                values.repeat.1,
+                Choice::Repeat,
+            ),
+            (
+                tr!("Priority"),
+                &priorities,
+                values.priority,
+                Choice::Priority,
+            ),
+            (tr!("List"), &values.lists, values.list, Choice::List),
+        ];
+        for (label, choices, selected, choice) in popups {
+            if choice == Choice::Priority {
+                lines.push(FormLine::Heading(tr!("Details")));
+            }
+            let chose = sender(&self.signals);
+            let popup = PopUpButton::new(&label, choices, selected, move |at| {
+                chose(Signal::Chose(choice, at));
+            });
+            let id = Some(popup.id());
+            match choice {
+                Choice::Alert => self.inspector.alert = id,
+                Choice::Repeat => self.inspector.repeat = id,
+                Choice::Priority => self.inspector.priority = id,
+                Choice::List => self.inspector.list = id,
+            }
+            lines.push(FormLine::Row(label, boxed(popup)));
+        }
+        let link = field(&tr!("Link"), "https://", &values.link, Field::Link);
         self.inspector.link = Some(link.id());
         lines.push(FormLine::Row(tr!("Link"), boxed(link)));
         lines.push(FormLine::Heading(tr!("Notes")));
         let send = sender(&self.signals);
-        let notes = TextView::new(&tr!("Notes"), &todo.description, move |_| {
+        let notes = TextView::new(&tr!("Notes"), &values.notes, move |_| {
             send(Signal::Typed(Field::Notes));
         })
         .named(&tr!("Notes"))
@@ -1005,7 +1142,7 @@ impl TasksView {
             return;
         };
         let typed = std::mem::take(&mut self.inspector.typed);
-        let has = |field: Field| typed.contains(&key_of(field));
+        let has = |field: Field| typed.contains(&field);
         let title = self.text_of(self.inspector.title);
         let link = self.text_of(self.inspector.link);
         let notes = self.text_of(self.inspector.notes);
@@ -1051,7 +1188,7 @@ impl TasksView {
             }
         });
         if due.is_none() && (has(Field::Due) || has(Field::Time)) {
-            self.inspector.typed.insert(key_of(Field::Due));
+            self.inspector.typed.insert(Field::Due);
         }
     }
 
@@ -1175,7 +1312,9 @@ impl TasksView {
     fn new_task(&mut self, parent: bool) {
         self.apply_typed();
         let under = match parent {
-            true => self.selected_task().map(|(found, task)| (found.list, task.todo.uid.clone())),
+            true => self
+                .selected_task()
+                .map(|(found, task)| (found.list, task.todo.uid.clone())),
             false => None,
         };
         let writable = |list: &usize| !self.library.lists[*list].info.read_only;
@@ -1183,7 +1322,11 @@ impl TasksView {
             .as_ref()
             .map(|(list, _)| *list)
             .or_else(|| self.current_list().filter(writable))
-            .or_else(|| self.selected_task().map(|(found, _)| found.list).filter(writable))
+            .or_else(|| {
+                self.selected_task()
+                    .map(|(found, _)| found.list)
+                    .filter(writable)
+            })
             .or_else(|| (0..self.library.lists.len()).find(writable));
         let Some(list) = list else {
             return;
@@ -1212,11 +1355,40 @@ impl TasksView {
         if !matches!(self.shown, Shown::Today | Shown::Scheduled) {
             self.shown = Shown::List(held.list.clone());
         }
-        self.selected = Some(held);
+        self.selected = Some(held.clone());
+        self.fresh = Some(held);
         self.after_change(list);
         if let Some(title) = self.inspector.title {
             self.ui.set_focus(title);
         }
+    }
+
+    /// Takes back a task that was made and left without a title; whether there was one.
+    fn discard_fresh(&mut self) -> bool {
+        let Some(fresh) = self.fresh.take() else {
+            return false;
+        };
+        if self.selected.as_ref() == Some(&fresh) {
+            self.fresh = Some(fresh);
+            return false;
+        }
+        let empty = self.library.find(&fresh.list, &fresh.uid).filter(|found| {
+            self.library.task(*found).is_some_and(|task| {
+                task.todo.summary.trim().is_empty() && task.todo.description.is_empty()
+            })
+        });
+        let Some(found) = empty else {
+            return false;
+        };
+        if self.history.last().is_some_and(|step| {
+            matches!(step.as_slice(), [(list, uid, None)] if *list == fresh.list && *uid == fresh.uid)
+        }) {
+            self.history.pop();
+        }
+        if let Err(error) = self.library.trash(&[found]) {
+            tracing::warn!("cannot take back the empty task: {error}");
+        }
+        true
     }
 
     fn toggle_done(&mut self) {
@@ -1265,6 +1437,9 @@ impl TasksView {
     /// Puts the selected task `by` places further down its list, or up.
     fn move_by(&mut self, by: isize) {
         self.apply_typed();
+        if !matches!(self.shown, Shown::List(_)) {
+            return;
+        }
         let Some((found, task)) = self.selected_task() else {
             return;
         };
@@ -1278,7 +1453,9 @@ impl TasksView {
         let Some(at) = siblings.iter().position(|(it, _)| *it == found) else {
             return;
         };
-        let to = at.saturating_add_signed(by).min(siblings.len().saturating_sub(1));
+        let to = at
+            .saturating_add_signed(by)
+            .min(siblings.len().saturating_sub(1));
         self.place(found, &siblings, at, to);
     }
 
@@ -1322,7 +1499,8 @@ impl TasksView {
         else {
             return;
         };
-        let (Some((found, task)), Some(target)) = (self.selected_task(), self.rows.get(row).cloned())
+        let (Some((found, task)), Some(target)) =
+            (self.selected_task(), self.rows.get(row).cloned())
         else {
             return;
         };
@@ -1356,7 +1534,8 @@ impl TasksView {
                 let Some(minutes) = ALERTS.get(at) else {
                     return;
                 };
-                let before: Vec<Duration> = minutes.iter().map(|it| Duration::minutes(*it)).collect();
+                let before: Vec<Duration> =
+                    minutes.iter().map(|it| Duration::minutes(*it)).collect();
                 self.change(&held, |todo| todo.set_alerts(&before));
             }
             Choice::Repeat => {
@@ -1384,7 +1563,13 @@ impl TasksView {
         let Some(found) = self.library.find(&held.list, &held.uid) else {
             return;
         };
-        if found.list == list || self.library.lists.get(list).is_none_or(|it| it.info.read_only) {
+        if found.list == list
+            || self
+                .library
+                .lists
+                .get(list)
+                .is_none_or(|it| it.info.read_only)
+        {
             self.refresh();
             return;
         }
@@ -1399,7 +1584,11 @@ impl TasksView {
         let mut step: Step = Vec::new();
         for (at, uid) in all.iter().zip(&uids) {
             let from = &self.library.lists[at.list];
-            step.push((from.info.id.clone(), uid.clone(), Some(from.items[at.item].data.clone())));
+            step.push((
+                from.info.id.clone(),
+                uid.clone(),
+                Some(from.items[at.item].data.clone()),
+            ));
             step.push((to.clone(), uid.clone(), None));
         }
         self.remember_step(step);
@@ -1430,6 +1619,7 @@ impl TasksView {
 
     fn show(&mut self, shown: Shown) {
         self.apply_typed();
+        self.discard_fresh();
         self.clear_search();
         self.shown = shown;
         self.selected = None;
@@ -1453,10 +1643,12 @@ impl TasksView {
         let send = sender(&self.signals);
         let field = TextField::new(&tr!("Name"), name, |_| {}).named(&tr!("Name"), None);
         let id = field.id();
-        let alert = Alert::new(title, "", move |action| send(Signal::Sheet(action.to_owned())))
-            .accessory(field)
-            .cancel(&tr!("Cancel"), "cancel")
-            .primary(&tr!("OK"), "ok");
+        let alert = Alert::new(title, "", move |action| {
+            send(Signal::Sheet(action.to_owned()))
+        })
+        .accessory(field)
+        .cancel(&tr!("Cancel"), "cancel")
+        .primary(&tr!("OK"), "ok");
         self.ui.present_sheet(alert);
         self.ui.set_focus(id);
         self.sheet = Some((kind, id));
@@ -1505,9 +1697,13 @@ impl TasksView {
             None => tr!("The list and its tasks are removed from this computer."),
         };
         self.ui.present_sheet(
-            Alert::new(&tr!("Delete “{list}”?", list = name), &message, move |action| {
-                send(Signal::Sheet(action.to_owned()));
-            })
+            Alert::new(
+                &tr!("Delete “{list}”?", list = name),
+                &message,
+                move |action| {
+                    send(Signal::Sheet(action.to_owned()));
+                },
+            )
             .cancel(&tr!("Cancel"), "cancel")
             .destructive(&tr!("Delete"), "delete-list"),
         );
@@ -1545,11 +1741,16 @@ impl TasksView {
                 }
             }
             ("ok", Some(RENAME_LIST)) => {
-                if let (Some(name), Some(list)) = (name.filter(|it| !it.is_empty()), self.current_list()) {
+                if let (Some(name), Some(list)) =
+                    (name.filter(|it| !it.is_empty()), self.current_list())
+                {
                     let colour = self.library.lists[list].info.colour.clone();
                     self.library.rename_list(list, &name, &colour);
                     if self.library.lists[list].info.url.is_some() {
-                        self.library.lists[list].info.unsent.get_or_insert(Unsent::Rename);
+                        self.library.lists[list]
+                            .info
+                            .unsent
+                            .get_or_insert(Unsent::Rename);
                         self.library.save(list);
                     }
                     self.after_change(list);
@@ -1702,6 +1903,9 @@ impl TasksView {
                     if held != self.selected {
                         self.apply_typed();
                         self.selected = held;
+                        if self.discard_fresh() {
+                            self.refresh();
+                        }
                         self.refresh_inspector();
                     }
                 }
@@ -1712,12 +1916,14 @@ impl TasksView {
                 }
                 Signal::Drag => self.reordering = self.selected.is_some(),
                 Signal::Typed(field) => {
-                    self.inspector.typed.insert(key_of(field));
+                    self.inspector.typed.insert(field);
                     self.settle_at = Some(Instant::now() + SETTLE);
                 }
                 Signal::Chose(choice, at) => self.choose(choice, at),
                 Signal::Done(on) => {
-                    let done = self.selected_task().is_some_and(|(_, task)| task.todo.done());
+                    let done = self
+                        .selected_task()
+                        .is_some_and(|(_, task)| task.todo.done());
                     if on != done {
                         self.toggle_done();
                     }
@@ -1735,7 +1941,10 @@ impl TasksView {
         let Some(row) = table.row_at(point) else {
             return false;
         };
-        if !table.cell_bounds(row, 0).is_some_and(|cell| cell.contains(point)) {
+        if !table
+            .cell_bounds(row, 0)
+            .is_some_and(|cell| cell.contains(point))
+        {
             return false;
         }
         let Some(held) = self.rows.get(row).cloned() else {
@@ -1827,11 +2036,21 @@ impl TasksView {
             ),
             (
                 self.table,
-                Rect::new(list_x, search_height, list_width, (height - search_height).max(0.0)),
+                Rect::new(
+                    list_x,
+                    search_height,
+                    list_width,
+                    (height - search_height).max(0.0),
+                ),
             ),
             (
                 self.empty,
-                Rect::new(list_x + 2.0 * MARGIN, search_height + 4.0 * MARGIN, (list_width - 4.0 * MARGIN).max(0.0), 32.0),
+                Rect::new(
+                    list_x + 2.0 * MARGIN,
+                    search_height + 4.0 * MARGIN,
+                    (list_width - 4.0 * MARGIN).max(0.0),
+                    32.0,
+                ),
             ),
         ];
         if let Some(form) = self.inspector.form {

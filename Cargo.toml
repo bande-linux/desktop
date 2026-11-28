@@ -120,6 +120,7 @@ xkbcommon = "0.9"
 zbus = "5.19.0"
 zeroize = { version = "1.8.1", features = ["serde"] }
 zip = { version = "9.1.3", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2", "deflate64", "lzma"] }
+bande-agentd = { path = "crates/services/agentd" }
 bande-app = { path = "crates/libs/app" }
 bande-app-menu = { path = "crates/libs/app-menu" }
 bande-address-book = { path = "crates/libs/address-book" }

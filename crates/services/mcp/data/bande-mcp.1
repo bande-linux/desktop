@@ -1,0 +1,37 @@
+.TH "BANDE\-MCP" "1" "" "bande-agent" "User Commands"
+.SH NAME
+bande\-mcp \- the MCP server of one of the person's agents
+.SH SYNOPSIS
+.B bande\-mcp \-\-agent
+.I name
+.RB [ \-\-remote ]
+.SH DESCRIPTION
+Speaks the Model Context Protocol on standard input and output for the agent
+.IR name ,
+which the person added in Settings, under Agents, or with
+.BR "bande agent add" .
+It passes each call to the agent broker, which allows only what the person permitted the agent,
+and keeps no state of its own: an agent program may start it once, or once for each call.
+.PP
+There is no network listener. From another computer, the agent program starts
+.B ssh
+.I host
+.B bande\-mcp \-\-agent
+.IR name .
+.SH OPTIONS
+.TP
+.BI \-\-agent " name"
+The agent it speaks for.
+.TP
+.B \-\-remote
+The agent program runs on another computer, through a tunnel. Over
+.BR ssh ,
+which sets
+.BR SSH_CONNECTION ,
+this is the default.
+.SH FILES
+.TP
+.I /usr/share/bande/skills/bande\-desktop/
+The Agent Skill, for agents that use the command line instead.
+.SH SEE ALSO
+.BR bande (1)

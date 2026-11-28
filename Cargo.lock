@@ -787,6 +787,7 @@ dependencies = [
  "bande-intents",
  "bande-l10n",
  "bande-log",
+ "bande-xdg",
  "serde_json",
  "tracing",
  "zbus",
@@ -1586,6 +1587,25 @@ dependencies = [
  "tracing",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "bande-mcp"
+version = "0.2.0"
+dependencies = [
+ "bande-agentd",
+ "bande-files-intents",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-notes",
+ "bande-test-bus",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]

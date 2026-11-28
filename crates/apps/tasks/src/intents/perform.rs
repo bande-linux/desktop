@@ -408,6 +408,13 @@ impl Perform<Tasks> for Update {
                 &limits,
             )?;
             let task = library.task(found).ok_or_else(no_task)?;
+            let moving = match to {
+                Some(_) => library.subtasks(found.list, &task.todo.uid),
+                None => Vec::new(),
+            };
+            for at in &moving {
+                writable(library, *at)?;
+            }
             let info = &library.lists[found.list].info;
             let mut rows = vec![Row::new(RowKind::Thing, tr!("Task"), named(&task.todo))];
             rows.extend(given.rows());
@@ -424,17 +431,13 @@ impl Perform<Tasks> for Update {
                 earlier: library.lists[found.list].items[found.item].data.clone(),
                 given,
                 parent,
-                subtasks: match to {
-                    Some(_) => library
-                        .subtasks(found.list, &task.todo.uid)
-                        .into_iter()
-                        .filter_map(|at| {
-                            let uid = library.task(at)?.todo.uid.clone();
-                            Some((uid, library.lists[at.list].items[at.item].data.clone()))
-                        })
-                        .collect(),
-                    None => Vec::new(),
-                },
+                subtasks: moving
+                    .into_iter()
+                    .filter_map(|at| {
+                        let uid = library.task(at)?.todo.uid.clone();
+                        Some((uid, library.lists[at.list].items[at.item].data.clone()))
+                    })
+                    .collect(),
                 to: to.map(|to| library.lists[to].info.id.clone()),
             };
             Ok(Plan {
@@ -497,7 +500,7 @@ impl Perform<Tasks> for Update {
                 }
                 let mut task = library.task(found).ok_or_else(conflict)?.clone();
                 edit.given.write(&mut task.todo);
-                if edit.parent.is_some() {
+                if edit.parent.is_some() || edit.to.is_some() {
                     task.todo.parent.clone_from(&edit.parent);
                 }
                 library.put(found.list, task).ok_or_else(conflict)?;

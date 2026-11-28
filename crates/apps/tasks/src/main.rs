@@ -268,9 +268,14 @@ impl Tasks {
                     self.again |= added;
                 }
             }
-            Reply::ListSent { list, unsent } => {
+            Reply::ListSent {
+                list,
+                unsent,
+                name,
+                colour,
+            } => {
                 if let Some(view) = self.view(cx) {
-                    list_sent(&mut view.library, &list, unsent);
+                    list_sent(&mut view.library, &list, unsent, &name, &colour);
                 }
             }
             Reply::Failed { account, error } => {

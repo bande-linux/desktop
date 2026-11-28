@@ -396,8 +396,7 @@ impl TasksView {
         let task = self.selected_task();
         let list = self.current_list();
         match command {
-            MARK_DONE => task.is_some_and(|(_, task)| !task.read_only),
-            DELETE_TASK | NEW_SUBTASK => {
+            MARK_DONE | DELETE_TASK | NEW_SUBTASK => {
                 task.is_some_and(|(found, task)| self.writable(found, task))
             }
             MOVE_UP | MOVE_DOWN => task.is_some() && matches!(self.shown, Shown::List(_)),
@@ -889,7 +888,7 @@ impl TasksView {
             return;
         };
         let values = self.values(found, &task);
-        let form = self.inspector_form(&values, task.read_only);
+        let form = self.inspector_form(&values, !self.writable(found, &task));
         if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host) {
             let id = match old {
                 Some(old) => host.replace(old, form),
@@ -1292,6 +1291,11 @@ impl TasksView {
         let Some(step) = self.history.pop() else {
             return;
         };
+        let earlier: Vec<(String, String)> = step
+            .iter()
+            .filter(|(_, _, data)| data.is_some())
+            .map(|(list, uid, _)| (list.clone(), uid.clone()))
+            .collect();
         self.library.hold();
         let mut lists = Vec::new();
         for (list, uid, data) in step.into_iter().rev() {
@@ -1323,8 +1327,21 @@ impl TasksView {
                     }
                 }
                 (None, Some(found)) => {
-                    if let Err(error) = self.library.trash(&[found]) {
-                        tracing::warn!("cannot take the task back: {error}");
+                    let home = earlier
+                        .iter()
+                        .find(|(home, it)| *it == uid && *home != list)
+                        .and_then(|(home, _)| self.library.list_index(home));
+                    match home {
+                        Some(home) => {
+                            if self.library.move_task(found, home).is_none() {
+                                tracing::warn!("cannot move the task back");
+                            }
+                        }
+                        None => {
+                            if let Err(error) = self.library.trash(&[found]) {
+                                tracing::warn!("cannot take the task back: {error}");
+                            }
+                        }
                     }
                 }
                 (None, None) => {}
@@ -1563,7 +1580,13 @@ impl TasksView {
                 };
                 let before: Vec<Duration> =
                     minutes.iter().map(|it| Duration::minutes(*it)).collect();
-                self.change(&held, |todo| todo.set_alerts(&before));
+                let today = Moment::Date(Zoned::now().with_time_zone(self.zone.clone()).date());
+                self.change(&held, |todo| {
+                    if !before.is_empty() && todo.due.is_none() && todo.start.is_none() {
+                        todo.due = Some(today);
+                    }
+                    todo.set_alerts(&before);
+                });
             }
             Choice::Repeat => {
                 let Some(frequency) = REPEATS.get(at) else {
@@ -1590,11 +1613,13 @@ impl TasksView {
         let Some(found) = self.library.find(&held.list, &held.uid) else {
             return;
         };
-        if self
-            .library
-            .task(found)
-            .is_some_and(|task| !self.writable(found, task))
-        {
+        let mut all = vec![found];
+        all.extend(self.library.subtasks(found.list, &held.uid));
+        if all.iter().any(|at| {
+            self.library
+                .task(*at)
+                .is_some_and(|task| !self.writable(*at, task))
+        }) {
             self.refuse_change(found.list);
             return;
         }
@@ -1608,9 +1633,6 @@ impl TasksView {
             self.refresh();
             return;
         }
-        let uid = held.uid.clone();
-        let mut all = vec![found];
-        all.extend(self.library.subtasks(found.list, &uid));
         let to = self.library.lists[list].info.id.clone();
         let uids: Vec<String> = all
             .iter()
@@ -1632,6 +1654,15 @@ impl TasksView {
             if let Some(at) = self.library.find(&held.list, uid) {
                 self.library.move_task(at, list);
             }
+        }
+        if let Some(mut task) = self
+            .library
+            .find(&to, &held.uid)
+            .and_then(|at| self.library.task(at).cloned())
+            .filter(|task| task.todo.parent.is_some())
+        {
+            task.todo.parent = None;
+            self.library.put(list, task);
         }
         self.library.write_held();
         self.selected = Some(Held {

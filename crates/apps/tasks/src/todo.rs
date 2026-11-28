@@ -454,10 +454,21 @@ impl TaskObject {
         calendar.to_text()
     }
 
-    /// The same to-do as one of its own with `uid`, beside the one it was copied from.
+    /// The same to-do as one of its own with `uid`, beside the one it was copied from; its changed
+    /// instances take the UID too, as a resource holds one.
     pub fn copied(&self, uid: &str) -> Self {
         let mut copy = self.clone();
         uid.clone_into(&mut copy.todo.uid);
+        for property in copy
+            .calendar
+            .components
+            .iter_mut()
+            .filter(|child| child.name == "VTODO")
+            .flat_map(|child| child.properties.iter_mut())
+            .filter(|property| property.name == "UID")
+        {
+            uid.clone_into(&mut property.value);
+        }
         copy
     }
 }

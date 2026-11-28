@@ -329,6 +329,17 @@ impl Library {
         self.held.get_or_insert_with(BTreeSet::new);
     }
 
+    /// Does `work` within a hold, writing at its end only when nobody held before.
+    fn within_hold<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = self.held.is_some();
+        self.hold();
+        let done = work(self);
+        if !outer {
+            self.write_held();
+        }
+        done
+    }
+
     /// Writes the lists changed since [`Library::hold`].
     pub fn write_held(&mut self) {
         for index in self.held.take().unwrap_or_default() {
@@ -406,7 +417,12 @@ impl Library {
             match known {
                 Some(index) => {
                     let kept = &mut self.lists[index].info;
-                    let changed = (kept.read_only, kept.shared) != (info.read_only, info.shared)
+                    let made = kept.unsent == Some(Unsent::Make);
+                    if made {
+                        kept.unsent = Some(Unsent::Rename);
+                    }
+                    let changed = made
+                        || (kept.read_only, kept.shared) != (info.read_only, info.shared)
                         || (kept.unsent.is_none()
                             && (kept.name != info.name || kept.colour != info.colour));
                     if changed {
@@ -598,9 +614,7 @@ impl Library {
             })
             .collect();
         self.trash.keep(&removed)?;
-        self.hold();
-        let removed = last_first.iter().all(|at| self.remove(*at));
-        self.write_held();
+        let removed = self.within_hold(|library| last_first.iter().all(|at| library.remove(*at)));
         match removed {
             true => Ok(()),
             false => Err(std::io::Error::other("a task cannot be removed")),
@@ -618,9 +632,8 @@ impl Library {
         }
         let uid = task.todo.uid.clone();
         let to = self.lists.get(list)?.info.id.clone();
-        self.hold();
-        let moved = self.put(list, task).is_some() && self.remove(found);
-        self.write_held();
+        let moved =
+            self.within_hold(|library| library.put(list, task).is_some() && library.remove(found));
         match moved {
             true => self.find(&to, &uid),
             false => None,

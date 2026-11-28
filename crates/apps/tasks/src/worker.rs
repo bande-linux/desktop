@@ -68,10 +68,12 @@ pub enum Reply {
         setup: u64,
         result: Result<Discovered, Error>,
     },
-    /// The server has what was [`Unsent`] of the list.
+    /// The server has what was [`Unsent`] of the list, under `name` and `colour`.
     ListSent {
         list: String,
         unsent: Unsent,
+        name: String,
+        colour: String,
     },
     DeleteFailed {
         name: String,
@@ -123,6 +125,8 @@ fn run(job: Job, passwords: &mut Passwords, reply: &dyn Fn(Reply)) {
                         Ok(()) => reply(Reply::ListSent {
                             list: list.info.id.clone(),
                             unsent,
+                            name: list.info.name.clone(),
+                            colour: list.info.colour.clone(),
                         }),
                         Err(error) => {
                             reply(Reply::Failed {

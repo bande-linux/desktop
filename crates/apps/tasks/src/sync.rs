@@ -65,12 +65,13 @@ pub fn take_lists(
     library.set_lists(account, infos)
 }
 
-/// Marks what was sent of a list as sent.
-pub fn list_sent(library: &mut Library, list: &str, unsent: Unsent) {
+/// Marks what was sent of a list as sent; a name or colour changed since is still to send.
+pub fn list_sent(library: &mut Library, list: &str, unsent: Unsent, name: &str, colour: &str) {
     if let Some(index) = library.list_index(list)
         && library.lists[index].info.unsent == Some(unsent)
     {
-        library.lists[index].info.unsent = None;
+        let info = &mut library.lists[index].info;
+        info.unsent = (info.name != name || info.colour != colour).then_some(Unsent::Rename);
         library.save(index);
     }
 }

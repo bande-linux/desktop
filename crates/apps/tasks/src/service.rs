@@ -105,7 +105,12 @@ impl Kept for Service {
             Reply::Lists { account, lists } => {
                 self.again |= take_lists(&mut self.library, &account, &lists);
             }
-            Reply::ListSent { list, unsent } => list_sent(&mut self.library, &list, unsent),
+            Reply::ListSent {
+                list,
+                unsent,
+                name,
+                colour,
+            } => list_sent(&mut self.library, &list, unsent, &name, &colour),
             Reply::Failed { account, error } => tracing::warn!("cannot sync {account}: {error}"),
             Reply::Finished => {
                 self.syncing = false;

@@ -347,8 +347,8 @@ msgstr "Öppna"
 msgid "Empty Trash…"
 msgstr "Töm papperskorgen…"
 
-msgid "◇ {title}"
-msgstr "◇ {title}"
+msgid "Show Windows"
+msgstr "Visa fönster"
 
 msgid "Keep in Taskbar"
 msgstr "Behåll i aktivitetsfältet"

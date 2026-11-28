@@ -28,14 +28,14 @@ const ASKED: [Effect; 3] = [Effect::Send, Effect::Disrupt, Effect::Critical];
 
 /// A refusal, and the call that would do it where there is one.
 struct Failure {
-    refusal: Refusal,
+    refusal: Box<Refusal>,
     call: Option<Json>,
 }
 
 impl From<Refusal> for Failure {
     fn from(refusal: Refusal) -> Self {
         Self {
-            refusal,
+            refusal: Box::new(refusal),
             call: None,
         }
     }
@@ -284,7 +284,7 @@ fn with_time(result: Json) -> Json {
 }
 
 fn error_of(failure: Failure) -> Json {
-    let refusal = failure.refusal;
+    let refusal = *failure.refusal;
     let mut error = json!({
         "error": refusal.reason.word(),
         "message": cut_at(&refusal.message, ERROR / 2),
@@ -882,12 +882,12 @@ impl Tools<'_> {
         let asked = prepared.effects.iter().any(|effect| ASKED.contains(effect));
         if asked && !asks {
             return Err(Failure {
-                refusal: Refusal::new(
+                refusal: Box::new(Refusal::new(
                     Reason::NotGranted,
                     tr!(
                         "This has to be allowed by the person each time. Call ask instead, and wait while they are asked."
                     ),
-                ),
+                )),
                 call: Some(asking()),
             });
         }
@@ -1036,10 +1036,10 @@ impl Tools<'_> {
                 Ok(Some(answer))
             }
             Some(Err(refusal)) if refusal.reason == Reason::Interrupted => Err(Failure {
-                refusal: Refusal {
+                refusal: Box::new(Refusal {
                     candidates: call.references.clone(),
                     ..refusal
-                },
+                }),
                 call: Some(again),
             }),
             Some(Err(_)) => Ok(None),

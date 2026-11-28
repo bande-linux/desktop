@@ -2,12 +2,12 @@ use std::io::{Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 
 use bande_app_settings::{Stored as Settings, settings_folder};
+use bande_datetime::DateFormats;
 use bande_intents::{
     Access, Client, Describe, Dict, Done, Effect, Job, Limits, List, Manifests, Perform, Plan, Ref,
     Refs, Refusal, Row, RowKind, Text, Undo, Unit, Wanted, Written, give,
 };
 use bande_l10n::{tr, trn};
-use bande_datetime::DateFormats;
 use jiff::tz::TimeZone;
 
 use super::declared::{
@@ -110,7 +110,11 @@ fn draft_rows(outgoing: &Outgoing) -> Vec<Row> {
         .chain(&draft.bcc)
         .map(|person| Row::new(RowKind::Address, tr!("To"), person.email.clone()))
         .collect();
-    rows.push(Row::new(RowKind::Text, tr!("Subject"), draft.subject.clone()));
+    rows.push(Row::new(
+        RowKind::Text,
+        tr!("Subject"),
+        draft.subject.clone(),
+    ));
     rows.extend(
         draft
             .attachments
@@ -201,7 +205,11 @@ impl Perform<Post> for CreateDraft {
     }
 }
 
-fn original(post: &Post, message: &Ref<Message>, limits: &Limits) -> Result<(Content, Original, Account), Refusal> {
+fn original(
+    post: &Post,
+    message: &Ref<Message>,
+    limits: &Limits,
+) -> Result<(Content, Original, Account), Refusal> {
     let (summary, mailbox) = post.message(message, limits)?;
     let account = post
         .accounts()?
@@ -223,9 +231,13 @@ impl Perform<Post> for CreateReply {
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Making>, Refusal> {
         let (content, answering, account) = original(post, &self.message, limits)?;
-        let quote = settings()
-            .quote
-            .then(|| attribution(&content.envelope, &TimeZone::system(), &DateFormats::from_env()));
+        let quote = settings().quote.then(|| {
+            attribution(
+                &content.envelope,
+                &TimeZone::system(),
+                &DateFormats::from_env(),
+            )
+        });
         let mut draft = reply(&content, &person(&account), self.to_all, quote.as_deref());
         draft.body = with_body(self.body.as_ref(), &draft.body, &account.signature);
         draft.cc.extend(people(&self.cc.0));
@@ -252,8 +264,11 @@ impl Perform<Post> for CreateForward {
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Making>, Refusal> {
         let (content, _, account) = original(post, &self.message, limits)?;
-        let heading =
-            forward_heading(&content.envelope, &TimeZone::system(), &DateFormats::from_env());
+        let heading = forward_heading(
+            &content.envelope,
+            &TimeZone::system(),
+            &DateFormats::from_env(),
+        );
         let mut draft = forward(&content, &person(&account), &heading);
         draft.body = with_body(self.body.as_ref(), &draft.body, &account.signature);
         draft.to = people(&self.to.0);
@@ -284,7 +299,11 @@ pub struct Changing {
     limits: Limits,
 }
 
-fn changeable(post: &Post, draft: &Ref<Draft>, limits: &Limits) -> Result<(Outgoing, Vec<u8>), Refusal> {
+fn changeable(
+    post: &Post,
+    draft: &Ref<Draft>,
+    limits: &Limits,
+) -> Result<(Outgoing, Vec<u8>), Refusal> {
     let (shelf, outgoing) = post.draft(draft, &[Shelf::Drafts, Shelf::Outbox], limits)?;
     if shelf == Shelf::Outbox {
         return Err(being_sent());
@@ -415,14 +434,28 @@ fn shelve(
         post.not_open(draft.token())?;
     }
     job.keep(undo.clone())?;
-    match post.drafts.shelve(draft.token(), from, to).map_err(failed)? {
+    match post
+        .drafts
+        .shelve(draft.token(), from, to)
+        .map_err(failed)?
+    {
         true => Ok(Done::undone_by((), undo)),
         false => Err(changed_since()),
     }
 }
 
-fn shelf_plan(post: &Post, draft: Ref<Draft>, from: Shelf, summary: String, limits: &Limits) -> Result<Plan<Ref<Draft>>, Refusal> {
-    let (shelf, _) = post.draft(&draft, &[Shelf::Drafts, Shelf::Outbox, Shelf::Trash], limits)?;
+fn shelf_plan(
+    post: &Post,
+    draft: Ref<Draft>,
+    from: Shelf,
+    summary: String,
+    limits: &Limits,
+) -> Result<Plan<Ref<Draft>>, Refusal> {
+    let (shelf, _) = post.draft(
+        &draft,
+        &[Shelf::Drafts, Shelf::Outbox, Shelf::Trash],
+        limits,
+    )?;
     match shelf {
         Shelf::Outbox => return Err(being_sent()),
         shelf if shelf != from => return Err(super::store::no_draft()),
@@ -445,7 +478,13 @@ impl Perform<Post> for TrashDraft {
     type Output = ();
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Ref<Draft>>, Refusal> {
-        shelf_plan(post, self.draft, Shelf::Drafts, tr!("Delete a draft"), limits)
+        shelf_plan(
+            post,
+            self.draft,
+            Shelf::Drafts,
+            tr!("Delete a draft"),
+            limits,
+        )
     }
 
     fn perform(draft: Ref<Draft>, post: &Post, job: &Job) -> Result<Done<()>, Refusal> {
@@ -461,7 +500,13 @@ impl Perform<Post> for RestoreDraft {
     type Output = ();
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Ref<Draft>>, Refusal> {
-        shelf_plan(post, self.draft, Shelf::Trash, tr!("Restore a draft"), limits)
+        shelf_plan(
+            post,
+            self.draft,
+            Shelf::Trash,
+            tr!("Restore a draft"),
+            limits,
+        )
     }
 
     fn perform(draft: Ref<Draft>, post: &Post, job: &Job) -> Result<Done<()>, Refusal> {
@@ -570,7 +615,10 @@ fn move_all(
     job: &Job,
     undo: impl Fn(&Moving) -> Result<Undo, Refusal>,
 ) -> Result<Done<()>, Refusal> {
-    job.expect(Unit::Things, u64::try_from(moving.len()).unwrap_or(u64::MAX));
+    job.expect(
+        Unit::Things,
+        u64::try_from(moving.len()).unwrap_or(u64::MAX),
+    );
     let mut accounts = Vec::new();
     for moving in &moving {
         if job.cancelled() {
@@ -633,7 +681,10 @@ impl Perform<Post> for Move {
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Vec<Moving>>, Refusal> {
         let target = post.mailbox(&self.mailbox, limits)?;
         if !target.selectable {
-            return Err(Refusal::invalid("mailbox", vec![tr!("a mailbox that holds messages")]));
+            return Err(Refusal::invalid(
+                "mailbox",
+                vec![tr!("a mailbox that holds messages")],
+            ));
         }
         let moving = moves(post, &self.messages, limits, |_, _, _| Ok(target.clone()))?;
         let summary = trn!(
@@ -712,7 +763,10 @@ impl Perform<Post> for MoveBack {
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Vec<Moving>>, Refusal> {
         if self.messages.0.len() != self.mailboxes.0.len() {
-            return Err(Refusal::invalid("mailboxes", vec![tr!("one for each message")]));
+            return Err(Refusal::invalid(
+                "mailboxes",
+                vec![tr!("one for each message")],
+            ));
         }
         let mut targets = Vec::new();
         for mailbox in &self.mailboxes.0 {
@@ -802,7 +856,12 @@ pub struct Marking {
     to: Option<Stored>,
 }
 
-fn set_flags(post: &Post, id: MessageId, was: Flags, becomes: Flags) -> Result<Vec<AccountId>, Refusal> {
+fn set_flags(
+    post: &Post,
+    id: MessageId,
+    was: Flags,
+    becomes: Flags,
+) -> Result<Vec<AccountId>, Refusal> {
     let mut accounts = Vec::new();
     if was.read != becomes.read {
         accounts.extend(post.read(|store| store.set_flag(&[id], Flag::Seen, becomes.read))?);
@@ -885,7 +944,10 @@ impl Perform<Post> for Update {
     }
 
     fn perform(marking: Vec<Marking>, post: &Post, job: &Job) -> Result<Done<()>, Refusal> {
-        job.expect(Unit::Things, u64::try_from(marking.len()).unwrap_or(u64::MAX));
+        job.expect(
+            Unit::Things,
+            u64::try_from(marking.len()).unwrap_or(u64::MAX),
+        );
         let mut accounts = Vec::new();
         for marking in &marking {
             if job.cancelled() {
@@ -927,7 +989,10 @@ impl Perform<Post> for MarkBack {
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Vec<Marking>>, Refusal> {
         let lengths = [self.flags.0.len(), self.mailboxes.0.len()];
-        if lengths.iter().any(|length| *length != self.messages.0.len()) {
+        if lengths
+            .iter()
+            .any(|length| *length != self.messages.0.len())
+        {
             return Err(Refusal::invalid("flags", vec![tr!("one for each message")]));
         }
         let mut marking = Vec::new();
@@ -1037,7 +1102,10 @@ pub struct Saving {
 }
 
 fn plain_name(name: &str, index: usize) -> String {
-    let name = name.trim().replace(['/', '\0'], "_").replace(char::is_control, " ");
+    let name = name
+        .trim()
+        .replace(['/', '\0'], "_")
+        .replace(char::is_control, " ");
     match name.trim_start_matches('.') {
         "" => tr!("Attachment {number}", number = index + 1),
         name => name.to_owned(),
@@ -1059,18 +1127,25 @@ impl Perform<Post> for CreateFiles {
             &[self.within.as_str().to_owned()],
             Access::Folder,
         )?;
-        let folder = opened.pop().ok_or_else(|| Refusal::not_found(tr!("There is no such folder")))?;
+        let folder = opened
+            .pop()
+            .ok_or_else(|| Refusal::not_found(tr!("There is no such folder")))?;
         let effect = match effects.contains(&Effect::Send) {
             true => Effect::Send,
             false => Effect::Change,
         };
-        let mut rows = vec![Row::new(RowKind::Thing, tr!("Folder"), self.within.to_string())];
-        rows.extend(
-            attachments
-                .iter()
-                .enumerate()
-                .map(|(index, attachment)| Row::new(RowKind::Text, tr!("File"), plain_name(&attachment.name, index))),
-        );
+        let mut rows = vec![Row::new(
+            RowKind::Thing,
+            tr!("Folder"),
+            self.within.to_string(),
+        )];
+        rows.extend(attachments.iter().enumerate().map(|(index, attachment)| {
+            Row::new(
+                RowKind::Text,
+                tr!("File"),
+                plain_name(&attachment.name, index),
+            )
+        }));
         Ok(Plan {
             effects: vec![effect],
             summary: trn!(
@@ -1130,7 +1205,16 @@ impl Perform<Post> for CreateFiles {
                 return Err(refusal);
             }
         };
-        let files: Vec<Ref<File>> = references.iter().map(|reference| Ref::new(reference.split_once(':').map_or(reference.as_str(), |(_, token)| token))).collect();
+        let files: Vec<Ref<File>> = references
+            .iter()
+            .map(|reference| {
+                Ref::new(
+                    reference
+                        .split_once(':')
+                        .map_or(reference.as_str(), |(_, token)| token),
+                )
+            })
+            .collect();
         let mut arguments = Dict::new();
         give(&mut arguments, "files", Refs(files.clone()))?;
         Ok(Done::undone_by(
@@ -1139,4 +1223,3 @@ impl Perform<Post> for CreateFiles {
         ))
     }
 }
-

@@ -153,9 +153,13 @@ fn attachment_of(attachment: &Ref<Attachment>) -> Option<(char, &str, usize)> {
 }
 
 impl Post {
-    pub(super) fn open(program: Arc<dyn Program>, connection: &Connection) -> Result<Self, Refusal> {
+    pub(super) fn open(
+        program: Arc<dyn Program>,
+        connection: &Connection,
+    ) -> Result<Self, Refusal> {
         let unavailable = |error: &dyn std::fmt::Display| Refusal::unavailable(error.to_string());
-        let store_path = bande_mail_core::accounts::store_path().map_err(|error| unavailable(&error))?;
+        let store_path =
+            bande_mail_core::accounts::store_path().map_err(|error| unavailable(&error))?;
         if let Some(folder) = store_path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| unavailable(&error))?;
         }
@@ -213,7 +217,10 @@ impl Post {
                 },
             );
             if let Err(error) = told {
-                tracing::warn!("cannot tell that {} may have been sent: {error}", message.message_id);
+                tracing::warn!(
+                    "cannot tell that {} may have been sent: {error}",
+                    message.message_id
+                );
             }
         }
     }
@@ -233,7 +240,11 @@ impl Post {
             .collect())
     }
 
-    pub(super) fn covers_mailbox(&self, mailbox: &Stored, limits: &Limits) -> Result<bool, Refusal> {
+    pub(super) fn covers_mailbox(
+        &self,
+        mailbox: &Stored,
+        limits: &Limits,
+    ) -> Result<bool, Refusal> {
         let token = self.read(|store| store.mailbox_token(mailbox.id))?;
         Ok(limits.covers(DOMAIN, Ref::<Mailbox>::new(&token).as_str())
             || limits.covers(DOMAIN, &account_ref(mailbox.account)))
@@ -244,7 +255,11 @@ impl Post {
     }
 
     /// The mailbox a reference names, if the caller may reach it.
-    pub(super) fn mailbox(&self, mailbox: &Ref<Mailbox>, limits: &Limits) -> Result<Stored, Refusal> {
+    pub(super) fn mailbox(
+        &self,
+        mailbox: &Ref<Mailbox>,
+        limits: &Limits,
+    ) -> Result<Stored, Refusal> {
         let token = mailbox.token().to_owned();
         let stored = self
             .read(|store| {
@@ -280,10 +295,15 @@ impl Post {
             let Some(summary) = store.summary(id)? else {
                 return Ok(None);
             };
-            Ok(store.mailbox(summary.mailbox)?.map(|mailbox| (summary, mailbox)))
+            Ok(store
+                .mailbox(summary.mailbox)?
+                .map(|mailbox| (summary, mailbox)))
         })?;
         let (summary, mailbox) = found.ok_or_else(no_message)?;
-        let enabled = self.accounts()?.iter().any(|account| account.id == mailbox.account);
+        let enabled = self
+            .accounts()?
+            .iter()
+            .any(|account| account.id == mailbox.account);
         match enabled && self.covers_mailbox(&mailbox, limits)? {
             true => Ok((summary, mailbox)),
             false => Err(no_message()),
@@ -330,9 +350,8 @@ impl Post {
             .find(|account| account.id == mailbox.account)
             .ok_or_else(no_message)?;
         super::server::fetch(&account, &self.store_path, mailbox, summary.uid)?;
-        self.read(|store| store.body(summary.id))?.ok_or_else(|| {
-            Refusal::unavailable(tr!("The message is not on its server any more"))
-        })
+        self.read(|store| store.body(summary.id))?
+            .ok_or_else(|| Refusal::unavailable(tr!("The message is not on its server any more")))
     }
 
     /// The account a draft is sent from.
@@ -344,7 +363,11 @@ impl Post {
         }))
     }
 
-    pub(super) fn covers_draft(&self, outgoing: &Outgoing, limits: &Limits) -> Result<bool, Refusal> {
+    pub(super) fn covers_draft(
+        &self,
+        outgoing: &Outgoing,
+        limits: &Limits,
+    ) -> Result<bool, Refusal> {
         match self.sender(outgoing)? {
             Some(account) => self.covers_account(account.id, limits),
             None => Ok(limits.within(DOMAIN).is_none()),
@@ -352,7 +375,11 @@ impl Post {
     }
 
     /// Whether the caller may reach the drafts of an account.
-    pub(super) fn covers_account(&self, account: AccountId, limits: &Limits) -> Result<bool, Refusal> {
+    pub(super) fn covers_account(
+        &self,
+        account: AccountId,
+        limits: &Limits,
+    ) -> Result<bool, Refusal> {
         if limits.covers(DOMAIN, &account_ref(account)) {
             return Ok(true);
         }
@@ -387,7 +414,10 @@ impl Post {
 
     /// Refuses to change a draft that a window has open.
     pub(super) fn not_open(&self, token: &str) -> Result<(), Refusal> {
-        match self.program.is_open(self.drafts.path(token, Shelf::Drafts))? {
+        match self
+            .program
+            .is_open(self.drafts.path(token, Shelf::Drafts))?
+        {
             true => Err(being_written()),
             false => Ok(()),
         }
@@ -422,9 +452,7 @@ impl Post {
                 .and_then(|metadata| metadata.modified())
                 .ok()
                 .and_then(|modified| jiff::Timestamp::try_from(modified).ok())
-                .map(|modified| {
-                    (modified + super::send::DELAY).to_zoned(TimeZone::system())
-                }),
+                .map(|modified| (modified + super::send::DELAY).to_zoned(TimeZone::system())),
             _ => None,
         };
         Draft {
@@ -459,7 +487,9 @@ impl Post {
         mailbox: &Stored,
         wanted: &Wanted,
     ) -> Result<Message, Refusal> {
-        let header = self.read(|store| store.header(summary.id))?.unwrap_or_default();
+        let header = self
+            .read(|store| store.header(summary.id))?
+            .unwrap_or_default();
         let envelope = Envelope::parse(&header);
         let body = match wanted.has("body") {
             true => Some(self.raw(summary, mailbox)?),
@@ -522,7 +552,8 @@ impl Post {
                     &[Shelf::Drafts, Shelf::Outbox, Shelf::Trash],
                     limits,
                 )?;
-                let mine = outgoing.by_agent.is_some() && outgoing.by_agent.as_deref() == limits.agent();
+                let mine =
+                    outgoing.by_agent.is_some() && outgoing.by_agent.as_deref() == limits.agent();
                 let effects = match mine {
                     true => vec![Effect::Read],
                     false => vec![Effect::ReadForeign],
@@ -628,7 +659,11 @@ pub(super) fn colour(summary: &Summary) -> Colour {
 pub(super) fn meaning(summary: &Summary, mailbox: &Stored) -> String {
     format!(
         "{} {} {} {} {}",
-        mailbox.account, mailbox.path, summary.flags.seen, summary.flags.flagged, summary.flags.color
+        mailbox.account,
+        mailbox.path,
+        summary.flags.seen,
+        summary.flags.flagged,
+        summary.flags.color
     )
 }
 
@@ -650,7 +685,8 @@ impl Kept for Post {
     }
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
-        let on = |draft: &Ref<Draft>, shelf: Shelf| self.drafts.shelf_of(draft.token()) == Some(shelf);
+        let on =
+            |draft: &Ref<Draft>, shelf: Shelf| self.drafts.shelf_of(draft.token()) == Some(shelf);
         if let Some(trash) = undo.arguments::<TrashDraft>() {
             return Ok(on(&trash.draft, Shelf::Drafts).then_some(undo));
         }
@@ -693,9 +729,11 @@ pub(super) fn ring_digest(bytes: &[u8]) -> String {
 
 pub(super) fn earlier(bytes: Vec<u8>) -> Result<Text<EARLIER>, Refusal> {
     match bytes.len() <= EARLIER {
-        true => String::from_utf8(bytes)
-            .map(Text)
-            .map_err(|_| Refusal::unavailable(tr!("This draft cannot be changed in a way that can be undone"))),
+        true => String::from_utf8(bytes).map(Text).map_err(|_| {
+            Refusal::unavailable(tr!(
+                "This draft cannot be changed in a way that can be undone"
+            ))
+        }),
         false => Err(Refusal::unavailable(tr!(
             "This draft is too large to be changed in a way that can be undone"
         ))),
@@ -737,7 +775,9 @@ impl Describe<Thread> for Post {
                 references.push(message);
             }
         }
-        let first = messages.first().map(|(summary, _)| summary.subject.as_str());
+        let first = messages
+            .first()
+            .map(|(summary, _)| summary.subject.as_str());
         let last = messages.iter().map(|(summary, _)| summary.date).max();
         Ok(Thread {
             reference: reference.clone(),

@@ -201,7 +201,9 @@ impl Drafts {
     /// Puts what an earlier run held back among the drafts, once a process: nothing is sent
     /// again by itself. Gives those that were being sent.
     pub fn settle(&self) -> io::Result<Vec<Interrupted>> {
-        let mut settled = SETTLED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut settled = SETTLED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *settled {
             return Ok(Vec::new());
         }

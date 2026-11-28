@@ -36,7 +36,11 @@ fn no_account() -> Refusal {
 
 fn rows(outgoing: &Outgoing, account: &Account) -> Vec<Row> {
     let draft = &outgoing.draft;
-    let mut rows = vec![Row::new(RowKind::Address, tr!("From"), account.email.clone())];
+    let mut rows = vec![Row::new(
+        RowKind::Address,
+        tr!("From"),
+        account.email.clone(),
+    )];
     for (label, people) in [
         (tr!("To"), &draft.to),
         (tr!("Cc"), &draft.cc),
@@ -48,7 +52,11 @@ fn rows(outgoing: &Outgoing, account: &Account) -> Vec<Row> {
                 .map(|person| Row::new(RowKind::Address, label.clone(), person.email.clone())),
         );
     }
-    rows.push(Row::new(RowKind::Text, tr!("Subject"), draft.subject.clone()));
+    rows.push(Row::new(
+        RowKind::Text,
+        tr!("Subject"),
+        draft.subject.clone(),
+    ));
     rows.push(Row::new(RowKind::Text, tr!("Message"), draft.body.clone()));
     rows.extend(draft.attachments.iter().map(|attachment| {
         Row::new(
@@ -57,7 +65,8 @@ fn rows(outgoing: &Outgoing, account: &Account) -> Vec<Row> {
             tr!(
                 "{name}, {size}",
                 name = attachment.name.clone(),
-                size = bande_fs::format_size(u64::try_from(attachment.data.len()).unwrap_or(u64::MAX))
+                size =
+                    bande_fs::format_size(u64::try_from(attachment.data.len()).unwrap_or(u64::MAX))
             ),
         )
     }));
@@ -74,15 +83,17 @@ impl Perform<Post> for Send {
                 "Mail cannot send at a later time yet"
             )));
         }
-        let (shelf, outgoing) =
-            post.draft(&self.draft, &[Shelf::Drafts, Shelf::Outbox], limits)?;
+        let (shelf, outgoing) = post.draft(&self.draft, &[Shelf::Drafts, Shelf::Outbox], limits)?;
         if shelf == Shelf::Outbox {
             return Err(being_sent());
         }
         post.not_open(self.draft.token())?;
         let account = post.sender(&outgoing)?.ok_or_else(no_account)?;
         if outgoing.draft.recipients().is_empty() {
-            return Err(Refusal::invalid("draft", vec![tr!("a draft with a recipient")]));
+            return Err(Refusal::invalid(
+                "draft",
+                vec![tr!("a draft with a recipient")],
+            ));
         }
         let kept = post
             .drafts
@@ -282,7 +293,9 @@ impl Perform<Post> for CancelSend {
             return Err(Refusal::conflict(tr!("The message is being sent already")));
         }
         if post.drafts.shelf_of(draft.token()) != Some(Shelf::Outbox) {
-            return Err(Refusal::conflict(tr!("The message is not waiting to be sent")));
+            return Err(Refusal::conflict(tr!(
+                "The message is not waiting to be sent"
+            )));
         }
         let undo = Undo::by(Send {
             draft: draft.clone(),
@@ -295,4 +308,3 @@ impl Perform<Post> for CancelSend {
         Ok(Done::undone_by((), undo))
     }
 }
-

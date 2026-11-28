@@ -93,10 +93,7 @@ impl Store {
             ),
             (" AND m.date >= ?", query.after.map(|it| Box::new(it) as _)),
             (" AND m.date < ?", query.before.map(|it| Box::new(it) as _)),
-            (
-                " AND m.seen = ?",
-                query.unread.map(|it| Box::new(!it) as _),
-            ),
+            (" AND m.seen = ?", query.unread.map(|it| Box::new(!it) as _)),
             (
                 " AND m.flagged = ?",
                 query.flagged.map(|it| Box::new(it) as _),
@@ -214,7 +211,11 @@ impl Store {
     }
 
     /// Follows the tokens of messages that are moved to `target`, by their `Message-ID`.
-    pub(super) fn follow_moves(&self, moved: &[(Mailbox, u32, u32)], target: &Mailbox) -> Result<()> {
+    pub(super) fn follow_moves(
+        &self,
+        moved: &[(Mailbox, u32, u32)],
+        target: &Mailbox,
+    ) -> Result<()> {
         for (mailbox, uid, validity) in moved {
             self.connection.execute(
                 "UPDATE OR IGNORE message_tokens SET earlier = path, path = ?5, uid = NULL \

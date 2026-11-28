@@ -8,27 +8,23 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use accesskit::TreeUpdate;
-use bande_app::{
-    Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, Settings, View, WindowId,
-};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, Settings, View, WindowId};
 use bande_app_settings::{Stored, settings_folder};
 use bande_inbox::Inbox;
 use bande_intents::{Owner, Refusal as Refused};
 use bande_l10n::tr;
-use bande_mail::compose::{
-    Draft, MAX_ATTACHMENT, Outgoing, from_mailto, keep_unsent, left_unsent,
-};
+use bande_mail::compose::{Draft, MAX_ATTACHMENT, Outgoing, from_mailto, keep_unsent, left_unsent};
 use bande_mail::drafts::{Drafts, Shelf};
 use bande_mail::intents::{self, MESSAGE, SHOW_DRAFT, SHOW_MESSAGE, owner};
 use bande_mail::message::Attachment;
 use bande_mail::portal::choose_save_path;
 use bande_mail::settings::{Change, MailSettings, listen};
 use bande_mail::store::{AccountId, Store};
-use bande_mail::worker::Command;
 use bande_mail::ui::{
     COMPOSE_SIZE, ComposeRequest, ComposeView, MESSAGE_SIZE, MailView, MessageView, Mode, Place,
     Request, SETTINGS_SIZE, SettingsView,
 };
+use bande_mail::worker::Command;
 use bande_toolkit::ui::ClipboardRequest;
 use bande_toolkit::{
     Appearance, FrameRegions, MenuPlacement, Rect, Scene, TextSystem, Window, WindowError,
@@ -371,7 +367,9 @@ impl Mail {
     fn open_draft(&mut self, cx: &mut Cx<Self>, token: &str) {
         let read = Drafts::open().and_then(|drafts| {
             let path = drafts.path(token, Shelf::Drafts);
-            Ok(drafts.read(token, Shelf::Drafts)?.map(|outgoing| (path, outgoing)))
+            Ok(drafts
+                .read(token, Shelf::Drafts)?
+                .map(|outgoing| (path, outgoing)))
         });
         let (path, outgoing) = match read {
             Ok(Some(found)) => found,
@@ -841,6 +839,34 @@ impl Mail {
     }
 }
 
+fn local_drafts() -> Vec<(String, String)> {
+    let listed = Drafts::open().and_then(|drafts| drafts.list(Shelf::Drafts));
+    let kept = match listed {
+        Ok(kept) => kept,
+        Err(error) => {
+            tracing::warn!("cannot list the drafts on this computer: {error}");
+            return Vec::new();
+        }
+    };
+    kept.into_iter()
+        .map(|kept| {
+            let subject = match kept.outgoing.draft.subject.trim() {
+                "" => tr!("New Message"),
+                subject => subject.to_owned(),
+            };
+            let title = match kept.outgoing.by_agent {
+                Some(agent) => tr!(
+                    "{subject} — written by {agent}",
+                    subject = subject,
+                    agent = agent
+                ),
+                None => subject,
+            };
+            (kept.token, title)
+        })
+        .collect()
+}
+
 fn composing(cx: &Cx<Mail>, path: &Path) -> Option<WindowId> {
     cx.windows().find(|window| {
         matches!(cx.view(*window), Some(Pane::Compose(view)) if view.kept_at() == Some(path))
@@ -858,9 +884,7 @@ impl intents::Program for Running {
     }
 
     fn is_open(&self, path: PathBuf) -> Result<bool, Refused> {
-        let open = self
-            .0
-            .run(move |_, cx| composing(cx, &path).is_some())?;
+        let open = self.0.run(move |_, cx| composing(cx, &path).is_some())?;
         Ok(open.unwrap_or(false))
     }
 
@@ -946,6 +970,7 @@ impl Program for Mail {
             viewer: self.main.is_some(),
             windowed: cx.windows().next().is_some(),
             composing: matches!(focused, Some(Pane::Compose(_))),
+            drafts: local_drafts(),
         };
         Menus {
             menus: view
@@ -958,6 +983,9 @@ impl Program for Mail {
     fn command(&mut self, cx: &mut Cx<Self>, window: Option<WindowId>, command: &str) {
         if command == menus::VIEWER {
             return self.show_viewer(cx);
+        }
+        if let Some(token) = command.strip_prefix(menus::OPEN_DRAFT) {
+            return self.open_draft(cx, token);
         }
         if command == bande_app_menu::PRINT {
             let printable = match window.and_then(|window| cx.view(window)) {
@@ -1063,7 +1091,11 @@ impl Program for Mail {
     }
 
     fn current(&self, cx: &Cx<Self>, kind: &str) -> Vec<String> {
-        let selected = match self.main.filter(|_| kind == MESSAGE).and_then(|main| cx.view(main)) {
+        let selected = match self
+            .main
+            .filter(|_| kind == MESSAGE)
+            .and_then(|main| cx.view(main))
+        {
             Some(Pane::Main(view)) => view.selected(),
             _ => None,
         };

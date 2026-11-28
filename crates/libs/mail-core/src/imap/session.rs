@@ -489,8 +489,10 @@ impl Session {
         path: &str,
         login: &str,
     ) -> Result<bool> {
-        Ok(namespaces.is_none_or(|namespaces| !namespaces.is_personal(path))
-            || self.is_shared(path, login)?)
+        Ok(
+            namespaces.is_none_or(|namespaces| !namespaces.is_personal(path))
+                || self.is_shared(path, login)?,
+        )
     }
 
     /// The namespaces, or none when the server refuses to tell.

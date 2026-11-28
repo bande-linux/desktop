@@ -41,8 +41,8 @@ pub(super) fn password(account: &Account) -> Result<String, Refusal> {
 /// Signs in to the account's own IMAP server.
 pub(super) fn session(account: &Account) -> Result<Session, Refusal> {
     let password = password(account)?;
-    let mut session =
-        Session::connect(&account.imap, &Network::default()).map_err(|error| offline(account, &error))?;
+    let mut session = Session::connect(&account.imap, &Network::default())
+        .map_err(|error| offline(account, &error))?;
     session
         .login(&account.user, &password)
         .map_err(|error| offline(account, &error))?;

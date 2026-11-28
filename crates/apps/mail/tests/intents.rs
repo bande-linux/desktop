@@ -62,9 +62,15 @@ impl Home {
             selectable: true,
         };
         store
-            .replace_mailboxes(account, &[folder("INBOX", Role::Inbox), folder("Trash", Role::Trash)])
+            .replace_mailboxes(
+                account,
+                &[folder("INBOX", Role::Inbox), folder("Trash", Role::Trash)],
+            )
             .unwrap();
-        let inbox = store.mailbox_with_role(account, Role::Inbox).unwrap().unwrap();
+        let inbox = store
+            .mailbox_with_role(account, Role::Inbox)
+            .unwrap()
+            .unwrap();
         store.set_mailbox_state(inbox.id, 7, Some(2)).unwrap();
         store
             .insert_headers(
@@ -156,11 +162,28 @@ fn a_message_is_read_marked_and_answered_while_no_window_is_open() {
     let reply = find(&owned, &["mail", "find-draft"]).remove(0);
     let draft = bande(
         &owned,
-        &["mail", "get-draft", &reply, "--properties", "body", "--properties", "to", "--properties", "subject", "--json"],
+        &[
+            "mail",
+            "get-draft",
+            &reply,
+            "--properties",
+            "body",
+            "--properties",
+            "to",
+            "--properties",
+            "subject",
+            "--json",
+        ],
     )
     .unwrap();
-    assert!(draft.contains("Noon is fine.") && draft.contains("> See you at noon."), "{draft}");
-    assert!(draft.contains("Re: Plans") && draft.contains("bo@fjord.example"), "{draft}");
+    assert!(
+        draft.contains("Noon is fine.") && draft.contains("> See you at noon."),
+        "{draft}"
+    );
+    assert!(
+        draft.contains("Re: Plans") && draft.contains("bo@fjord.example"),
+        "{draft}"
+    );
     let sent = bande(&owned, &["mail", "send", &reply]);
     assert!(sent.is_err(), "nothing is sent without Allow");
     assert_eq!(home.subjects(), ["Re: Plans"]);

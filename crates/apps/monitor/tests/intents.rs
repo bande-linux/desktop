@@ -10,8 +10,17 @@ use bande_intents::{Dict, Reason};
 use bande_test_intents::Owned;
 use zbus::zvariant::Value;
 
+fn the_session_needs(process: u32) -> bool {
+    let group = fs::read_to_string(format!("/proc/{process}/cgroup")).unwrap();
+    group.trim().rsplit('/').any(|part| {
+        part == "session.slice"
+            || part == "init.scope"
+            || (part.starts_with("session-") && part.ends_with(".scope"))
+    })
+}
+
 #[test]
-fn a_process_is_found_by_name_and_asked_to_quit() {
+fn a_process_is_found_by_name_and_asked_to_quit_unless_the_session_needs_it() {
     let folder = tempfile::tempdir().unwrap();
     let program = folder.path().join("monitor");
     let script = format!(
@@ -45,6 +54,14 @@ fn a_process_is_found_by_name_and_asked_to_quit() {
             .prepare(owned.name(), "processes.stop", &arguments)
             .and_then(|prepared| client.perform(prepared))
     };
+    if the_session_needs(child.id()) {
+        assert_eq!(stop("on").unwrap_err().reason, Reason::Failed);
+        assert_eq!(stop("off").unwrap_err().reason, Reason::Failed);
+        assert_eq!(child.try_wait().unwrap(), None);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        return;
+    }
     assert_eq!(stop("on").unwrap_err().reason, Reason::Unavailable);
     assert_eq!(child.try_wait().unwrap(), None);
     stop("off").unwrap();

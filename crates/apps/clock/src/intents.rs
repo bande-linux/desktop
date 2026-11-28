@@ -110,7 +110,9 @@ impl Clocks {
         match self.with(work) {
             Ok(output) => Ok(Done::undone_by(output, undo)),
             Err(refusal) => {
-                job.not_done()?;
+                if let Err(unkept) = job.not_done() {
+                    tracing::warn!("cannot leave out an undo that was not needed: {unkept}");
+                }
                 Err(refusal)
             }
         }

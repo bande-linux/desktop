@@ -1,5 +1,5 @@
 use std::os::fd::BorrowedFd;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,7 @@ use bande_datetime::DateFormats;
 use bande_inbox::{Inbox, Outbox};
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::Appearance;
+use bande_xdg::Saver;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use zbus::blocking::Connection;
@@ -47,7 +48,7 @@ struct ClockApp {
     main: Option<WindowId>,
     parked: Option<ClockView>,
     clock: Clock,
-    file: PathBuf,
+    saver: Saver,
     dirty: bool,
     zone: TimeZone,
     formats: DateFormats,
@@ -245,10 +246,11 @@ impl ClockApp {
     }
 
     fn settle(&mut self, cx: &mut Cx<Self>) {
-        if std::mem::take(&mut self.dirty)
-            && let Err(error) = self.clock.save(&self.file)
-        {
-            tracing::warn!("cannot save {}: {error}", self.file.display());
+        if std::mem::take(&mut self.dirty) {
+            match self.clock.contents() {
+                Ok(contents) => self.saver.save(contents),
+                Err(error) => tracing::warn!("cannot save the alarms and timers: {error}"),
+            }
         }
         let (now, boot) = (Timestamp::now(), boot_now());
         self.wall
@@ -352,7 +354,7 @@ impl Program for ClockApp {
             main: None,
             parked: Some(parked),
             clock,
-            file,
+            saver: Saver::new(file),
             dirty: false,
             zone,
             formats,

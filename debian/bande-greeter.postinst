@@ -45,12 +45,14 @@ if [ "$1" = configure ] && [ -n "$2" ] && [ -z "$DPKG_ROOT" ] && [ -d /run/syste
 	systemctl --system daemon-reload
 	for folder in /var/lib/bande-greeter/users/*; do
 		if [ -d "$folder" ] && [ "$(stat -c %G "$folder")" != _bande-greeter ]; then
-			systemctl start "bande-greeter-share@$(basename "$folder").service" || true
+			printf 'z %s 2750 %s _bande-greeter -\nZ %s - %s _bande-greeter -\n' \
+				"$folder" "$(basename "$folder")" "$folder" "$(basename "$folder")" |
+				systemd-tmpfiles --create - || true
 		fi
 	done
 	main=$(systemctl show --property MainPID --value bande-greeter.service)
 	if [ "${main:-0}" -gt 0 ] && [ "$(cat "/proc/$main/comm" 2> /dev/null)" = greetd ] &&
 		[ -z "$(signed_in_through_greetd)" ]; then
-		systemctl restart bande-greeter.service || true
+		deb-systemd-invoke restart bande-greeter.service || true
 	fi
 fi

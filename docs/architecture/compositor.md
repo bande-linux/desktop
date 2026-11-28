@@ -102,7 +102,10 @@ when they reach the screen is Bande's own.
   cursor, the corner cut-outs included, and a corner resizes both ways for 32 pt along each edge
   and 16 pt out diagonally (`resize_zone` in `bande-graphics`, shared with the toolkit); nothing inside the outline resizes, so the bar's top pixel moves the window. A
   floating client-side window gets the outside band too wherever its own input region leaves
-  the point to the compositor. A left, right or bottom side against the usable area's limit has
+  the point to the compositor, and its corner cut-outs (inside its geometry, outside the
+  rounded clip, where nothing of it shows) resize it before the client sees the press, so the
+  corner grabs at the curve the person sees; its shadow and resize border outside the geometry
+  stay the client's. A left, right or bottom side against the usable area's limit has
   no room outside, so the compositor takes a 3 pt band inside it before any client
   (`walled_resize_zone`); a top side there has none, and a press on it moves the window. A
   window never opens with its title bar above the top of the screen.

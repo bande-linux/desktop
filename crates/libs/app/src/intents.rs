@@ -124,7 +124,7 @@ pub(crate) struct Intents<P: Program> {
     serving: OnceLock<Arc<Serving>>,
     messages: Inbox<Message<P>>,
     held: Vec<Errand<P>>,
-    ended: Inbox<()>,
+    ended: Inbox<bool>,
     watching: Arc<AtomicBool>,
     main_loop: MainLoop<P>,
 }
@@ -217,10 +217,8 @@ impl<P: Program> Intents<P> {
             std::thread::Builder::new()
                 .name("idle".to_owned())
                 .spawn(move || {
-                    if let Some(serving) = serving {
-                        serving.wait_until_idle(IDLE);
-                    }
-                    ended.send(());
+                    let connected = serving.is_none_or(|serving| serving.wait_until_idle(IDLE));
+                    ended.send(connected);
                 })?;
             while self.ended.drain().is_empty() {
                 if let Some(request) = self.take_launch(instance) {
@@ -262,9 +260,9 @@ impl<P: Program> Intents<P> {
         let spawned = std::thread::Builder::new()
             .name("idle".to_owned())
             .spawn(move || {
-                serving.wait_until_idle(IDLE);
+                let connected = serving.wait_until_idle(IDLE);
                 watching.store(false, Ordering::Release);
-                ended.send(());
+                ended.send(connected);
             });
         if let Err(error) = spawned {
             self.watching.store(false, Ordering::Release);
@@ -276,8 +274,8 @@ impl<P: Program> Intents<P> {
         self.ended.fd()
     }
 
-    pub(crate) fn take_idle(&mut self) -> bool {
-        !self.ended.drain().is_empty()
+    pub(crate) fn take_idle_on_bus(&mut self) -> Option<bool> {
+        self.ended.drain().into_iter().reduce(|was, is| was && is)
     }
 
     pub(crate) fn is_busy(&self) -> bool {
@@ -295,6 +293,7 @@ impl<P: Program> Intents<P> {
         self.main_loop.ended.store(true, Ordering::Release);
         self.main_loop.running.store(false, Ordering::Release);
         self.messages.drain();
+        self.held.clear();
         if let Some(serving) = self.serving.get() {
             match session_ending {
                 true => serving.stop(),

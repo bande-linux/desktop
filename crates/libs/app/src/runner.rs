@@ -399,15 +399,17 @@ impl<P: Program> Runner<P> {
         let Some(intents) = &mut self.intents else {
             return;
         };
-        if !intents.take_idle()
-            || !self.leaves_when_idle
+        let Some(connected) = intents.take_idle_on_bus() else {
+            return;
+        };
+        if !self.leaves_when_idle
             || self.cx.has_opened_a_window()
             || self.program.deadline().is_some()
             || P::runs_in_background()
         {
             return;
         }
-        if intents.is_busy() {
+        if connected && intents.is_busy() {
             return intents.watch_idle();
         }
         let Some(session) = self.cx.session().cloned() else {

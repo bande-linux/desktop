@@ -349,7 +349,10 @@ pub fn set_aside(file: &Path, now: &Zoned) -> std::io::Result<PathBuf> {
     let dated = now.strftime("%Y-%m-%d %H.%M.%S");
     let aside = file.with_file_name(format!("{stem} (unreadable {dated}).json"));
     std::fs::hard_link(file, &aside)?;
-    std::fs::remove_file(file)?;
+    if let Err(error) = std::fs::remove_file(file) {
+        let _ = std::fs::remove_file(&aside);
+        return Err(error);
+    }
     Ok(aside)
 }
 

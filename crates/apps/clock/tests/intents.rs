@@ -185,7 +185,11 @@ fn the_program_started_for_an_intent_leaves_a_minute_after_it_is_idle() {
         if let Some(status) = clock.try_wait().unwrap() {
             break status;
         }
-        assert!(asked.elapsed() < IDLE + PATIENCE, "Clock never left");
+        if asked.elapsed() >= IDLE + PATIENCE {
+            let _ = clock.kill();
+            let _ = clock.wait();
+            panic!("Clock never left");
+        }
         std::thread::sleep(Duration::from_millis(100));
     };
     assert!(left.success());

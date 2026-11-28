@@ -51,6 +51,7 @@ struct ClockApp {
     parked: Option<ClockView>,
     clock: Clock,
     file: PathBuf,
+    unreadable: Option<String>,
     dirty: bool,
     zone: TimeZone,
     formats: DateFormats,
@@ -196,6 +197,9 @@ impl ClockApp {
         if self.dirty {
             self.settle(cx);
         }
+        if let Some(error) = &self.unreadable {
+            return Err(intents::unreadable(error));
+        }
         let mut state = intents::State {
             clock: self.clock.clone(),
             zone: self.zone.clone(),
@@ -295,10 +299,11 @@ impl ClockApp {
     }
 
     fn settle(&mut self, cx: &mut Cx<Self>) {
-        if std::mem::take(&mut self.dirty)
-            && let Err(error) = self.clock.save(&self.file)
-        {
-            tracing::warn!("cannot save {}: {error}", self.file.display());
+        if std::mem::take(&mut self.dirty) {
+            match self.clock.save(&self.file) {
+                Ok(()) => self.unreadable = None,
+                Err(error) => tracing::warn!("cannot save {}: {error}", self.file.display()),
+            }
         }
         let (now, boot) = (Timestamp::now(), boot_now());
         self.wall
@@ -380,7 +385,13 @@ impl Program for ClockApp {
 
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let file = state_file();
-        let clock = intents::load_for_program(&file);
+        let (clock, unreadable) = match intents::load_for_program(&file) {
+            Ok(clock) => (clock, None),
+            Err(error) => {
+                tracing::warn!("cannot read {}: {error}", file.display());
+                (Clock::default(), Some(error.to_string()))
+            }
+        };
         let zones = Inbox::new()?;
         follow_zone(zones.outbox());
         let bus = cx
@@ -398,6 +409,7 @@ impl Program for ClockApp {
             parked: Some(parked),
             clock,
             file,
+            unreadable,
             dirty: false,
             zone,
             formats,

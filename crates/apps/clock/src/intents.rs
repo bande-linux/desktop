@@ -34,10 +34,14 @@ fn program_loaded() -> MutexGuard<'static, bool> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn load_for_program(file: &Path) -> Clock {
+pub fn load_for_program(file: &Path) -> std::io::Result<Clock> {
     let mut loaded = program_loaded();
     *loaded = true;
-    Clock::load(file)
+    Clock::read(file)
+}
+
+pub fn unreadable(error: &str) -> Refusal {
+    Refusal::unavailable(tr!("Clock's alarms cannot be read: {error}", error = error))
 }
 
 pub fn unsaved(error: &std::io::Error) -> Refusal {
@@ -88,10 +92,9 @@ impl Clocks {
             .run(move |program, cx| program.edit(cx, errand))?;
         match answer {
             Some(answer) => answer,
-            None => {
-                let _held = program_loaded();
-                self.on_file(work)
-            }
+            None => Err(Refusal::unavailable(tr!(
+                "Clock is quitting. Try again in a moment."
+            ))),
         }
     }
 
@@ -119,12 +122,7 @@ impl Clocks {
         work: impl FnOnce(&mut State) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         let file = state_file();
-        let before = Clock::read(&file).map_err(|error| {
-            Refusal::unavailable(tr!(
-                "Clock's alarms cannot be read: {error}",
-                error = error.to_string()
-            ))
-        })?;
+        let before = Clock::read(&file).map_err(|error| unreadable(&error.to_string()))?;
         let mut state = State {
             clock: before.clone(),
             zone: bande_datetime::local_zone(),

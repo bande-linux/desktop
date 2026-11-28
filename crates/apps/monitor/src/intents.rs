@@ -230,7 +230,14 @@ fn started(id: Id) -> Option<Zoned> {
     let uptime = fs::read_to_string(UPTIME)
         .inspect_err(|error| tracing::warn!("cannot read {UPTIME}: {error}"))
         .ok()?;
-    let uptime: f64 = uptime.split_whitespace().next()?.parse().ok()?;
+    let Some(uptime) = uptime
+        .split_whitespace()
+        .next()
+        .and_then(|seconds| seconds.parse::<f64>().ok())
+    else {
+        tracing::warn!("cannot read the uptime in {UPTIME}");
+        return None;
+    };
     let after = id.start_ticks as f64 / rustix::param::clock_ticks_per_second() as f64;
     let ago = SignedDuration::try_from_secs_f64(uptime - after).ok()?;
     Zoned::now().checked_sub(ago).ok()

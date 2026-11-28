@@ -26,11 +26,25 @@ pub fn is_awake(connection: &Connection) -> zbus::Result<bool> {
 }
 
 pub fn start(connection: &Connection) -> Result<(), Refusal> {
+    held_meanwhile(connection, || turn(connection, true))
+}
+
+pub fn renew(connection: &Connection) -> Result<(), Refusal> {
+    held_meanwhile(connection, || {
+        ServiceManagerProxyBlocking::new(connection)?.restart_unit(UNIT, REPLACE)?;
+        turn(connection, true)
+    })
+}
+
+fn held_meanwhile(
+    connection: &Connection,
+    work: impl FnOnce() -> zbus::Result<()>,
+) -> Result<(), Refusal> {
     let cookie = hold(connection).map_err(|error| match bande_bus::is_unowned(&error) {
         true => Refusal::unavailable(tr!("Bande's power service is not installed")),
         false => error.into(),
     })?;
-    let started = turn(connection, true);
+    let done = work();
     let released = connection.call_method(
         Some(POWER),
         POWER_PATH,
@@ -39,14 +53,9 @@ pub fn start(connection: &Connection) -> Result<(), Refusal> {
         &(cookie,),
     );
     if let Err(error) = released {
-        tracing::warn!("cannot end the first hold: {error}");
+        tracing::warn!("cannot end the hold kept while the service started: {error}");
     }
-    Ok(started?)
-}
-
-pub fn renew(connection: &Connection) -> Result<(), Refusal> {
-    ServiceManagerProxyBlocking::new(connection)?.restart_unit(UNIT, REPLACE)?;
-    Ok(turn(connection, true)?)
+    Ok(done?)
 }
 
 pub fn stop(connection: &Connection) -> Result<(), Refusal> {

@@ -40,6 +40,11 @@ they start reach the running session or the person's files, settings and saved w
   overview, a context menu, banners, resizing); it prints the CPU time to record and submit a frame
   (p50/p99), the GPU time of its submission from timestamps (p50/p99), CPU per frame and pixels
   repainted. `bande-toolkit-bench` measures the toolkit sample (`crates/testing/sample`).
+- **Response to a control:** `bande-response <bande-settings> <bande-spell> <pane> <label>…` runs
+  Settings on that pane with the spelling service and `org.bande.Config` on a 2560×1440 output at
+  144 Hz, acts on each named switch or choice through AT-SPI, and prints the time to the first
+  frame that shows the change, to the last change, to the accessible state and to the service's
+  first signal.
 - **Files at 100 000 items:** `bande-files-bench` drives `FilesView` in-process over a folder of
   100 000 files and prints UI-thread time per step.
 - **Flips:** the simulator in `clock.rs`'s tests drives the same logic against a display with a commit cut-off in the gate.

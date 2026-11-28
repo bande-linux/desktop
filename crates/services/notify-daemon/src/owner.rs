@@ -7,7 +7,7 @@ use bande_intents::{
 };
 use bande_l10n::{tr, trn};
 use bande_notify::{App, AppRule, Banners, Notices};
-use bande_xdg::{DesktopEntry, Locale, applications, current_desktops, data_dirs, find_app};
+use bande_xdg::{Locale, applications, current_desktops, data_dirs, find_app, is_installed};
 
 use crate::intents::{
     self, BODY_BYTES, Create, Delivery, Dismiss, FindRule, Notification, RestoreRule, Rule,
@@ -23,8 +23,6 @@ pub struct Delivered {
     notices: Notices,
     started: String,
     made_by: Mutex<BTreeMap<u32, String>>,
-    apps: OnceLock<Vec<DesktopEntry>>,
-    manifests: OnceLock<Manifests>,
 }
 
 /// A rule as Perform writes it, and as it must still be.
@@ -38,24 +36,22 @@ fn clip<const LIMIT: usize>(text: &str) -> Text<LIMIT> {
 }
 
 fn delivery(rule: AppRule) -> Delivery {
-    match (rule.allow, rule.banners) {
-        (false, _) => Delivery::Off,
-        (true, Banners::Off) => Delivery::Quiet,
-        (true, _) => Delivery::On,
+    match (rule.allow, rule.banners, rule.in_center) {
+        (false, _, _) | (true, Banners::Off, false) => Delivery::Off,
+        (true, Banners::Off, true) => Delivery::Quiet,
+        (true, _, _) => Delivery::On,
     }
 }
 
 fn applied(rule: AppRule, wanted: Delivery) -> AppRule {
-    if delivery(rule) == wanted {
-        return rule;
-    }
     match wanted {
+        Delivery::On if delivery(rule) == Delivery::On => rule,
         Delivery::On => AppRule::default(),
         Delivery::Quiet => AppRule {
             allow: true,
             banners: Banners::Off,
+            in_center: true,
             sound: false,
-            ..rule
         },
         Delivery::Off => AppRule {
             allow: false,
@@ -107,8 +103,6 @@ impl Delivered {
             notices,
             started: format!("{:x}", jiff::Timestamp::now().as_nanosecond()),
             made_by: Mutex::default(),
-            apps: OnceLock::new(),
-            manifests: OnceLock::new(),
         }
     }
 
@@ -116,26 +110,39 @@ impl Delivered {
         self.made_by.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn apps(&self) -> &[DesktopEntry] {
-        self.apps.get_or_init(|| {
-            applications(
-                &data_dirs(),
-                Locale::from_env().as_ref(),
-                &current_desktops(),
-            )
+    /// The installed app `app` names, with its rule.
+    fn installed(&self, app: &Ref<intents::App>) -> Result<App, Refusal> {
+        let group = app.token();
+        if Self::app_of(group).is_none() {
+            return Err(no_app());
+        }
+        if let Some(known) = self
+            .notices
+            .apps()
+            .into_iter()
+            .find(|known| known.group == group)
+        {
+            return Ok(known);
+        }
+        let entries = applications(
+            &data_dirs(),
+            Locale::from_env().as_ref(),
+            &current_desktops(),
+        );
+        Ok(App {
+            group: group.to_owned(),
+            name: find_app(&entries, group)
+                .map_or_else(|| group.to_owned(), |entry| entry.name.clone()),
+            rule: AppRule::default(),
         })
     }
 
-    fn installed(&self, app: &Ref<intents::App>) -> Result<&DesktopEntry, Refusal> {
-        find_app(self.apps(), app.token())
-            .filter(|entry| entry.app_id() == app.token())
-            .ok_or_else(no_app)
-    }
-
-    fn app_of(&self, group: &str) -> Option<Ref<intents::App>> {
-        find_app(self.apps(), group)
-            .filter(|entry| entry.app_id() == group)
-            .map(|entry| Ref::new(entry.app_id()))
+    fn app_of(group: &str) -> Option<Ref<intents::App>> {
+        let desktop_id = group
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            && !group.starts_with('.');
+        (desktop_id && is_installed(group)).then(|| Ref::new(group))
     }
 
     fn reference(&self, id: u32) -> Ref<Notification> {
@@ -149,31 +156,31 @@ impl Delivered {
             .flatten()
     }
 
-    fn reads_domains_of(&self, group: &str, limits: &Limits) -> bool {
-        self.manifests
-            .get_or_init(Manifests::installed)
+    fn reads_domains_of(manifests: &Manifests, group: &str, limits: &Limits) -> bool {
+        manifests
             .iter()
             .filter(|manifest| manifest.bus == group)
             .flat_map(|manifest| manifest.intents.keys())
             .any(|id| limits.allows(domain(id), Effect::Read))
     }
 
-    fn visible(&self, notification: &bande_notify::Notification, limits: &Limits) -> bool {
-        if !limits.covers(DOMAIN, self.reference(notification.id).as_str()) {
-            return false;
-        }
-        let Some(agent) = limits.agent() else {
-            return true;
-        };
-        self.made_by().get(&notification.id).map(String::as_str) == Some(agent)
-            || self.reads_domains_of(notification.group(), limits)
-    }
-
     fn shown(&self, limits: &Limits) -> Vec<(bande_notify::Notification, jiff::Timestamp)> {
+        let manifests = limits.agent().map(|_| Manifests::installed());
+        let made_by = self.made_by().clone();
+        let visible = |notification: &bande_notify::Notification| {
+            if !limits.covers(DOMAIN, self.reference(notification.id).as_str()) {
+                return false;
+            }
+            let (Some(agent), Some(manifests)) = (limits.agent(), &manifests) else {
+                return true;
+            };
+            made_by.get(&notification.id).map(String::as_str) == Some(agent)
+                || Self::reads_domains_of(manifests, notification.group(), limits)
+        };
         self.notices
             .notifications()
             .into_iter()
-            .filter(|(notification, _)| self.visible(notification, limits))
+            .filter(|(notification, _)| visible(notification))
             .collect()
     }
 
@@ -189,19 +196,6 @@ impl Delivered {
             .ok_or_else(gone)
     }
 
-    fn rule_of(&self, entry: &DesktopEntry) -> App {
-        let group = entry.app_id();
-        self.notices
-            .apps()
-            .into_iter()
-            .find(|app| app.group == group)
-            .unwrap_or_else(|| App {
-                group: group.to_owned(),
-                name: entry.name.clone(),
-                rule: AppRule::default(),
-            })
-    }
-
     fn rule_change(
         &self,
         app: &Ref<intents::App>,
@@ -211,8 +205,7 @@ impl Delivered {
         if !limits.covers(DOMAIN, rule_reference(app).as_str()) {
             return Err(no_app());
         }
-        let entry = self.installed(app)?;
-        let known = self.rule_of(entry);
+        let known = self.installed(app)?;
         let (from, to) = (delivery(known.rule), delivery(after));
         let effect = match limits.agent().is_some() && to != Delivery::On {
             true => Effect::Disrupt,
@@ -267,8 +260,7 @@ fn rule_reference(app: &Ref<intents::App>) -> Ref<Rule> {
 impl Store for Delivered {
     fn look(&self, reference: &str, _properties: &[String]) -> Result<String, Refusal> {
         if let Some(rule) = Ref::<Rule>::parse(reference) {
-            let entry = self.installed(&Ref::new(rule.token()))?;
-            return Ok(stored(self.rule_of(entry).rule));
+            return Ok(stored(self.installed(&Ref::new(rule.token()))?.rule));
         }
         let notification = Ref::<Notification>::parse(reference).ok_or_else(gone)?;
         self.notification(&notification, &Limits::default())
@@ -277,7 +269,7 @@ impl Store for Delivered {
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
         if let Some(restore) = undo.arguments::<RestoreRule>() {
-            let now = stored(self.rule_of(self.installed(&restore.app)?).rule);
+            let now = stored(self.installed(&restore.app)?.rule);
             return Ok((now != restore.stored.0).then_some(undo));
         }
         Ok(Some(undo))
@@ -296,7 +288,7 @@ impl Describe<Notification> for Delivered {
         Ok(Notification {
             reference: thing.clone(),
             title: clip::<TITLE_BYTES>(&notification.summary),
-            app: self.app_of(notification.group()),
+            app: Self::app_of(notification.group()),
             body: (wanted.has("body") && previews && !notification.body.is_empty())
                 .then(|| clip::<BODY_BYTES>(&notification.body)),
             made: Some(made.to_zoned(jiff::tz::TimeZone::system())),
@@ -315,7 +307,7 @@ impl Describe<Rule> for Delivered {
         if !limits.covers(DOMAIN, thing.as_str()) {
             return Err(no_app());
         }
-        let known = self.rule_of(self.installed(&app)?);
+        let known = self.installed(&app)?;
         Ok(Rule {
             reference: thing.clone(),
             title: Name::new(&known.name),
@@ -330,7 +322,7 @@ impl Find<Delivered> for intents::Find {
 
     fn find(self, owner: &Delivered, limits: &Limits) -> Result<Found<Notification>, Refusal> {
         let group = match &self.app {
-            Some(app) => Some(owner.installed(app)?.app_id().to_owned()),
+            Some(app) => Some(owner.installed(app)?.group),
             None => None,
         };
         let words: Vec<String> = self
@@ -370,12 +362,12 @@ impl Find<Delivered> for FindRule {
 
     fn find(self, owner: &Delivered, limits: &Limits) -> Result<Found<Rule>, Refusal> {
         let apps: Vec<Ref<intents::App>> = match &self.app {
-            Some(app) => vec![Ref::new(owner.installed(app)?.app_id())],
+            Some(app) => vec![Ref::new(&owner.installed(app)?.group)],
             None => owner
                 .notices
                 .apps()
                 .iter()
-                .filter_map(|app| owner.app_of(&app.group))
+                .filter_map(|app| Delivered::app_of(&app.group))
                 .collect(),
         };
         Ok(Found::new(
@@ -443,7 +435,7 @@ impl Perform<Delivered> for SetRule {
     type Output = ();
 
     fn prepare(self, owner: &Delivered, limits: &Limits) -> Result<Plan<RuleChange>, Refusal> {
-        let known = owner.rule_of(owner.installed(&self.app)?);
+        let known = owner.installed(&self.app)?;
         owner.rule_change(&self.app, limits, applied(known.rule, self.rule))
     }
 
@@ -491,7 +483,7 @@ impl Perform<Delivered> for Dismiss {
             ids.push(owner.notification(reference, limits)?.0.id);
         }
         if let Some(app) = &self.app {
-            let group = owner.installed(app)?.app_id().to_owned();
+            let group = owner.installed(app)?.group;
             ids.extend(
                 owner
                     .shown(limits)

@@ -7,13 +7,14 @@ use bande_notify::Urgency;
 use bande_notify::client::{NotificationsProxy, Request, notify};
 use zbus::blocking::Connection;
 
-use crate::bus::{BUS_NAME, ClipboardHistory, lock, now, text_contents};
+use crate::bus::{BUS_NAME, ClipboardHistory, INTERFACE, OBJECT_PATH, lock, now, text_contents};
 use crate::history::{Contents, text_of};
 
 const PROGRAM: &str = "/usr/bin/bande-clipboard";
 const TEXT_BYTES: usize = 1024 * 1024;
 const SHOWN_CHARACTERS: usize = 80;
 const PERSON_MOMENT: u64 = 60;
+const HELD: &str = "held";
 
 /// An item of the clipboard history.
 pub struct Item;
@@ -122,7 +123,7 @@ impl Clipboard {
         })
     }
 
-    fn copy(&self, copy: Copy) -> Result<(), Refusal> {
+    fn copy(&self, copy: Copy) -> Result<u64, Refusal> {
         let mut history = lock(&self.pasting.history);
         let contents = match copy.item {
             Some(id) => history.promote(id, now()).ok_or_else(gone)?,
@@ -134,14 +135,21 @@ impl Clipboard {
             }
         };
         history.set_by_intent();
+        let copied = history.current().map(|entry| entry.id).ok_or_else(gone)?;
         drop(history);
         self.pasting
             .hand_over(contents)
             .map_err(|error| Refusal::failed(error.to_string()))?;
+        if let Err(error) =
+            self.connection
+                .emit_signal(None::<()>, OBJECT_PATH, INTERFACE, "Changed", &())
+        {
+            tracing::debug!("cannot announce a new copy: {error}");
+        }
         if let Some(agent) = copy.agent {
             self.tell(&agent);
         }
-        Ok(())
+        Ok(copied)
     }
 
     fn tell(&self, agent: &str) {
@@ -176,10 +184,10 @@ impl Store for Clipboard {
             .as_ref()
             .and_then(id_of)
             .ok_or_else(gone)?;
-        lock(&self.pasting.history)
-            .get(id)
-            .map(|entry| entry.copied.to_string())
-            .ok_or_else(gone)
+        let history = lock(&self.pasting.history);
+        let entry = history.get(id).ok_or_else(gone)?;
+        let held = history.current().is_some_and(|current| current.id == id);
+        Ok(format!("{} {held}", entry.copied))
     }
 }
 
@@ -204,9 +212,9 @@ impl Perform<Clipboard> for Set {
         if let Some(undo) = &undo {
             job.keep(undo.clone())?;
         }
-        owner.copy(copy)?;
+        let copied = owner.copy(copy)?;
         Ok(match undo {
-            Some(undo) => Done::undone_by((), undo),
+            Some(undo) => Done::undone_by((), undo.touching(&item(copied), &[HELD])),
             None => Done::new(()),
         })
     }
@@ -278,6 +286,10 @@ impl Perform<Clipboard> for Delete {
             .filter(|entry| before.is_none_or(|before| entry.copied < before))
             .map(|entry| entry.id)
             .collect();
+        let held = history.current().map(|entry| entry.id);
+        if held.is_some_and(|held| doomed.contains(&held)) {
+            history.conceal();
+        }
         for id in doomed {
             history.remove(id);
         }

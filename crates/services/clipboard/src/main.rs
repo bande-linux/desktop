@@ -226,24 +226,28 @@ fn run() -> Result<(), Box<dyn Error>> {
             let (offered, contents, complete) = read_offer(&connection, &offer)?;
             offer.destroy();
             queue.roundtrip(&mut daemon)?;
-            if daemon.pending[selection.index()].is_some() || contents.is_empty() {
+            if daemon.pending[selection.index()].is_some() {
                 continue;
             }
-            if is_sensitive(&contents) || privacy_hint_unread(&offered, &contents) {
-                if selection == Selection::Clipboard {
-                    lock(&history).conceal();
+            let unkept = contents.is_empty()
+                || is_sensitive(&contents)
+                || privacy_hint_unread(&offered, &contents);
+            let recorded = selection == Selection::Clipboard && {
+                let mut history = lock(&history);
+                let recorded = !unkept && history.record(contents.clone(), now());
+                if !recorded {
+                    history.conceal();
                 }
-                continue;
-            }
-            if selection == Selection::Clipboard
-                && lock(&history).record(contents.clone(), now())
+                recorded
+            };
+            if recorded
                 && let Some(bus) = &bus
                 && let Err(error) =
                     bus.emit_signal(None::<()>, OBJECT_PATH, INTERFACE, "Changed", &())
             {
                 tracing::debug!("cannot announce a new copy: {error}");
             }
-            if !complete {
+            if unkept || !complete {
                 continue;
             }
             take_over(&manager, &device, &qh, &mut daemon, selection, contents);

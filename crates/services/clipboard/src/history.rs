@@ -140,7 +140,8 @@ impl History {
             dir: Some(dir),
             entries,
             next_id,
-            ..Self::default()
+            concealed: true,
+            by_intent: None,
         };
         history.trim(now);
         history

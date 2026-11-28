@@ -12,8 +12,9 @@ const ORDER: &str = "X-APPLE-SORT-ORDER";
 const RELATED: &str = "RELATED-TO";
 const KEPT_BESIDE: [&str; 2] = ["VTODO", "VTIMEZONE"];
 const SECONDS_TO_2001: i64 = 978_307_200;
+const PERCENT: &str = "PERCENT-COMPLETE";
 
-const MANAGED: [&str; 15] = [
+const MANAGED: [&str; 14] = [
     "UID",
     "DTSTAMP",
     "LAST-MODIFIED",
@@ -26,7 +27,6 @@ const MANAGED: [&str; 15] = [
     "DURATION",
     "COMPLETED",
     "STATUS",
-    "PERCENT-COMPLETE",
     "PRIORITY",
     "RRULE",
 ];
@@ -316,10 +316,13 @@ impl Todo {
 
     fn to_component(&self, stamp: Timestamp) -> Component {
         let mut component = self.component.clone();
+        let completed = self.completed.filter(|_| self.done());
         component.properties.retain(|property| {
             !MANAGED.contains(&property.name.as_str())
                 && property.name != ORDER
                 && !is_parent(property)
+                && !(property.name == PERCENT
+                    && (completed.is_some() || (!self.done() && property.value.trim() == "100")))
         });
         component.components.retain(|child| child.name != "VALARM");
         let mut managed = vec![
@@ -348,9 +351,9 @@ impl Todo {
             managed.push(due.property("DUE"));
         }
         managed.push(Property::new("STATUS", self.status.word()));
-        if let Some(completed) = self.completed.filter(|_| self.done()) {
+        if let Some(completed) = completed {
             managed.push(Moment::utc(completed).property("COMPLETED"));
-            managed.push(Property::new("PERCENT-COMPLETE", "100"));
+            managed.push(Property::new(PERCENT, "100"));
         }
         if self.priority != Priority::None {
             managed.push(Property::new("PRIORITY", self.priority.value().to_string()));

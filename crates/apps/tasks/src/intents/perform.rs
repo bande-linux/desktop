@@ -225,18 +225,33 @@ fn parent_uid(
     names: &Names,
     parent: Option<&Ref<Task>>,
     list: usize,
+    child: Option<Found>,
     limits: &Limits,
 ) -> Result<Option<String>, Refusal> {
     let Some(parent) = parent else {
         return Ok(None);
     };
     let found = task_at(library, names, parent, limits)?;
-    match found.list == list {
-        true => Ok(library.task(found).map(|task| task.todo.uid.clone())),
-        false => Err(Refusal::invalid(
+    if found.list != list {
+        return Err(Refusal::invalid(
             "parent",
             vec![tr!("a task in the same list")],
+        ));
+    }
+    let beneath = child.is_some_and(|child| {
+        child == found
+            || library.task(child).is_some_and(|task| {
+                library
+                    .subtasks(child.list, &task.todo.uid)
+                    .contains(&found)
+            })
+    });
+    match beneath {
+        true => Err(Refusal::invalid(
+            "parent",
+            vec![tr!("a task that is not part of it")],
         )),
+        false => Ok(library.task(found).map(|task| task.todo.uid.clone())),
     }
 }
 
@@ -268,7 +283,7 @@ impl Perform<Tasks> for Create {
         let (names, limits) = (Arc::clone(&owner.names), limits.clone());
         owner.read(move |library| {
             let index = in_list(library, self.list.as_ref(), &limits)?;
-            let parent = parent_uid(library, &names, self.parent.as_ref(), index, &limits)?;
+            let parent = parent_uid(library, &names, self.parent.as_ref(), index, None, &limits)?;
             let info = &library.lists[index].info;
             let held = Held {
                 list: info.id.clone(),
@@ -384,6 +399,7 @@ impl Perform<Tasks> for Update {
                 &names,
                 self.parent.as_ref(),
                 to.unwrap_or(found.list),
+                Some(found),
                 &limits,
             )?;
             let task = library.task(found).ok_or_else(no_task)?;
@@ -1115,7 +1131,8 @@ impl Perform<Tasks> for UpdateList {
         let (effects, earlier_name, earlier_colour) = owner.read(move |library| {
             let index = library.list_index(&before).ok_or_else(no_list)?;
             let info = &library.lists[index].info;
-            Ok((effects(info), info.name.clone(), info.colour.clone()))
+            let name = list_name(library, info);
+            Ok((effects(info), name, info.colour.clone()))
         })?;
         job.still(&effects)?;
         let list: Ref<TaskList> = Ref::new(&id);

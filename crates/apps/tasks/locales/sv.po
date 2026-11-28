@@ -8,7 +8,7 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 msgid "Tasks"
-msgstr "Mall"
+msgstr "Uppgifter"
 
 msgid "Due {day}"
 msgstr "Förfaller {day}"
@@ -114,6 +114,9 @@ msgstr "Länk"
 
 msgid "a task in the same list"
 msgstr "en uppgift i samma lista"
+
+msgid "a task that is not part of it"
+msgstr "en uppgift som inte är en del av den"
 
 msgid "Milk"
 msgstr "Mjölk"

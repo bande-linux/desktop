@@ -326,7 +326,7 @@ impl Library {
     /// Waits with writing lists until [`Library::write_held`], so that a change of many tasks
     /// writes each list once.
     pub fn hold(&mut self) {
-        self.held = Some(BTreeSet::new());
+        self.held.get_or_insert_with(BTreeSet::new);
     }
 
     /// Writes the lists changed since [`Library::hold`].
@@ -522,7 +522,14 @@ impl Library {
             return None;
         }
         let data = task.to_ics(Timestamp::now());
-        let index = match target.find(&task.todo.uid) {
+        let href = href_for(target.info.url.as_deref(), &task.todo.uid, EXTENSION);
+        let at = target.find(&task.todo.uid).or_else(|| {
+            target
+                .items
+                .iter()
+                .position(|stored| stored.href == href && stored.pending == Some(Pending::Delete))
+        });
+        let index = match at {
             Some(index) => {
                 let stored = target.items.get_mut(index)?;
                 if stored.parsed.as_ref().is_some_and(|it| it.read_only) {
@@ -538,7 +545,6 @@ impl Library {
                 index
             }
             None => {
-                let href = href_for(target.info.url.as_deref(), &task.todo.uid, EXTENSION);
                 target.items.push(Stored {
                     href,
                     etag: None,
@@ -606,6 +612,9 @@ impl Library {
         let task = self.task(found)?.clone();
         if found.list == list {
             return Some(found);
+        }
+        if task.read_only || self.lists.get(found.list)?.info.read_only {
+            return None;
         }
         let uid = task.todo.uid.clone();
         let to = self.lists.get(list)?.info.id.clone();

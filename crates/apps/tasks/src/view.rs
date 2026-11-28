@@ -396,10 +396,10 @@ impl TasksView {
         let task = self.selected_task();
         let list = self.current_list();
         match command {
-            MARK_DONE | DELETE_TASK => task.is_some_and(|(_, task)| !task.read_only),
-            NEW_SUBTASK => task.is_some_and(|(found, task)| {
-                !task.read_only && !self.library.lists[found.list].info.read_only
-            }),
+            MARK_DONE => task.is_some_and(|(_, task)| !task.read_only),
+            DELETE_TASK | NEW_SUBTASK => {
+                task.is_some_and(|(found, task)| self.writable(found, task))
+            }
             MOVE_UP | MOVE_DOWN => task.is_some() && matches!(self.shown, Shown::List(_)),
             UNDO => !self.history.is_empty(),
             RENAME_LIST => list.is_some_and(|list| !self.library.lists[list].info.read_only),
@@ -411,6 +411,10 @@ impl TasksView {
             }
             _ => true,
         }
+    }
+
+    fn writable(&self, found: Found, task: &TaskObject) -> bool {
+        !task.read_only && !self.library.lists[found.list].info.read_only
     }
 
     fn current_list(&self) -> Option<usize> {
@@ -1211,19 +1215,23 @@ impl TasksView {
         if task == before {
             return true;
         }
-        if task.read_only || self.library.lists[found.list].info.read_only {
-            let list = list_name(&self.library, &self.library.lists[found.list].info);
-            self.alert(
-                &tr!("The task cannot be changed"),
-                &tr!("The list “{list}” cannot be changed here.", list = list),
-            );
-            self.refresh();
+        if !self.writable(found, &task) {
+            self.refuse_change(found.list);
             return false;
         }
         self.remember(vec![found]);
         let put = self.library.put(found.list, task).is_some();
         self.after_change(found.list);
         put
+    }
+
+    fn refuse_change(&mut self, list: usize) {
+        let list = list_name(&self.library, &self.library.lists[list].info);
+        self.alert(
+            &tr!("The task cannot be changed"),
+            &tr!("The list “{list}” cannot be changed here.", list = list),
+        );
+        self.refresh();
     }
 
     fn remember(&mut self, found: Vec<Found>) {
@@ -1419,7 +1427,7 @@ impl TasksView {
         let Some((found, task)) = self.selected_task() else {
             return;
         };
-        if task.read_only {
+        if !self.writable(found, task) {
             return;
         }
         let uid = task.todo.uid.clone();
@@ -1569,6 +1577,14 @@ impl TasksView {
         let Some(found) = self.library.find(&held.list, &held.uid) else {
             return;
         };
+        if self
+            .library
+            .task(found)
+            .is_some_and(|task| !self.writable(found, task))
+        {
+            self.refuse_change(found.list);
+            return;
+        }
         if found.list == list
             || self
                 .library

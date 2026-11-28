@@ -317,7 +317,7 @@ impl Client {
         &self,
         url: &str,
         (namespace, name, prop): (&str, &str, &str),
-    ) -> Result<(String, String), Error> {
+    ) -> Result<(String, String, bool), Error> {
         let principal = self.first_href(
             url,
             DAV,
@@ -331,21 +331,22 @@ impl Client {
         let home = self
             .first_href(&principal, namespace, name, prop)?
             .map(|(_, home)| home);
-        Ok((principal, home.unwrap_or(url)))
+        let named = home.is_some();
+        Ok((principal, home.unwrap_or(url), named))
     }
 
     /// Signs in at `server` and follows `current-user-principal` → `calendar-home-set` → the
-    /// calendars there that hold the client's component; for to-dos a home without any is found
-    /// too, so a list can be made there.
+    /// calendars there that hold the client's component; for to-dos a `calendar-home-set` without
+    /// any is found too, so a list can be made there.
     pub fn discover_calendars(&self, server: &str) -> Result<Discovered, Error> {
         self.discover_with(server, |url| self.calendars_at(url))
     }
 
     fn calendars_at(&self, url: &str) -> Result<Discovered, Error> {
-        let (principal, home) =
+        let (principal, home, named) =
             self.principal_and_home(url, (CALDAV, "calendar-home-set", "c:calendar-home-set"))?;
         let calendars = self.calendars(&home)?;
-        if calendars.is_empty() && self.component == Component::Event {
+        if calendars.is_empty() && (self.component == Component::Event || !named) {
             return Err(Error::NotFound(home));
         }
         let addresses = self

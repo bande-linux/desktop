@@ -15,7 +15,7 @@ use std::os::fd::BorrowedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use accesskit::TreeUpdate;
 use bande_app_menu::Entry;
@@ -40,6 +40,7 @@ pub use tabs::{Detached, TabCarry, TabDrop, TabDropTarget, TabHost, move_tab};
 pub type Error = Box<dyn std::error::Error>;
 
 const VERSION_FLAG: &str = "--version";
+const FINISH_WRITES: Duration = Duration::from_secs(3);
 
 pub struct Info {
     pub id: &'static str,
@@ -267,18 +268,24 @@ fn write_intents<P: Program>(folder: &Path) -> ExitCode {
 
 pub fn run<P: Program>(info: &'static Info) -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let terminate = bande_xdg::finish_writes_on_terminate(FINISH_WRITES);
     if arguments == [VERSION_FLAG] {
         println!("{} {}", info.package, info.version);
         return ExitCode::SUCCESS;
     }
     bande_log::init(info.package);
+    if let Err(error) = terminate {
+        tracing::warn!("changes still being saved are lost if the session ends: {error}");
+    }
     if let [flag, folder] = arguments.as_slice()
         && flag == bande_intents::WRITE_INTENTS
     {
         return write_intents::<P>(Path::new(folder));
     }
     let arguments = arguments.into_iter().map(argument_text).collect();
-    match runner::run::<P>(info, arguments, None) {
+    let ran = runner::run::<P>(info, arguments, None);
+    bande_xdg::finish_writes(FINISH_WRITES);
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!("{error}");

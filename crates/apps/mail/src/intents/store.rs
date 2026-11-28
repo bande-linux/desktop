@@ -345,13 +345,18 @@ impl Post {
     }
 
     pub(super) fn covers_draft(&self, outgoing: &Outgoing, limits: &Limits) -> Result<bool, Refusal> {
-        let Some(account) = self.sender(outgoing)? else {
-            return Ok(limits.within(DOMAIN).is_none());
-        };
-        if limits.covers(DOMAIN, &account_ref(account.id)) {
+        match self.sender(outgoing)? {
+            Some(account) => self.covers_account(account.id, limits),
+            None => Ok(limits.within(DOMAIN).is_none()),
+        }
+    }
+
+    /// Whether the caller may reach the drafts of an account.
+    pub(super) fn covers_account(&self, account: AccountId, limits: &Limits) -> Result<bool, Refusal> {
+        if limits.covers(DOMAIN, &account_ref(account)) {
             return Ok(true);
         }
-        match self.with_role(account.id, ServerRole::Drafts)? {
+        match self.with_role(account, ServerRole::Drafts)? {
             Some(drafts) => self.covers_mailbox(&drafts, limits),
             None => Ok(false),
         }

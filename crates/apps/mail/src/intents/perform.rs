@@ -39,15 +39,26 @@ fn no_account() -> Refusal {
     Refusal::unavailable(tr!("Mail has no account to write from. Add one in Mail."))
 }
 
-fn sending_account(post: &Post) -> Result<Account, Refusal> {
-    let accounts = post.accounts()?;
+fn sending_account(post: &Post, limits: &Limits) -> Result<Account, Refusal> {
+    let mut accounts = post.accounts()?;
+    if accounts.is_empty() {
+        return Err(no_account());
+    }
     let chosen = settings().send_from;
-    accounts
-        .iter()
-        .find(|account| account.email.eq_ignore_ascii_case(chosen.trim()))
-        .or(accounts.first())
-        .cloned()
-        .ok_or_else(no_account)
+    accounts.sort_by_key(|account| !account.email.eq_ignore_ascii_case(chosen.trim()));
+    for account in accounts {
+        if post.covers_account(account.id, limits)? {
+            return Ok(account);
+        }
+    }
+    Err(Refusal::not_found(tr!("There is no account to write from")))
+}
+
+fn reachable(post: &Post, account: &Account, limits: &Limits) -> Result<(), Refusal> {
+    match post.covers_account(account.id, limits)? {
+        true => Ok(()),
+        false => Err(Refusal::not_found(tr!("There is no account to write from"))),
+    }
 }
 
 fn person(account: &Account) -> Person {
@@ -164,7 +175,7 @@ impl Perform<Post> for CreateDraft {
     type Output = Draft;
 
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Making>, Refusal> {
-        let account = sending_account(post)?;
+        let account = sending_account(post, limits)?;
         let mut draft = crate::compose::Draft {
             from: person(&account),
             to: people(&self.to.0),
@@ -197,6 +208,7 @@ fn original(post: &Post, message: &Ref<Message>, limits: &Limits) -> Result<(Con
         .into_iter()
         .find(|account| account.id == mailbox.account)
         .ok_or_else(super::store::no_message)?;
+    reachable(post, &account, limits)?;
     let content = Content::parse(&post.raw(&summary, &mailbox)?);
     let original = Original {
         id: summary.id,

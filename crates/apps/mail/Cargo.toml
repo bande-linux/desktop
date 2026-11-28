@@ -48,8 +48,11 @@ bande-mail-core.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+bande-cli.workspace = true
 bande-discovery = { workspace = true, features = ["testing"] }
 bande-mail-core = { workspace = true, features = ["testing"] }
+bande-test-intents.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -31,7 +31,7 @@ use crate::ui::toolbar::{ACTIONS_WIDTH, Signal, Signals, Toolbar};
 use crate::worker::{Command, Event as MailEvent, MailboxChange, Mailroom, Status, Worker};
 use accesskit::{ActionRequest, TreeUpdate};
 use bande_app::{Dropping, FileDrop};
-use bande_app_settings::{Stored, settings_folder};
+use bande_app_settings::{Saver, settings_folder};
 use bande_datetime::DateFormats;
 use bande_keyring::Keyring;
 use bande_mail_core::guide::{Done, Guide, Host, Options, Report};
@@ -240,6 +240,7 @@ struct Moved {
 
 pub struct MailView {
     drop: FileDrop,
+    saver: Option<Saver<MailSettings>>,
     pub(crate) store: Store,
     store_path: PathBuf,
     pub(crate) accounts: Vec<(Account, Vec<Mailbox>)>,
@@ -332,6 +333,7 @@ impl MailView {
         let host_id = Widget::id(&host);
         let mut view = Self {
             drop: FileDrop::default(),
+            saver: settings_folder().map(Saver::new),
             store,
             store_path,
             accounts: Vec::new(),
@@ -452,12 +454,14 @@ impl MailView {
     }
 
     fn keep_settings(&mut self) {
-        if let Some(folder) = settings_folder()
-            && let Err(error) = self.settings.save(&folder)
-        {
-            tracing::warn!("cannot save the settings: {error}");
+        if let Some(saver) = &self.saver {
+            saver.save(self.settings.clone());
         }
         self.reload();
+    }
+
+    pub fn saving_settings(&self) -> bool {
+        self.saver.as_ref().is_some_and(Saver::busy)
     }
 
     pub fn toggle_conversation(&mut self, id: MessageId) -> bool {

@@ -13,7 +13,7 @@ use bande_app::{
     Cx, Detached, Info, Keys, Kind, Menus, Program, Saved, Settings, TabCarry, TabDrop,
     TabDropTarget, TabHost, View, WindowId,
 };
-use bande_app_settings::{SettingsWatch, SettingsWindow, Stored, settings_folder};
+use bande_app_settings::{Saver, SettingsWatch, SettingsWindow, Stored, settings_folder};
 use bande_backup::client::{Browsing, CannotBrowse, open_browser};
 use bande_files::{
     BookmarkEdit, Browser, CarriedTab, Discovery, FilesSettings, FilesView, Location, Request, Row,
@@ -431,6 +431,7 @@ struct Files {
     leaving: Option<Leaving>,
     home: PathBuf,
     settings: FilesSettings,
+    saver: Option<Saver<FilesSettings>>,
     settings_watch: Option<SettingsWatch>,
     sidebar_watch: Option<SettingsWatch>,
     excluded: Option<Inbox<Vec<PathBuf>>>,
@@ -518,10 +519,8 @@ fn edit_sidebar(edit: &SidebarEdit) -> std::io::Result<()> {
 
 impl Files {
     fn store(&mut self, settings: FilesSettings) {
-        if let Some(folder) = settings_folder()
-            && let Err(error) = settings.save(&folder)
-        {
-            tracing::warn!("cannot save the Files settings: {error}");
+        if let Some(saver) = &self.saver {
+            saver.save(settings.clone());
         }
         self.settings = settings;
     }
@@ -529,6 +528,9 @@ impl Files {
     fn follow_settings(&mut self, cx: &mut Cx<Self>) {
         if let Some(watch) = &mut self.settings_watch {
             watch.drain();
+        }
+        if self.saver.as_ref().is_some_and(Saver::busy) {
+            return;
         }
         let Some(folder) = settings_folder() else {
             return;
@@ -1240,6 +1242,7 @@ impl Program for Files {
             .as_deref()
             .map(FilesSettings::load)
             .unwrap_or_default();
+        let saver = folder.clone().map(Saver::new);
         let settings_watch = folder.as_deref().and_then(|folder| {
             purge_trash_daily(trash.clone(), folder.to_path_buf());
             SettingsWatch::start(folder, FilesSettings::FILE)
@@ -1273,6 +1276,7 @@ impl Program for Files {
             leaving: None,
             home,
             settings,
+            saver,
             settings_watch,
             sidebar_watch,
             excluded,

@@ -726,6 +726,7 @@ impl Mail {
             return;
         };
         match change {
+            Change::Settings if view.saving_settings() => {}
             Change::Settings => view.set_settings(load_settings()),
             Change::Accounts => view.accounts_changed(),
             Change::Remove(id) => view.remove_account(id),

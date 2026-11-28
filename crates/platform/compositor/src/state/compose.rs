@@ -488,7 +488,7 @@ impl State {
                     || window.panel && window.has_state(xdg_toplevel::State::Fullscreen)
                 {
                     Band::Front
-                } else if window.is_minimized() {
+                } else if window.is_minimized() && !self.shown_minimized(window) {
                     Band::Leaving
                 } else if window.keep_on_top || window.panel || window.popover {
                     Band::OnTop

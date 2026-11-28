@@ -156,7 +156,8 @@ impl MenuPanel {
         };
         let chevron_space = if has_submenu { CHEVRON_SPACE } else { 0.0 };
         let room =
-            widen(MAXIMUM_WIDTH) - TEXT_START - shortcut_space - chevron_space - TRAILING_PADDING;
+            (widen(MAXIMUM_WIDTH) - TEXT_START - shortcut_space - chevron_space - TRAILING_PADDING)
+                .max(widen(MINIMUM_WIDTH) - TEXT_START - TRAILING_PADDING);
         for (menu, rows) in [&menu, &alternate, &shifted].into_iter().zip(&mut rows) {
             for (item, row) in menu.items.iter().zip(rows) {
                 if row

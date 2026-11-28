@@ -324,11 +324,17 @@ pub(crate) struct Menus {
 struct Tooltip {
     level: usize,
     index: usize,
+    row: Rect,
+    title: String,
     since: Instant,
     shown: Option<(Popup, TooltipCard)>,
 }
 
 impl Tooltip {
+    fn row(&self) -> (usize, usize, Rect, &str) {
+        (self.level, self.index, self.row, &self.title)
+    }
+
     fn due(&self) -> Instant {
         self.since + TOOLTIP_DELAY
     }
@@ -397,29 +403,31 @@ impl Menus {
         self.tracker.deadline().into_iter().chain(tooltip).min()
     }
 
-    fn shortened_row(&self) -> Option<(usize, usize)> {
+    fn shortened_row(&self) -> Option<(usize, usize, Rect, &str)> {
         let panels = self.tracker.panels();
         let level = panels.len().checked_sub(1)?;
-        let index = panels[level].highlighted()?;
-        panels[level].shortened_title(index)?;
-        Some((level, index))
+        let panel = &panels[level];
+        let index = panel.highlighted()?;
+        let title = panel.shortened_title(index)?;
+        Some((level, index, panel.row_rect(index), title))
     }
 
     pub(crate) fn follow_tooltip(&mut self, now: Instant) -> bool {
         let wanted = self.shortened_row();
-        let known = self
-            .tooltip
-            .as_ref()
-            .map(|tooltip| (tooltip.level, tooltip.index));
+        let known = self.tooltip.as_ref().map(Tooltip::row);
         if wanted != known {
-            self.hide_tooltip();
-            self.tooltip = wanted.map(|(level, index)| Tooltip {
+            let had = known.is_some();
+            let next = wanted.map(|(level, index, row, title)| Tooltip {
                 level,
                 index,
+                row,
+                title: title.to_owned(),
                 since: now,
                 shown: None,
             });
-            return known.is_some();
+            self.hide_tooltip();
+            self.tooltip = next;
+            return had;
         }
         self.tooltip
             .as_ref()
@@ -447,22 +455,16 @@ impl Menus {
         else {
             return Ok(());
         };
-        let (Some(parent), Some(panel)) = (
-            self.popups.get(tooltip.level),
-            self.tracker.panels().get(tooltip.level),
-        ) else {
+        let Some(parent) = self.popups.get(tooltip.level) else {
             return Ok(());
         };
-        let Some(title) = panel.shortened_title(tooltip.index) else {
-            return Ok(());
-        };
-        let card = TooltipCard::new(title, text, palette);
+        let card = TooltipCard::new(&tooltip.title, text, palette);
         let size = card.size();
         let popup = create(
             state,
             handle,
             &Parent::Popup(parent.xdg_surface.clone()),
-            Placement::tooltip(panel.row_rect(tooltip.index)),
+            Placement::tooltip(tooltip.row),
             (size.width, size.height),
             None,
         )?;

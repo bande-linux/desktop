@@ -86,15 +86,33 @@ impl References {
     /// Those of the store in `folder`.
     pub fn of(folder: &Path) -> std::io::Result<Self> {
         let file = folder.join(REFERENCES_FILE);
+        let secret = format!("{}{}", new_uid(), new_uid());
         match std::fs::read_to_string(&file) {
-            Ok(secret) if secret.len() == SECRET => return Ok(Self { secret }),
-            Ok(_) => {}
+            Ok(kept) if kept.len() == SECRET => return Ok(Self { secret: kept }),
+            Ok(_) => {
+                bande_xdg::replace_private_file(&file, &secret)?;
+                return Ok(Self { secret });
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        let secret = format!("{}{}", new_uid(), new_uid());
-        bande_xdg::replace_private_file(&file, &secret)?;
-        Ok(Self { secret })
+        let fresh = file.with_extension(new_uid());
+        bande_xdg::replace_private_file(&fresh, &secret)?;
+        let linked = std::fs::hard_link(&fresh, &file);
+        if let Err(error) = std::fs::remove_file(&fresh) {
+            tracing::warn!("cannot remove {}: {error}", fresh.display());
+        }
+        match linked {
+            Ok(()) => Ok(Self { secret }),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let secret = std::fs::read_to_string(&file)?;
+                match secret.len() == SECRET {
+                    true => Ok(Self { secret }),
+                    false => Err(std::io::Error::from(std::io::ErrorKind::InvalidData)),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub fn token(&self, collection: &str, uid: &str) -> String {

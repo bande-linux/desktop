@@ -24,8 +24,9 @@ const PHOTO: &str = "photo";
 const REMEMBERED: usize = 20_000;
 const MAX_PHOTO_PIXELS: u64 = 40_000_000;
 
-/// Something to do with the address books, on whichever thread has them.
-pub type Work = Box<dyn FnOnce(&mut Library) + Send>;
+/// Something to do with the address books, on whichever thread has them; `false` when it failed and
+/// what it changed is to be read again.
+pub type Work = Box<dyn FnOnce(&mut Library) -> bool + Send>;
 
 /// A contact that is about to be changed, by the id of its book and its UID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -433,7 +434,10 @@ fn there<R: Send + 'static>(
 ) -> Result<R, Refusal> {
     let (answer, answered) = std::sync::mpsc::channel();
     program(Box::new(move |library| {
-        let _ = answer.send(work(library));
+        let done = work(library);
+        let succeeded = done.is_ok();
+        let _ = answer.send(done);
+        succeeded
     }))?;
     answered
         .recv()

@@ -1203,7 +1203,11 @@ fn closing() -> Refusal {
 impl intents::Program for Running {
     fn read(&self, work: Work) -> Result<(), Refusal> {
         self.0
-            .run(move |app, cx| app.with_view(cx, |_, view| work(view.library_mut())))?
+            .run(move |app, cx| {
+                app.with_view(cx, |_, view| {
+                    work(view.library_mut());
+                })
+            })?
             .ok_or_else(closing)
     }
 

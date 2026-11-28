@@ -19,8 +19,9 @@ use crate::store::{AccountKind, BIRTHDAYS_CALENDAR, CalendarInfo, Library};
 const ACCOUNT: &str = "accounts.account";
 pub(super) const TITLE: &str = "title";
 
-/// Something to do with the calendars, on whichever thread has them.
-pub type Work = Box<dyn FnOnce(&mut Library) + Send>;
+/// Something to do with the calendars, on whichever thread has them; `false` when it failed and
+/// what it changed is to be read again.
+pub type Work = Box<dyn FnOnce(&mut Library) -> bool + Send>;
 
 /// An event that is about to be changed, by the ids of its calendar and itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,7 +381,10 @@ fn there<R: Send + 'static>(
 ) -> Result<R, Refusal> {
     let (answer, answered) = std::sync::mpsc::channel();
     program(Box::new(move |library| {
-        let _ = answer.send(work(library));
+        let done = work(library);
+        let succeeded = done.is_ok();
+        let _ = answer.send(done);
+        succeeded
     }))?;
     answered
         .recv()

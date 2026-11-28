@@ -377,11 +377,27 @@ impl Edit {
         let undo = edit.undo(&owner.names)?;
         job.keep(undo.clone())?;
         let names = Arc::clone(&owner.names);
-        let event = owner.change(vec![edit.known.held.clone()], move |library| {
+        let event = owner.change(edit.held(), move |library| {
             edit.write(library)?;
             result(library, &names)
         })?;
         Ok(Done::undone_by(event, undo))
+    }
+
+    fn held(&self) -> Vec<Held> {
+        let Held { calendar, uid } = &self.known.held;
+        let moved = self.to.iter().map(|to| Held {
+            calendar: to.clone(),
+            uid: uid.clone(),
+        });
+        let added = self.added.iter().map(|added| Held {
+            calendar: calendar.clone(),
+            uid: added.uid().to_owned(),
+        });
+        std::iter::once(self.known.held.clone())
+            .chain(moved)
+            .chain(added)
+            .collect()
     }
 
     fn write(&self, library: &mut Library) -> Result<(), Refusal> {
@@ -911,6 +927,10 @@ impl Known {
         let names = Arc::clone(&owner.names);
         let removed = owner.change(vec![known.held.clone()], move |library| {
             let place = known.place(library)?;
+            let info = &library.calendars[place.calendar].info;
+            if info.read_only {
+                return Err(read_only(info));
+            }
             let removed = thing(library, &names, &seen(library, &place, &local_zone())?);
             library
                 .trash_object(place.calendar, place.object)
@@ -995,10 +1015,9 @@ impl Perform<Calendars> for Restore {
             library
                 .restore(kept.calendar, &kept.href, kept.data)
                 .ok_or_else(conflict)?;
-            library
-                .trash
-                .forget(&id, &kept.href)
-                .map_err(|error| Refusal::failed(error.to_string()))?;
+            if let Err(error) = library.trash.forget(&id, &kept.href) {
+                tracing::warn!("cannot forget what was brought back: {error}");
+            }
             shown(back.event)(library, &names)
         })?;
         Ok(Done::undone_by(made, undo))

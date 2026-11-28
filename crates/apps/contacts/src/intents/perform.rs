@@ -436,6 +436,11 @@ impl Perform<Contacts> for Update {
                 return Err(read_only(library, &book.info));
             }
             let card = library.card(&found).ok_or_else(no_contact)?;
+            let mut after = card.details();
+            given.write(&mut after);
+            if display_name(&after).is_empty() {
+                return Err(Refusal::invalid("name", vec!["Anna Ek".to_owned()]));
+            }
             let groups = match &self.groups {
                 Some(groups) => Some(group_names(library, &names, found.book, &groups.0)?),
                 None => None,
@@ -679,6 +684,10 @@ fn remove(
     let mut all = Vec::new();
     for (held, meant) in some {
         let found = find_held(library, held).ok_or_else(conflict)?;
+        let info = &library.books[found.book].info;
+        if info.read_only {
+            return Err(read_only(library, info));
+        }
         let card = library.card(&found).ok_or_else(conflict)?;
         if meaning(library, found.book, card) != *meant {
             return Err(conflict());
@@ -846,10 +855,9 @@ fn bring_back(
     }
     library.write_held();
     for kept in &back {
-        library
-            .trash
-            .forget(&kept.held.book, &kept.href)
-            .map_err(|error| Refusal::failed(error.to_string()))?;
+        if let Err(error) = library.trash.forget(&kept.held.book, &kept.href) {
+            tracing::warn!("cannot forget what was brought back: {error}");
+        }
     }
     some.iter()
         .map(|(held, _)| shown(library, names, held))

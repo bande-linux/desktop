@@ -271,6 +271,7 @@ fn a_change_shows_in_the_open_window_and_waits_for_what_is_being_typed() {
     assert!(
         view.change_for_program(std::slice::from_ref(&held), move |library| {
             library.put_object(0, rename);
+            true
         })
     );
     view.scene(1000, 700);
@@ -307,8 +308,10 @@ fn a_change_shows_in_the_open_window_and_waits_for_what_is_being_typed() {
         modifiers: Modifiers::default(),
     });
     assert!(
-        !view.change_for_program(std::slice::from_ref(&held), |library| library
-            .remove_object(0, 0))
+        !view.change_for_program(std::slice::from_ref(&held), |library| {
+            library.remove_object(0, 0);
+            true
+        })
     );
     assert_eq!(view.library().calendars[0].objects.len(), 1);
     view.change_library(|library| library.remove_object(0, 0));

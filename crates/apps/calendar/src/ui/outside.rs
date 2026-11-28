@@ -202,12 +202,19 @@ impl CalendarView {
 
     /// Changes events for another program, as steps Undo takes back; `false` and nothing is done
     /// when one of them is being edited.
-    pub fn change_for_program(&mut self, held: &[Held], work: impl FnOnce(&mut Library)) -> bool {
+    pub fn change_for_program(
+        &mut self,
+        held: &[Held],
+        work: impl FnOnce(&mut Library) -> bool,
+    ) -> bool {
         if held.iter().any(|held| self.is_editing(held)) {
             return false;
         }
         let before: Vec<_> = held.iter().map(|held| self.snapshot_of(held)).collect();
-        self.change_library(work);
+        if !self.change_library(work) {
+            self.change_library(Library::read_again);
+            return true;
+        }
         for (held, before) in held.iter().zip(before) {
             let after = self.snapshot_of(held);
             if after == before {

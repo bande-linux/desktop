@@ -172,6 +172,7 @@ fn a_change_waits_for_the_contact_that_is_being_edited_and_shows_in_the_others()
             let mut after = before.clone();
             after.formatted = name.to_owned();
             library.edit(&found, &before, &after);
+            true
         }
     };
     assert!(view.change_for_program(std::slice::from_ref(&held), rename("Anna Fjord")));

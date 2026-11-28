@@ -1315,7 +1315,11 @@ impl ContactsView {
 
     /// Changes contacts for another program, as a step Undo takes back; `false` and nothing is done
     /// when one of them is being edited.
-    pub fn change_for_program(&mut self, held: &[Held], work: impl FnOnce(&mut Library)) -> bool {
+    pub fn change_for_program(
+        &mut self,
+        held: &[Held],
+        work: impl FnOnce(&mut Library) -> bool,
+    ) -> bool {
         let edited = self
             .editor
             .as_ref()
@@ -1333,7 +1337,11 @@ impl ContactsView {
             return false;
         }
         let before: Vec<_> = held.iter().map(|held| self.known(held)).collect();
-        work(&mut self.library);
+        if !work(&mut self.library) {
+            self.library.read_again();
+            self.refresh();
+            return true;
+        }
         let mut steps = Vec::new();
         for (held, before) in held.iter().zip(before) {
             let after = self.known(held);

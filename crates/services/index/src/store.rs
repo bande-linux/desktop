@@ -76,18 +76,14 @@ pub struct Item {
     pub relevance: f32,
 }
 
-/// The facts of a photo that it is found by.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Photo {
-    /// Seconds since 1970 when it was taken.
     pub taken: Option<i64>,
     pub camera: String,
     pub lens: String,
     pub place: Option<(f64, f64)>,
 }
 
-/// What photos to find: taken in `taken` (seconds since 1970), with words of `camera` and `lens`
-/// in theirs, within `near` (latitude, longitude, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhotoQuery {
     pub taken: std::ops::RangeInclusive<i64>,
@@ -187,7 +183,6 @@ impl Store {
             .flatten()
     }
 
-    /// The photos that `query` asks for, newest first, with when they were taken.
     pub fn photos(
         &self,
         query: &PhotoQuery,

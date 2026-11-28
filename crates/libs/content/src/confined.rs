@@ -195,7 +195,10 @@ fn serve_facts(reading: Reading, kept: usize) -> ExitCode {
     }
     let read = match reading {
         Reading::Photo => FactsReply::Photo(photo_facts(&bytes)),
-        Reading::Document(importer) => FactsReply::Document(importer.facts(bytes, FACTS_TEXT)),
+        Reading::Document(importer) => match importer.facts(bytes, FACTS_TEXT) {
+            Some(facts) => FactsReply::Document(facts),
+            None => return ExitCode::FAILURE,
+        },
         Reading::Markdown | Reading::Plain => {
             let text = String::from_utf8_lossy(&bytes);
             FactsReply::Document(DocumentFacts::of_text(&text, reading == Reading::Markdown))

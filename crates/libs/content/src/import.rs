@@ -138,24 +138,27 @@ impl Importer {
         }
     }
 
-    /// Reads the document `bytes`, with at most about `limit` bytes of its text.
-    pub fn facts(self, bytes: Vec<u8>, limit: usize) -> DocumentFacts {
+    /// Reads the document `bytes`, with at most about `limit` bytes of its text; nothing when it
+    /// is not a document of this kind.
+    pub fn facts(self, bytes: Vec<u8>, limit: usize) -> Option<DocumentFacts> {
         let mut facts = match self {
-            Self::Pdf => pdf_document(bytes, limit),
+            Self::Pdf => pdf_document(bytes, limit)?,
             Self::Rtf => DocumentFacts::of_blocks(&rtf(&String::from_utf8_lossy(&bytes))),
             Self::Html => DocumentFacts::of_blocks(&html(&String::from_utf8_lossy(&bytes))),
             _ => {
-                let (title, author) = described(&bytes);
+                let (title, author) = described(&bytes)?;
                 DocumentFacts {
                     title,
                     author,
-                    text: self.import(bytes, limit),
+                    text: parts_text(bytes, limit, |name| {
+                        self.reads_part(name) && !is_description(name)
+                    }),
                     ..DocumentFacts::default()
                 }
             }
         };
         facts.count_words();
-        facts
+        Some(facts)
     }
 
     pub fn import(self, bytes: Vec<u8>, limit: usize) -> String {
@@ -163,31 +166,40 @@ impl Importer {
             Self::Pdf => document_text(bytes, limit),
             Self::Rtf => blocks_text(&rtf(&String::from_utf8_lossy(&bytes))),
             Self::Html => blocks_text(&html(&String::from_utf8_lossy(&bytes))),
-            Self::Word => parts_text(bytes, limit, |name| {
+            _ => parts_text(bytes, limit, |name| self.reads_part(name)),
+        }
+    }
+
+    fn reads_part(self, name: &str) -> bool {
+        match self {
+            Self::Pdf | Self::Rtf | Self::Html => false,
+            Self::Word => {
                 name == "word/document.xml"
                     || name.starts_with("word/header")
                     || name.starts_with("word/footer")
                     || name == "word/footnotes.xml"
                     || name == "docProps/core.xml"
-            }),
-            Self::Slides => parts_text(bytes, limit, |name| {
+            }
+            Self::Slides => {
                 name.starts_with("ppt/slides/slide")
                     || name.starts_with("ppt/notesSlides/")
                     || name == "docProps/core.xml"
-            }),
-            Self::Sheets => parts_text(bytes, limit, |name| {
+            }
+            Self::Sheets => {
                 name == "xl/sharedStrings.xml"
                     || name.starts_with("xl/worksheets/sheet")
                     || name == "docProps/core.xml"
-            }),
-            Self::OpenDocument => parts_text(bytes, limit, |name| {
-                name == "content.xml" || name == "meta.xml"
-            }),
-            Self::Epub => parts_text(bytes, limit, |name| {
+            }
+            Self::OpenDocument => name == "content.xml" || name == "meta.xml",
+            Self::Epub => {
                 name.ends_with(".xhtml") || name.ends_with(".html") || name.ends_with(".opf")
-            }),
+            }
         }
     }
+}
+
+fn is_description(name: &str) -> bool {
+    name == "docProps/core.xml" || name == "meta.xml" || name.ends_with(".opf")
 }
 
 fn blocks_text(blocks: &[Block]) -> String {
@@ -209,23 +221,21 @@ fn blocks_text(blocks: &[Block]) -> String {
     text
 }
 
-fn described(bytes: &[u8]) -> (Option<String>, Option<String>) {
-    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
-        return (None, None);
-    };
+fn described(bytes: &[u8]) -> Option<(Option<String>, Option<String>)> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).ok()?;
     let name = archive
         .file_names()
         .flatten()
-        .find(|name| name == "docProps/core.xml" || name == "meta.xml" || name.ends_with(".opf"));
+        .find(|name| is_description(name));
     let Some(name) = name.map(Cow::into_owned) else {
-        return (None, None);
+        return Some((None, None));
     };
     let mut xml = Vec::new();
     let read = archive
         .by_name(&name)
         .and_then(|part| Ok(part.take(MAX_PART_BYTES).read_to_end(&mut xml)?));
     if read.is_err() {
-        return (None, None);
+        return Some((None, None));
     }
     let field = |wanted: &[&[u8]]| {
         let mut reader = Reader::from_reader(xml.as_slice());
@@ -253,7 +263,7 @@ fn described(bytes: &[u8]) -> (Option<String>, Option<String>) {
             }
         }
     };
-    (field(&[b"title"]), field(&[b"creator", b"initial-creator"]))
+    Some((field(&[b"title"]), field(&[b"creator", b"initial-creator"])))
 }
 
 fn parts_text(bytes: Vec<u8>, limit: usize, wanted: impl Fn(&str) -> bool) -> String {

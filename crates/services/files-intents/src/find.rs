@@ -220,7 +220,6 @@ impl Files {
             .collect())
     }
 
-    /// The folders to look in: `within`, else those the caller may reach, else the home folder.
     pub fn roots(
         &self,
         within: Option<&Ref<File>>,

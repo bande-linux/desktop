@@ -371,17 +371,16 @@ pub fn document_text(bytes: Vec<u8>, limit: usize) -> String {
     Pdf::new(Arc::new(bytes)).map_or_else(|_| String::new(), |pdf| pdf_text(&pdf, limit))
 }
 
-/// What the PDF `bytes` says of itself, and at most about `limit` bytes of its text.
-pub fn pdf_document(bytes: Vec<u8>, limit: usize) -> DocumentFacts {
-    let Ok(pdf) = Pdf::new(Arc::new(bytes)) else {
-        return DocumentFacts::default();
-    };
+/// What the PDF `bytes` says of itself, and at most about `limit` bytes of its text; nothing
+/// when it is no PDF.
+pub fn pdf_document(bytes: Vec<u8>, limit: usize) -> Option<DocumentFacts> {
+    let pdf = Pdf::new(Arc::new(bytes)).ok()?;
     let detail = |wanted: &str| {
         details(&pdf)
             .into_iter()
             .find_map(|(key, value)| (key == wanted).then_some(value))
     };
-    DocumentFacts {
+    Some(DocumentFacts {
         text: pdf_text(&pdf, limit),
         title: detail("title"),
         author: detail("author"),
@@ -391,7 +390,7 @@ pub fn pdf_document(bytes: Vec<u8>, limit: usize) -> DocumentFacts {
             .into_iter()
             .map(|heading| (heading.level, heading.title))
             .collect(),
-    }
+    })
 }
 
 fn pdf_text(pdf: &Pdf, limit: usize) -> String {

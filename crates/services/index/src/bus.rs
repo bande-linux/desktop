@@ -64,10 +64,6 @@ struct Photos {
 
 #[zbus::interface(name = "org.bande.Search.Photos")]
 impl Photos {
-    /// The paths of at most `limit` photos below `within`, newest first, with when they were taken
-    /// in seconds since 1970 or the least number when that is not known: taken between the two
-    /// times of `taken` (seconds since 1970), with the words of `camera` and `lens` in theirs, and
-    /// within the first place of `near` (latitude, longitude and metres) when it has one.
     fn find(
         &self,
         within: String,

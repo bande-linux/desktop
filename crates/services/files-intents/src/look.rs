@@ -20,7 +20,6 @@ const ORIGIN: &str = "user.xdg.origin.url";
 const LONGEST_ORIGIN: usize = 8 << 10;
 const CHUNK: usize = 64 << 10;
 
-/// `text` cut at a character to at most `LIMIT` bytes, for what a file says of itself.
 pub fn shortened<const LIMIT: usize>(mut text: String) -> Text<LIMIT> {
     text.truncate(text.floor_char_boundary(LIMIT));
     Text(text)

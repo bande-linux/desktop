@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use bande_intents::{
@@ -7,7 +6,7 @@ use bande_intents::{
     Refusal, Row, RowKind, Store, Text, Undo, Wanted, Words,
 };
 use bande_l10n::tr;
-use bande_xdg::{DesktopEntry, Locale, applications, current_desktops, data_dirs};
+use bande_xdg::{Locale, applications, current_desktops, data_dirs};
 use jiff::Span;
 use zbus::blocking::Connection;
 use zbus::blocking::fdo::DBusProxy;
@@ -25,7 +24,6 @@ const PERCENT: f64 = 100.0;
 /// The players on the session bus.
 pub struct Players {
     connection: Connection,
-    apps: OnceLock<Vec<DesktopEntry>>,
 }
 
 /// One player, by the connection that has its name.
@@ -65,6 +63,10 @@ fn level(volume: f64) -> Level {
 
 fn none_open() -> Refusal {
     Refusal::not_found(tr!("No player is open"))
+}
+
+fn not_open() -> Refusal {
+    Refusal::not_found(tr!("That player is not open"))
 }
 
 fn cannot(playing: &Playing) -> Refusal {
@@ -133,20 +135,7 @@ impl Playing {
 
 impl Players {
     pub(crate) fn new(connection: Connection) -> Self {
-        Self {
-            connection,
-            apps: OnceLock::new(),
-        }
-    }
-
-    fn apps(&self) -> &[DesktopEntry] {
-        self.apps.get_or_init(|| {
-            applications(
-                &data_dirs(),
-                Locale::from_env().as_ref(),
-                &current_desktops(),
-            )
-        })
+        Self { connection }
     }
 
     fn app_of(&self, unique: &str) -> Option<String> {
@@ -154,7 +143,12 @@ impl Players {
         let process = bande_bus::connected_process(&self.connection, name)
             .inspect_err(|error| tracing::debug!("cannot tell whose player {unique} is: {error}"))
             .ok()??;
-        bande_xdg::find_app_for_process(self.apps(), Path::new("/proc"), process.pid)
+        let apps = applications(
+            &data_dirs(),
+            Locale::from_env().as_ref(),
+            &current_desktops(),
+        );
+        bande_xdg::find_app_for_process(&apps, Path::new("/proc"), process.pid)
             .map(|entry| entry.app_id().to_owned())
     }
 
@@ -199,12 +193,11 @@ impl Players {
     }
 
     fn found(&self, reference: &Ref<Player>, limits: &Limits) -> Result<Playing, Refusal> {
-        let missing = || Refusal::not_found(tr!("That player is not open"));
-        let unique = unique_of(reference).ok_or_else(missing)?;
+        let unique = unique_of(reference).ok_or_else(not_open)?;
         if !limits.covers(DOMAIN, reference.as_str()) || !self.uniques()?.contains(&unique) {
-            return Err(missing());
+            return Err(not_open());
         }
-        self.playing(unique).ok_or_else(missing)
+        self.playing(unique).ok_or_else(not_open)
     }
 
     fn chosen(&self, player: Option<&Ref<Player>>, limits: &Limits) -> Result<Playing, Refusal> {
@@ -223,7 +216,7 @@ impl Players {
 
     fn send(&self, order: &Order, job: &Job) -> Result<Done<()>, Refusal> {
         if !self.uniques()?.contains(&order.unique) {
-            return Err(Refusal::not_found(tr!("That player is not open")));
+            return Err(not_open());
         }
         if let Some(undo) = &order.undo {
             job.keep(undo.clone())?;
@@ -433,7 +426,15 @@ impl Perform<Players> for SetPosition {
         Ok(playing.plan(playing.effect(limits), summary, order))
     }
 
-    fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
+    fn perform(mut order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
+        if let Command::SetPosition {
+            track: None, from, ..
+        } = &mut order.command
+        {
+            *from = mpris::fetch(&owner.connection, &order.unique)
+                .and_then(|player| player.position_at(Instant::now()))
+                .ok_or_else(not_open)?;
+        }
         owner.send(&order, job)
     }
 }

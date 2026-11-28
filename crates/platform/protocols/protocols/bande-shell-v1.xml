@@ -152,8 +152,8 @@
       <description summary="bring one window forward">
         Shows, restores if minimized, raises and focuses the window whose
         ext_foreign_toplevel_handle_v1 identifier is given, as picking a window
-        from a status item's menu does. The shell learns the windows, their
-        titles and app ids through ext_foreign_toplevel_list_v1.
+        from the app's menus below a window's menu button does. The shell learns
+        the windows, their titles and app ids through ext_foreign_toplevel_list_v1.
       </description>
       <arg name="identifier" type="string"/>
     </request>

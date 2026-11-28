@@ -1095,9 +1095,7 @@ impl Shared {
     }
 
     fn was_interrupted(&self, plan: &str) -> bool {
-        let mut domains: Vec<&str> = self.entries.keys().map(|id| domain(id)).collect();
-        domains.dedup();
-        domains.into_iter().any(|of| {
+        self.performed_in().into_iter().any(|of| {
             self.with_receipts(of, |receipts| {
                 Ok(receipts.interrupted.iter().any(|it| it == plan))
             })
@@ -1487,7 +1485,7 @@ impl Shared {
         files.register(folder.into(), written, limits)
     }
 
-    fn receipts(&self, limits: &Limits, count: u32) -> Result<Vec<Dict>, Refusal> {
+    fn performed_in(&self) -> Vec<&str> {
         let mut domains: Vec<&str> = self
             .entries
             .iter()
@@ -1495,8 +1493,16 @@ impl Shared {
             .map(|(id, _)| domain(id))
             .collect();
         domains.dedup();
+        domains
+    }
+
+    fn receipts(&self, limits: &Limits, count: u32) -> Result<Vec<Dict>, Refusal> {
         let mut found: Vec<(u64, Dict)> = Vec::new();
-        for of in domains.into_iter().filter(|of| limits.grants(of)) {
+        for of in self
+            .performed_in()
+            .into_iter()
+            .filter(|of| limits.grants(of))
+        {
             self.with_receipts(of, |receipts| {
                 for receipt in receipts.all() {
                     let shown = receipts.find(&receipt.token).is_some()

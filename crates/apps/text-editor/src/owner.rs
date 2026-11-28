@@ -288,20 +288,24 @@ impl Documents {
                 "Writing this document back would lose part of it"
             )));
         }
+        let edit = match (edit, kind) {
+            (Edit::Append(body), Kind::Markdown) => Edit::Append(Rich {
+                text: format!("\n{}", markdown::write_sanitised(&body)),
+                ..Rich::default()
+            }),
+            (Edit::Append(body), Kind::Plain) => Edit::Append(Rich {
+                text: markdown::write_sanitised(&body),
+                ..Rich::default()
+            }),
+            (edit, _) => edit,
+        };
         let content = match loaded.rich.filter(|_| kind != Kind::Markdown) {
             Some(rich) => {
                 let (rich, count) = edit.apply(&rich);
                 (count > 0).then_some(Content::Rich(rich))
             }
             None => {
-                let source = match (&edit, kind) {
-                    (Edit::Append(body), Kind::Markdown) => Edit::Append(Rich {
-                        text: format!("\n{}", markdown::write_sanitised(body)),
-                        ..Rich::default()
-                    }),
-                    (edit, _) => edit.clone(),
-                };
-                let (text, count) = source.apply_plain(&loaded.text);
+                let (text, count) = edit.apply_plain(&loaded.text);
                 (count > 0).then(|| Content::Plain(Arc::new(text)))
             }
         };
@@ -371,7 +375,6 @@ impl Documents {
         }
     }
 
-    /// Makes the change where the document is: in the window that shows it, else on disk.
     fn placed(&self, editing: Editing) -> Result<Placed, Refusal> {
         let identity = editing.identity;
         let shared = Arc::new(Mutex::new(Some(editing)));
@@ -470,7 +473,7 @@ impl Perform<Documents> for Create {
             .map(|body| markdown::read_sanitised(&body.0))
             .unwrap_or_default();
         let content = match kind {
-            Kind::Plain => Content::Plain(Arc::new(body.text.clone())),
+            Kind::Plain => Content::Plain(Arc::new(markdown::write_sanitised(&body))),
             _ => Content::Rich(body),
         };
         let bytes =

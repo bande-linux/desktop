@@ -361,7 +361,6 @@ impl Files {
         }
     }
 
-    /// Writes `content` beside the file `replaced`, which Open gave, and puts it in its place.
     fn replace_with(
         &self,
         content: std::fs::File,

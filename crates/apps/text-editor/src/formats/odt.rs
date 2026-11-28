@@ -286,9 +286,32 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
     {
         reader.block(text, None, 0);
     }
+    let unread_parts = archive.file_names().any(|name| {
+        name.map_or(true, |name| {
+            name.starts_with("Pictures/") || name.starts_with("Object")
+        })
+    });
+    let unread = |xml: &str, marks: &[(&str, &str)]| {
+        Document::parse_with_options(xml, super::options()).map_or(true, |parsed| {
+            parsed.descendants().any(|node| {
+                marks
+                    .iter()
+                    .any(|&(namespace, name)| node.has_tag_name((namespace, name)))
+            })
+        })
+    };
+    let unread_marks = unread(
+        &content,
+        &[
+            (TEXT, "note"),
+            (TEXT, "tracked-changes"),
+            (OFFICE, "annotation"),
+        ],
+    ) || (!shared.is_empty()
+        && unread(&shared, &[(STYLE, "header"), (STYLE, "footer")]));
     Ok(Opened {
         rich: reader.builder.finish(),
-        lossy: reader.lossy,
+        lossy: reader.lossy || unread_parts || unread_marks,
     })
 }
 

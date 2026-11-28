@@ -11,6 +11,18 @@ use zip::write::SimpleFileOptions;
 use super::{Builder, MAX_NESTING, Opened, heading, heading_level, link, paragraphs, part, xml};
 
 const MAIN: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const UNREAD_PARTS: [&str; 9] = [
+    "word/header",
+    "word/footer",
+    "word/footnotes",
+    "word/endnotes",
+    "word/comments",
+    "word/media/",
+    "word/embeddings/",
+    "word/charts/",
+    "word/glossary/",
+];
+const UNREAD_MARKS: [&str; 5] = ["del", "moveFrom", "moveTo", "txbxContent", "object"];
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const BASE_HALF_POINTS: f32 = 22.0;
 const BASE_SIZE: f32 = 14.0;
@@ -317,9 +329,17 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
     {
         reader.body(body, 0);
     }
+    let unread_parts = archive.file_names().any(|name| {
+        name.map_or(true, |name| {
+            UNREAD_PARTS.iter().any(|unread| name.starts_with(unread))
+        })
+    });
+    let unread_marks = parsed.descendants().any(|node| {
+        node.tag_name().namespace() == Some(MAIN) && UNREAD_MARKS.contains(&node.tag_name().name())
+    });
     Ok(Opened {
         rich: reader.builder.finish(),
-        lossy: reader.lossy,
+        lossy: reader.lossy || unread_parts || unread_marks,
     })
 }
 

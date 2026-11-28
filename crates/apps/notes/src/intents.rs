@@ -150,6 +150,7 @@ pub struct PutBack {
     pub note: Ref<Note>,
     pub html: Text<MAX_NOTE_BYTES>,
     pub by_agent: bool,
+    pub written: Text<MAX_NOTE_BYTES>,
 }
 
 #[derive(Intent)]

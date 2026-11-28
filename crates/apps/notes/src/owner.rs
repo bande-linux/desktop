@@ -396,12 +396,9 @@ fn beside_window<T>(
 
 impl bande_intents::Store for Notes {
     fn look(&self, reference: &str, properties: &[String]) -> Result<String, Refusal> {
-        let token = Ref::<Note>::parse(reference)
-            .ok_or_else(no_note)?
-            .token()
-            .to_owned();
+        let note = Ref::<Note>::parse(reference).ok_or_else(no_note)?;
         let stored = self
-            .settled(&[], move |store| store.note_named(&token))?
+            .read(|store| store.note_named(note.token()))?
             .ok_or_else(no_note)?;
         let parts: Vec<String> = properties
             .iter()
@@ -677,7 +674,7 @@ enum Edit {
     First(Rich),
     Last(Rich),
     Parts(Option<String>, Option<Rich>),
-    Whole(Rich, bool),
+    Whole(Rich, bool, String),
 }
 
 impl Edit {
@@ -694,12 +691,21 @@ impl Edit {
                     None => titled,
                 }
             }
-            Self::Whole(rich, _) => rich.clone(),
+            Self::Whole(rich, ..) => rich.clone(),
         }
     }
 
     fn adds(&self) -> bool {
         matches!(self, Self::First(_) | Self::Last(_))
+    }
+
+    fn finds(&self, stored: &Stored) -> Result<(), Refusal> {
+        match self {
+            Self::Whole(_, _, written) if note::to_html(&stored.note.rich) != *written => {
+                Err(changed_since())
+            }
+            _ => Ok(()),
+        }
     }
 
     fn checked(&self, rich: &Rich) -> Result<(), Refusal> {
@@ -741,6 +747,7 @@ impl Notes {
         let folders = self.folders()?;
         let id = self.reach(&note, &folders, limits)?.id;
         let before = self.current(&note, id)?;
+        edit.finds(&before)?;
         edit.checked(&edit.of(&before.note.rich))?;
         let shown = self.shown(&before, &folders, limits);
         let mut rows = vec![Row::new(RowKind::Thing, tr!("Note"), shown.clone())];
@@ -787,10 +794,11 @@ impl Notes {
             if !edit.adds() && stored.note != before.note {
                 return Err(changed_since());
             }
+            edit.finds(&stored)?;
             job.still(&folders.effects([stored.folder]))?;
             let rich = edit.of(&stored.note.rich);
             let (by_agent, keeps) = match edit {
-                Edit::Whole(_, by_agent) => (by_agent, false),
+                Edit::Whole(_, by_agent, _) => (by_agent, false),
                 _ => (stored.note.by_agent || job.agent().is_some(), true),
             };
             if rich == stored.note.rich && by_agent == stored.note.by_agent {
@@ -801,6 +809,7 @@ impl Notes {
                 note: note.clone(),
                 html: note::to_html(&stored.note.rich).into(),
                 by_agent: stored.note.by_agent,
+                written: note::to_html(&rich).into(),
             })?
             .touching(&note, &WORDS[..1]);
             if keeps {
@@ -878,7 +887,7 @@ impl Perform<Notes> for PutBack {
     type Output = Note;
 
     fn prepare(self, owner: &Notes, limits: &Limits) -> Result<Plan<Edits>, Refusal> {
-        let edit = Edit::Whole(note::from_html(&self.html.0), self.by_agent);
+        let edit = Edit::Whole(note::from_html(&self.html.0), self.by_agent, self.written.0);
         owner.prepare_edit(self.note, edit, limits, |note| {
             tr!("Put back the earlier text of {note}", note = note)
         })

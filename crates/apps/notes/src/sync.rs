@@ -98,7 +98,7 @@ pub fn find_tree(session: &mut Session) -> Result<Option<Tree>> {
     }
 }
 
-fn mark_shared(session: &mut Session, folders: &mut [Found], own: &[&str]) -> Result<()> {
+fn mark_shared(session: &mut Session, folders: &mut [Found], login: &str) -> Result<()> {
     let namespaces = match session.namespaces() {
         Err(Error::Refused(_) | Error::Protocol(_)) => None,
         namespaces => Some(namespaces?),
@@ -107,7 +107,7 @@ fn mark_shared(session: &mut Session, folders: &mut [Found], own: &[&str]) -> Re
         folder.shared = namespaces
             .as_ref()
             .is_none_or(|namespaces| !namespaces.is_personal(&folder.path))
-            || session.is_shared(&folder.path, own)?;
+            || session.is_shared(&folder.path, login)?;
     }
     Ok(())
 }
@@ -129,12 +129,7 @@ pub fn sync_account(
     let Some(mut tree) = find_tree(session)? else {
         return Ok(None);
     };
-    let login = account.user.split('@').next().unwrap_or(&account.user);
-    mark_shared(
-        session,
-        &mut tree.folders,
-        &[&account.user, login, &account.email],
-    )?;
+    mark_shared(session, &mut tree.folders, &account.user)?;
     store.replace_folders(account.id, &tree.folders)?;
     let mut changed = false;
     for folder in store

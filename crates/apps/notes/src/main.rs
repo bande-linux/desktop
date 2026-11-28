@@ -2,6 +2,7 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Settings, View, WindowId};
 use bande_app_menu::{Entry, edit_submenu};
@@ -33,6 +34,7 @@ static INFO: Info = Info {
 
 const PROGRAM: &str = "/usr/bin/bande-notes";
 const NEW_NOTE: &str = "--new-note";
+const TRASH_LOOKED_AT: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn settings_window(appearance: Appearance) -> Box<dyn View> {
     Box::new(AccountsSettings::new(appearance))
@@ -46,6 +48,7 @@ struct Notes {
     store: PathBuf,
     inbox: Inbox<Event>,
     accounts: Vec<Account>,
+    old_trash_at: Instant,
 }
 
 impl Notes {
@@ -223,6 +226,7 @@ impl Program for Notes {
             store,
             inbox,
             accounts: Vec::new(),
+            old_trash_at: Instant::now(),
         };
         notes.reconcile(cx, None);
         notes.open(cx, arguments, Path::new(""));
@@ -334,6 +338,19 @@ impl Program for Notes {
             Owner::new(INFO.id, PROGRAM)
                 .with(owner::domain(Arc::new(OpenWindow(main_loop.clone())))),
         )
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        Some(self.old_trash_at)
+    }
+
+    fn tick(&mut self, cx: &mut Cx<Self>, now: Instant) {
+        self.old_trash_at = now + TRASH_LOOKED_AT;
+        match Store::open(&self.store).and_then(|store| store.forget_old_trash()) {
+            Ok(true) => Self::with_view(cx, NotesView::reload),
+            Ok(false) => {}
+            Err(error) => tracing::warn!("cannot empty the trash of old notes: {error}"),
+        }
     }
 
     fn sources(&self) -> Vec<BorrowedFd<'_>> {

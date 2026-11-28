@@ -250,11 +250,17 @@ impl Store {
             "INSERT OR IGNORE INTO folders (account, path, name) VALUES (?1, '', '')",
             [LOCAL],
         )?;
-        connection.execute(
+        Ok(Self { connection })
+    }
+
+    /// Forgets the notes that have been in the trash for longer than it keeps them, and tells
+    /// whether there were any.
+    pub fn forget_old_trash(&self) -> Result<bool> {
+        let forgotten = self.connection.execute(
             "DELETE FROM notes WHERE id IN (SELECT note FROM trash WHERE at < unixepoch() - ?1)",
             [TRASHED_FOR],
         )?;
-        Ok(Self { connection })
+        Ok(forgotten > 0)
     }
 
     /// Does all of `act` or nothing; within it, that is the outer one's business.

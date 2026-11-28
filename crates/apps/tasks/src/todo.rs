@@ -251,23 +251,15 @@ impl Todo {
         }));
     }
 
-    /// When each shown alert is due, for an alert at the due time when it has none.
+    /// When each of its alerts is due.
     pub fn alert_times(&self, local: &TimeZone) -> Vec<Timestamp> {
         let base = |from_end: bool| match from_end {
             true => self.due.as_ref().or(self.start.as_ref()),
             false => self.start.as_ref().or(self.due.as_ref()),
         };
-        let shown: Vec<&Alarm> = self.alarms.iter().filter(|it| it.is_shown()).collect();
-        if shown.is_empty() {
-            return self
-                .due
-                .iter()
-                .filter(|due| !due.is_date())
-                .map(|due| due.timestamp(local))
-                .collect();
-        }
-        shown
+        self.alarms
             .iter()
+            .filter(|alarm| alarm.is_shown())
             .filter_map(|alarm| match &alarm.trigger {
                 Trigger::Absolute(at) => Some(*at),
                 Trigger::Relative { offset, from_end } => {

@@ -593,9 +593,17 @@ impl TasksView {
             .iter()
             .map(|(found, task)| (*found, (*task).clone()))
             .collect();
-        tops.iter()
-            .map(|(found, task)| self.with_children(*found, task, &all, with_list, 0))
-            .collect()
+        let mut seen = HashSet::new();
+        let mut rows: Vec<Row> = tops
+            .iter()
+            .map(|(found, task)| self.with_children(*found, task, &all, with_list, &mut seen))
+            .collect();
+        for (found, task) in &all {
+            if !seen.contains(&task.todo.uid) {
+                rows.push(self.with_children(*found, task, &all, with_list, &mut seen));
+            }
+        }
+        rows
     }
 
     fn with_children(
@@ -604,20 +612,21 @@ impl TasksView {
         task: &TaskObject,
         all: &[(Found, TaskObject)],
         with_list: bool,
-        depth: usize,
+        seen: &mut HashSet<String>,
     ) -> Row {
+        seen.insert(task.todo.uid.clone());
         let row = self.row(found, task, with_list);
         if let Some(held) = Held::of(&self.library, found) {
             self.rows.push(held);
         }
-        let children: Vec<Row> = match depth < 8 {
-            true => all
-                .iter()
-                .filter(|(_, child)| child.todo.parent.as_deref() == Some(task.todo.uid.as_str()))
-                .map(|(at, child)| self.with_children(*at, child, all, with_list, depth + 1))
-                .collect(),
-            false => Vec::new(),
-        };
+        let mut children = Vec::new();
+        for (at, child) in all {
+            if child.todo.parent.as_deref() == Some(task.todo.uid.as_str())
+                && !seen.contains(&child.todo.uid)
+            {
+                children.push(self.with_children(*at, child, all, with_list, seen));
+            }
+        }
         match children.is_empty() {
             true => row,
             false => row.children(children),
@@ -1192,7 +1201,11 @@ impl TasksView {
                 notes.clone_into(&mut todo.description);
             }
             if let Some(due) = &due {
-                let alerts = todo.alerts_before();
+                let mut alerts = todo.alerts_before();
+                let timed = |due: &Option<Moment>| due.as_ref().is_some_and(|it| !it.is_date());
+                if alerts.is_empty() && timed(due) && !timed(&todo.due) {
+                    alerts.push(Duration::minutes(0));
+                }
                 todo.due.clone_from(due);
                 todo.set_alerts(&alerts);
             }

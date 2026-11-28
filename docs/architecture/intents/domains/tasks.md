@@ -28,8 +28,8 @@ A task is a `VTODO` (RFC 5545) on this computer or in a CalDAV collection that h
 keeps every property Tasks does not show. A resource that also holds an event is Calendar's, and is
 read-only here. `find` matches titles and notes; without `order` the soonest due come first, and
 those without a due date last. `done` is a completed or cancelled task; marking a repeating task
-done moves it to its next time instead. `alerts` are durations before it is due, and a task due at
-a time with none alerts then; Tasks shows them while it runs, and runs in the background while a
+done moves it to its next time instead. `alerts` are durations before it is due; a task made due
+at a time without `alerts` alerts then. Tasks shows them while it runs, and runs in the background while a
 task waits to alert. `trash` removes the subtasks (`RELATED-TO`) too. The order the person gives is
 `X-APPLE-SORT-ORDER`, which other CalDAV clients keep. A task that is being edited in the window is
 `Conflict`. A list is shared when its server names another owner or someone it is shared with, as

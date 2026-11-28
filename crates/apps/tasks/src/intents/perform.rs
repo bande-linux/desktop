@@ -267,7 +267,7 @@ impl Perform<Tasks> for Create {
     type Output = Task;
 
     fn prepare(self, owner: &Tasks, limits: &Limits) -> Result<Plan<New>, Refusal> {
-        let given = Given::of(Asked {
+        let mut given = Given::of(Asked {
             title: Some(self.title),
             due: self.due,
             starts: self.starts,
@@ -279,6 +279,9 @@ impl Perform<Tasks> for Create {
         })?;
         if given.title.as_deref().is_none_or(str::is_empty) {
             return Err(Refusal::invalid("title", vec![tr!("Milk")]));
+        }
+        if given.alerts.is_none() && given.due.as_ref().is_some_and(|due| !due.is_date()) {
+            given.alerts = Some(vec![Duration::minutes(0)]);
         }
         let (names, limits) = (Arc::clone(&owner.names), limits.clone());
         owner.read(move |library| {
@@ -344,6 +347,8 @@ pub struct Edit {
     given: Given,
     parent: Option<String>,
     to: Option<String>,
+    /// The tasks that are part of it, with their data before, which move with it.
+    subtasks: Vec<(String, String)>,
 }
 
 impl Edit {
@@ -419,6 +424,17 @@ impl Perform<Tasks> for Update {
                 earlier: library.lists[found.list].items[found.item].data.clone(),
                 given,
                 parent,
+                subtasks: match to {
+                    Some(_) => library
+                        .subtasks(found.list, &task.todo.uid)
+                        .into_iter()
+                        .filter_map(|at| {
+                            let uid = library.task(at)?.todo.uid.clone();
+                            Some((uid, library.lists[at.list].items[at.item].data.clone()))
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                },
                 to: to.map(|to| library.lists[to].info.id.clone()),
             };
             Ok(Plan {
@@ -444,12 +460,23 @@ impl Perform<Tasks> for Update {
             uid: edit.held.uid.clone(),
         };
         let task = owner.names.task(&after);
+        let moved: Vec<Ref<Task>> = std::iter::once(task.clone())
+            .chain(edit.subtasks.iter().map(|(uid, _)| {
+                owner.names.task(&Held {
+                    list: after.list.clone(),
+                    uid: uid.clone(),
+                })
+            }))
+            .collect();
+        let earlier = std::iter::once(&edit.earlier).chain(edit.subtasks.iter().map(|(_, it)| it));
         let undo = Undo::by(PutBack {
-            tasks: Refs(vec![task.clone()]),
-            earlier: List(vec![edit.earlier.as_str().into()]),
-            lists: List(vec![Ref::new(&edit.held.list)]),
-        })?
-        .touching(&task, &EVERYTHING);
+            tasks: Refs(moved.clone()),
+            earlier: List(earlier.map(|data| data.as_str().into()).collect()),
+            lists: List(vec![Ref::new(&edit.held.list); moved.len()]),
+        })?;
+        let undo = moved
+            .iter()
+            .fold(undo, |undo, task| undo.touching(task, &EVERYTHING));
         job.keep(undo.clone())?;
         let names = Arc::clone(&owner.names);
         let changed = owner
@@ -457,7 +484,16 @@ impl Perform<Tasks> for Update {
                 let mut found = edit.found(library)?;
                 if let Some(to) = &edit.to {
                     let index = library.list_index(to).ok_or_else(no_list)?;
-                    found = library.move_task(found, index).ok_or_else(conflict)?;
+                    library.hold();
+                    for (uid, _) in &edit.subtasks {
+                        let at = library.find(&edit.held.list, uid).ok_or_else(conflict)?;
+                        library.move_task(at, index).ok_or_else(conflict)?;
+                    }
+                    let from = library.find(&edit.held.list, &edit.held.uid);
+                    found = from
+                        .and_then(|from| library.move_task(from, index))
+                        .ok_or_else(conflict)?;
+                    library.write_held();
                 }
                 let mut task = library.task(found).ok_or_else(conflict)?.clone();
                 edit.given.write(&mut task.todo);

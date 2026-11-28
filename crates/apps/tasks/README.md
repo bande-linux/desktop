@@ -17,7 +17,7 @@ and in sync. Packaged as `bande-tasks`.
 - **Offline sync.** Every list is kept in `~/.local/share/bande-tasks` with its pending changes,
   as well as new and renamed lists, and sent when the network is back, every 15 minutes, after each
   change and on View ▸ Refresh; each sync also finds the lists made or removed elsewhere. It is
-  Calendar's sync (`bande_dav::sync_named`): `sync-collection` or etags, `If-None-Match: *` and
+  `bande-dav`'s sync (`bande_dav::sync_named`): `sync-collection` or etags, `If-None-Match: *` and
   `If-Match`. An edit that meets a task changed elsewhere is kept as a second task beside the
   server's version. A resource with an event as well as a to-do is Calendar's and read-only here;
   one with only an event is kept by its address alone.
@@ -31,7 +31,8 @@ and in sync. Packaged as `bande-tasks`.
   task beside them: title, done, due day and time, alert, repeats, priority, list, link and notes.
   What is typed is kept a second after typing stops, when another task is chosen, and when the
   window closes or Tasks quits. Search finds titles and notes in every list.
-- **Alerts.** A task's alerts, or its due time when it has none, are notifications that open it.
+- **Alerts.** A task's alerts are notifications that open it; a due time given to a task without
+  alerts brings an alert at that time, which Alert ▸ None turns off.
   Tasks runs in the background (`--background`, from its autostart entry) while a task waits to
   alert, and shows those it missed in the last day once.
 - **Intents.** The [tasks domain](../../../docs/architecture/intents/domains/tasks.md), served

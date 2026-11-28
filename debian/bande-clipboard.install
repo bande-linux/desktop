@@ -1,2 +1,3 @@
 debian/build/bin/bande-clipboard usr/bin/
+debian/build/intents/bande-clipboard/* usr/share/bande/intents/
 debian/build/l10n/development/bande-clipboard/* usr/share/bande/l10n/bande-clipboard/

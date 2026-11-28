@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,6 +17,14 @@ const TEXT_MIMES: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_S
 pub type Shared = Arc<Mutex<History>>;
 pub type Item = (u64, u64, String, Vec<String>);
 
+/// `text` as every plain-text type the clipboard offers.
+pub fn text_contents(text: &str) -> Contents {
+    TEXT_MIMES
+        .iter()
+        .map(|mime| ((*mime).to_owned(), text.as_bytes().to_vec()))
+        .collect()
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -33,6 +41,26 @@ pub struct ClipboardHistory {
     pub history: Shared,
     pub paste: Sender<Contents>,
     pub wake: UnixStream,
+}
+
+impl ClipboardHistory {
+    pub fn try_clone(&self) -> io::Result<Self> {
+        Ok(Self {
+            history: Arc::clone(&self.history),
+            paste: self.paste.clone(),
+            wake: self.wake.try_clone()?,
+        })
+    }
+
+    /// Gives `contents` to the daemon's loop, which offers it as the clipboard.
+    pub fn hand_over(&self, contents: Contents) -> io::Result<()> {
+        self.paste.send(contents).map_err(io::Error::other)?;
+        (&self.wake).write_all(&[1])
+    }
+}
+
+fn unsent(error: io::Error) -> zbus::fdo::Error {
+    zbus::fdo::Error::IOError(error.to_string())
 }
 
 async fn from_screen_sharing(
@@ -89,16 +117,11 @@ impl ClipboardHistory {
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no {mime} in item {id}")))
     }
 
-    fn paste(&mut self, id: u64) -> zbus::fdo::Result<()> {
+    fn paste(&self, id: u64) -> zbus::fdo::Result<()> {
         let contents = lock(&self.history)
             .promote(id, now())
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no item {id}")))?;
-        self.paste
-            .send(contents)
-            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-        self.wake
-            .write_all(&[1])
-            .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))
+        self.hand_over(contents).map_err(unsent)
     }
 
     async fn text(
@@ -115,27 +138,19 @@ impl ClipboardHistory {
     }
 
     async fn copy_text(
-        &mut self,
+        &self,
         text: String,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> zbus::fdo::Result<()> {
         from_screen_sharing(&header, connection).await?;
-        let contents: Contents = TEXT_MIMES
-            .iter()
-            .map(|mime| ((*mime).to_owned(), text.as_bytes().to_vec()))
-            .collect();
+        let contents = text_contents(&text);
         if !lock(&self.history).record(contents.clone(), now()) {
             return Err(zbus::fdo::Error::InvalidArgs(
                 "the text cannot be copied".into(),
             ));
         }
-        self.paste
-            .send(contents)
-            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
-        self.wake
-            .write_all(&[1])
-            .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))
+        self.hand_over(contents).map_err(unsent)
     }
 
     fn remove(&self, id: u64) {

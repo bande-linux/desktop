@@ -131,7 +131,7 @@ Search or a menu use it.
 | D13 | `devices`, `print`, `scanners` | D12 | `crates/libs/intents-devices`, its part of `crates/apps/settings` | M |
 | D14 | `session` | | `crates/libs/intents-session` | S |
 | D15 | `backups` | | `crates/libs/intents-backups` | M |
-| D16 | `notifications`, `clipboard` | | `crates/services/notify`, `crates/services/clipboard` | S |
+| D16 | `notifications`, `clipboard` | | `crates/services/notify`, `crates/services/notify-daemon`, `crates/services/clipboard` | S |
 | D17 | `users`, `reports` | C3, C4 | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
 | D19 | `sharing`, `screen` | C3, D17 | `crates/services/screen-sharing`, `crates/shell/screenshot`, its part of `crates/apps/settings` | M |

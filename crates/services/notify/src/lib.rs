@@ -343,12 +343,12 @@ impl NotificationServer {
         })
     }
 
-    pub fn apps(&self) -> Vec<App> {
-        self.shared.lock().center.apps().cloned().collect()
-    }
-
-    pub fn active(&self) -> Vec<Notification> {
-        self.shared.lock().center.notifications().cloned().collect()
+    /// The notifications and the apps' rules, for the intents the daemon serves.
+    pub fn notices(&self) -> Notices {
+        Notices {
+            connection: self.connection.clone(),
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     pub fn follow_focus_schedule(&self, center: &Connection) -> io::Result<()> {
@@ -378,6 +378,46 @@ impl NotificationServer {
             shared.update(|center| center.set_hide_previews(!shown));
         })
     }
+}
+
+/// The notifications and the apps' rules of a running [`NotificationServer`].
+#[derive(Clone)]
+pub struct Notices {
+    connection: Connection,
+    shared: Arc<Shared>,
+}
+
+impl Notices {
+    /// The notifications there are, with when each was made.
+    pub fn notifications(&self) -> Vec<(Notification, jiff::Timestamp)> {
+        let state = self.shared.lock();
+        state
+            .center
+            .notifications()
+            .filter_map(|notification| {
+                let made = state.center.made(notification.id)?;
+                Some((notification.clone(), made))
+            })
+            .collect()
+    }
+
+    /// Whether the person hid what notifications say.
+    pub fn hides_previews(&self) -> bool {
+        self.shared.lock().center.hides_previews()
+    }
+
+    /// Shows `notification` without a sound, as its app's rule says.
+    pub fn post(&self, notification: Notification) -> u32 {
+        let (id, new_app) = self.shared.update(|center| {
+            let known = center.apps().count();
+            let id = center.post(notification, Timeout::ServerDefault, alarm::now());
+            (id, center.apps().count() != known)
+        });
+        if new_app {
+            self.shared.remember_apps();
+        }
+        id
+    }
 
     pub fn dismiss(&self, id: u32) -> zbus::Result<bool> {
         let closed = self.shared.update(|center| center.close(id));
@@ -386,6 +426,16 @@ impl NotificationServer {
             zbus::block_on(emit_closed(&emitter, &[id], CloseReason::Dismissed));
         }
         Ok(closed)
+    }
+
+    pub fn apps(&self) -> Vec<App> {
+        self.shared.lock().center.apps().cloned().collect()
+    }
+
+    /// Gives `app` its rule, and remembers it when it is new.
+    pub fn set_rule(&self, app: App) {
+        self.shared.update(|center| center.remember(app));
+        self.shared.remember_apps();
     }
 }
 

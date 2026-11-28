@@ -1,0 +1,306 @@
+use bande_intents::{
+    Domain, Done, Effect, Intent, Job, Limits, Owner, Perform, Plan, Ref, Referent, Refusal, Row,
+    RowKind, Store, Text, Undo,
+};
+use bande_l10n::{text, tr, trn};
+use bande_notify::Urgency;
+use bande_notify::client::{NotificationsProxy, Request, notify};
+use zbus::blocking::Connection;
+
+use crate::bus::{BUS_NAME, ClipboardHistory, lock, now, text_contents};
+use crate::history::{Contents, text_of};
+
+const PROGRAM: &str = "/usr/bin/bande-clipboard";
+const TEXT_BYTES: usize = 1024 * 1024;
+const SHOWN_CHARACTERS: usize = 80;
+const PERSON_MOMENT: u64 = 60;
+
+/// An item of the clipboard history.
+pub struct Item;
+
+impl Referent for Item {
+    const TYPES: &'static [&'static str] = &["clipboard.item"];
+}
+
+/// Copy text, as if the person had copied it.
+#[derive(Intent)]
+#[intent(id = "clipboard.set", title = text!("Copy"), effects = [Change, Disrupt, Send], undo)]
+pub struct Set {
+    pub text: Text<TEXT_BYTES>,
+}
+
+#[derive(Intent)]
+#[intent(id = "clipboard.restore", title = text!("Copy"), effects = [Change, Disrupt, Send])]
+pub struct Restore {
+    pub item: Ref<Item>,
+}
+
+/// Forget what was copied, or what was copied longer ago than `older_than`.
+#[derive(Intent)]
+#[intent(id = "clipboard.delete", title = text!("Clear Clipboard History"), effects = [Disrupt])]
+pub struct Delete {
+    pub older_than: Option<jiff::Span>,
+}
+
+/// The clipboard the daemon offers, and what it remembers.
+pub struct Clipboard {
+    pasting: ClipboardHistory,
+    connection: Connection,
+}
+
+/// What is copied, and for which agent.
+pub struct Copy {
+    contents: Contents,
+    agent: Option<String>,
+    item: Option<u64>,
+}
+
+fn item(id: u64) -> Ref<Item> {
+    Ref::new(&format!("{id:x}"))
+}
+
+fn id_of(item: &Ref<Item>) -> Option<u64> {
+    u64::from_str_radix(item.token(), 16).ok()
+}
+
+fn shown(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+    match line.chars().count() > SHOWN_CHARACTERS || line.len() < text.trim_end().len() {
+        true => format!(
+            "{}…",
+            line.chars().take(SHOWN_CHARACTERS).collect::<String>()
+        ),
+        false => line.to_owned(),
+    }
+}
+
+fn one_line(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(char::is_control)
+}
+
+impl Clipboard {
+    fn shared(&self) -> Result<bool, Refusal> {
+        match NotificationsProxy::new(&self.connection).and_then(|center| center.get_presentation())
+        {
+            Ok((_, _, _, screen_shared, _)) => Ok(screen_shared),
+            Err(error) if bande_bus::is_unowned(&error) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn effect(&self, text: &str, limits: &Limits) -> Result<Effect, Refusal> {
+        if self.shared()? {
+            return Ok(Effect::Send);
+        }
+        let history = lock(&self.pasting.history);
+        let held = limits.agent().is_some()
+            && (history.is_concealed()
+                || history.copied_by_person_after(now().saturating_sub(PERSON_MOMENT)));
+        Ok(match held || !one_line(text) {
+            true => Effect::Disrupt,
+            false => Effect::Change,
+        })
+    }
+
+    fn plan(&self, text: &str, copy: Copy, limits: &Limits) -> Result<Plan<Copy>, Refusal> {
+        let effects = vec![self.effect(text, limits)?];
+        Ok(match copy.item {
+            Some(_) => Plan {
+                effects,
+                summary: tr!("Copy again what was copied before"),
+                rows: Vec::new(),
+                references: Vec::new(),
+                prepared: copy,
+            },
+            None => Plan {
+                effects,
+                summary: tr!("Copy “{text}”", text = shown(text)),
+                rows: vec![Row::new(RowKind::Text, tr!("Text"), text)],
+                references: Vec::new(),
+                prepared: copy,
+            },
+        })
+    }
+
+    fn copy(&self, copy: Copy) -> Result<(), Refusal> {
+        let mut history = lock(&self.pasting.history);
+        let contents = match copy.item {
+            Some(id) => history.promote(id, now()).ok_or_else(gone)?,
+            None => {
+                if !history.record(copy.contents.clone(), now()) {
+                    return Err(Refusal::failed(tr!("This cannot be copied")));
+                }
+                copy.contents
+            }
+        };
+        history.set_by_intent();
+        drop(history);
+        self.pasting
+            .hand_over(contents)
+            .map_err(|error| Refusal::failed(error.to_string()))?;
+        if let Some(agent) = copy.agent {
+            self.tell(&agent);
+        }
+        Ok(())
+    }
+
+    fn tell(&self, agent: &str) {
+        let summary = tr!("{agent} copied to the clipboard", agent = agent);
+        let told = notify(
+            &self.connection,
+            &Request {
+                app_name: agent,
+                replaces_id: 0,
+                app_icon: "",
+                summary: &summary,
+                body: "",
+                actions: &[],
+                urgency: Urgency::Low,
+                sound: None,
+                desktop_entry: None,
+            },
+        );
+        if let Err(error) = told {
+            tracing::warn!("cannot tell that {agent} copied: {error}");
+        }
+    }
+}
+
+fn gone() -> Refusal {
+    Refusal::not_found(tr!("That is no longer in the clipboard history"))
+}
+
+impl Store for Clipboard {
+    fn look(&self, reference: &str, _properties: &[String]) -> Result<String, Refusal> {
+        let id = Ref::<Item>::parse(reference)
+            .as_ref()
+            .and_then(id_of)
+            .ok_or_else(gone)?;
+        lock(&self.pasting.history)
+            .get(id)
+            .map(|entry| entry.copied.to_string())
+            .ok_or_else(gone)
+    }
+}
+
+impl Perform<Clipboard> for Set {
+    type Prepared = Copy;
+    type Output = ();
+
+    fn prepare(self, owner: &Clipboard, limits: &Limits) -> Result<Plan<Copy>, Refusal> {
+        let copy = Copy {
+            contents: text_contents(&self.text.0),
+            agent: limits.agent().map(str::to_owned),
+            item: None,
+        };
+        owner.plan(&self.text.0, copy, limits)
+    }
+
+    fn perform(copy: Copy, owner: &Clipboard, job: &Job) -> Result<Done<()>, Refusal> {
+        let earlier = lock(&owner.pasting.history).current().map(|entry| entry.id);
+        let undo = earlier
+            .map(|id| Undo::by(Restore { item: item(id) }))
+            .transpose()?;
+        if let Some(undo) = &undo {
+            job.keep(undo.clone())?;
+        }
+        owner.copy(copy)?;
+        Ok(match undo {
+            Some(undo) => Done::undone_by((), undo),
+            None => Done::new(()),
+        })
+    }
+}
+
+impl Perform<Clipboard> for Restore {
+    type Prepared = Copy;
+    type Output = ();
+
+    fn prepare(self, owner: &Clipboard, limits: &Limits) -> Result<Plan<Copy>, Refusal> {
+        let id = id_of(&self.item).ok_or_else(gone)?;
+        let contents = lock(&owner.pasting.history)
+            .get(id)
+            .map(|entry| entry.contents.clone())
+            .ok_or_else(gone)?;
+        let text = text_of(&contents).unwrap_or_default();
+        let copy = Copy {
+            contents,
+            agent: limits.agent().map(str::to_owned),
+            item: Some(id),
+        };
+        owner.plan(&text, copy, limits)
+    }
+
+    fn perform(copy: Copy, owner: &Clipboard, _job: &Job) -> Result<Done<()>, Refusal> {
+        owner.copy(copy)?;
+        Ok(Done::new(()))
+    }
+}
+
+impl Perform<Clipboard> for Delete {
+    type Prepared = Option<u64>;
+    type Output = ();
+
+    fn prepare(self, owner: &Clipboard, _limits: &Limits) -> Result<Plan<Option<u64>>, Refusal> {
+        let before = match self.older_than {
+            Some(span) => Some(
+                jiff::Zoned::now()
+                    .checked_sub(span.abs())
+                    .ok()
+                    .and_then(|then| u64::try_from(then.timestamp().as_second()).ok())
+                    .ok_or_else(|| Refusal::invalid("older_than", Vec::new()))?,
+            ),
+            None => None,
+        };
+        let count = lock(&owner.pasting.history)
+            .entries()
+            .iter()
+            .filter(|entry| before.is_none_or(|before| entry.copied < before))
+            .count();
+        Ok(Plan {
+            effects: vec![Effect::Disrupt],
+            summary: trn!(
+                "Forget {count} copied item",
+                "Forget {count} copied items",
+                count = count
+            ),
+            rows: vec![Row::new(RowKind::Count, tr!("Items"), count.to_string())],
+            references: Vec::new(),
+            prepared: before,
+        })
+    }
+
+    fn perform(before: Option<u64>, owner: &Clipboard, _job: &Job) -> Result<Done<()>, Refusal> {
+        let mut history = lock(&owner.pasting.history);
+        let doomed: Vec<u64> = history
+            .entries()
+            .iter()
+            .filter(|entry| before.is_none_or(|before| entry.copied < before))
+            .map(|entry| entry.id)
+            .collect();
+        for id in doomed {
+            history.remove(id);
+        }
+        Ok(Done::new(()))
+    }
+}
+
+/// The domain `clipboard`, over what the daemon offers; without it the owner only declares.
+pub fn intents(pasting: Option<ClipboardHistory>) -> Owner {
+    Owner::new(BUS_NAME, PROGRAM).with(
+        Domain::new(move |connection| {
+            let pasting = pasting
+                .as_ref()
+                .ok_or_else(|| Refusal::unavailable(tr!("The clipboard is not served here")))?
+                .try_clone()
+                .map_err(|error| Refusal::failed(error.to_string()))?;
+            Ok(Clipboard {
+                pasting,
+                connection: connection.clone(),
+            })
+        })
+        .perform::<Set>()
+        .private::<Restore>()
+        .perform::<Delete>(),
+    )
+}

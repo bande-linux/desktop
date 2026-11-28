@@ -750,10 +750,17 @@ name = "bande-clipboard"
 version = "0.2.0"
 dependencies = [
  "bande-bus",
+ "bande-cli",
+ "bande-intents",
+ "bande-l10n",
  "bande-log",
+ "bande-notify",
+ "bande-test-bus",
  "bande-xdg",
  "blocking",
+ "jiff",
  "rustix 1.1.6",
+ "tempfile",
  "tracing",
  "wayland-client",
  "wayland-protocols",
@@ -1584,11 +1591,28 @@ version = "0.2.0"
 dependencies = [
  "bande-bus",
  "bande-datetime",
- "bande-log",
  "bande-sound",
  "bande-test-bus",
  "jiff",
  "rustix 1.1.6",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-notify-daemon"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-cli",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-notify",
+ "bande-test-intents",
+ "bande-xdg",
+ "jiff",
+ "tempfile",
  "tracing",
  "zbus",
 ]

@@ -1,0 +1,43 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Copy"
+msgstr "Kopiera"
+
+msgid "Clear Clipboard History"
+msgstr "Rensa urklippshistoriken"
+
+msgid "Copy again what was copied before"
+msgstr "Kopiera det som kopierades tidigare igen"
+
+msgid "Copy “{text}”"
+msgstr "Kopiera ”{text}”"
+
+msgid "Text"
+msgstr "Text"
+
+msgid "This cannot be copied"
+msgstr "Det här går inte att kopiera"
+
+msgid "{agent} copied to the clipboard"
+msgstr "{agent} kopierade till urklipp"
+
+msgid "That is no longer in the clipboard history"
+msgstr "Det finns inte längre i urklippshistoriken"
+
+msgid "Forget {count} copied item"
+msgid_plural "Forget {count} copied items"
+msgstr[0] "Glöm {count} kopierat objekt"
+msgstr[1] "Glöm {count} kopierade objekt"
+
+msgid "Items"
+msgstr "Objekt"
+
+msgid "The clipboard is not served here"
+msgstr "Urklipp hanteras inte här"

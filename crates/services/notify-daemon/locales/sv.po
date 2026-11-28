@@ -1,0 +1,79 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Notification"
+msgstr "Notis"
+
+msgid "Notification Rule"
+msgstr "Notisregel"
+
+msgid "Find Notifications"
+msgstr "Hitta notiser"
+
+msgid "Find Notification Rules"
+msgstr "Hitta notisregler"
+
+msgid "Show Notification"
+msgstr "Visa notis"
+
+msgid "Change Notification Rule"
+msgstr "Ändra notisregel"
+
+msgid "Dismiss Notifications"
+msgstr "Stäng notiser"
+
+msgid "On"
+msgstr "På"
+
+msgid "Quiet"
+msgstr "Tyst"
+
+msgid "Off"
+msgstr "Av"
+
+msgid "There is no such app"
+msgstr "Det finns ingen sådan app"
+
+msgid "That notification has gone"
+msgstr "Den notisen finns inte längre"
+
+msgid "Notifications of {app}: {from} to {to}"
+msgstr "Notiser från {app}: {from} till {to}"
+
+msgid "App"
+msgstr "App"
+
+msgid "From"
+msgstr "Från"
+
+msgid "To"
+msgstr "Till"
+
+msgid "The notifications of {app} were changed by something else"
+msgstr "Notiserna från {app} ändrades av något annat"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Text"
+msgstr "Text"
+
+msgid "Show the notification “{title}”"
+msgstr "Visa notisen ”{title}”"
+
+msgid "Dismiss {count} notification"
+msgid_plural "Dismiss {count} notifications"
+msgstr[0] "Stäng {count} notis"
+msgstr[1] "Stäng {count} notiser"
+
+msgid "Notifications"
+msgstr "Notiser"
+
+msgid "The notifications are not served here"
+msgstr "Notiserna hanteras inte här"

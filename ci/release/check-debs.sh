@@ -136,6 +136,7 @@ test -x "$root/usr/libexec/bande-secrets"
 test -x "$root/usr/libexec/bande-secrets-prompt"
 grep -qx 'ListenStream=%t/bande-secrets/pam' "$root/usr/lib/systemd/user/bande-secrets.socket"
 grep -qx 'Type=exec' "$root/usr/lib/systemd/user/bande-secrets.service"
+grep -qx 'RefuseManualStop=yes' "$root/usr/lib/systemd/user/bande-secrets.service" "$root/usr/lib/systemd/user/bande-secrets.socket"
 field bande-secrets Provides | grep -qw org.freedesktop.secrets
 grep -qx 'WantedBy=bande-session.target' "$root/usr/lib/systemd/user/bande-secrets.service"
 [ -z "$(field bande-secrets Conflicts)" ]

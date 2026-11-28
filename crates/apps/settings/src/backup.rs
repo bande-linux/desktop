@@ -1,4 +1,5 @@
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use bande_l10n::{text, tr, trn};
@@ -164,12 +165,27 @@ fn send_disks(proxy: &BackupProxy<'_>, updates: &Updates) -> zbus::Result<()> {
     Ok(())
 }
 
-fn start_following(system: &Connection, updates: &Updates, commands: Sender<BackupCommand>) {
+type Known = Arc<Mutex<Option<Status>>>;
+
+fn remember(known: &Known, status: Option<Status>) {
+    *known.lock().unwrap_or_else(PoisonError::into_inner) = status;
+}
+
+fn start_following(
+    system: &Connection,
+    updates: &Updates,
+    commands: Sender<BackupCommand>,
+    known: Known,
+) {
     let statuses = updates.clone();
     let followed = follow_status(system, move |status| match status {
-        Ok(status) => statuses.send(Update::Backup(BackupUpdate::Status(status))),
+        Ok(status) => {
+            remember(&known, Some(status.clone()));
+            statuses.send(Update::Backup(BackupUpdate::Status(status)))
+        }
         Err(error) => {
             tracing::debug!("cannot read the backup status: {error}");
+            remember(&known, None);
             statuses.send(Update::Backup(BackupUpdate::Absent))
         }
     });
@@ -205,19 +221,22 @@ pub fn follow_backup(
     let again = sender.clone();
     spawn("backup", move || {
         let mut following = false;
+        let known = Known::default();
         while let Ok(command) = receiver.recv() {
             if !following {
                 following = true;
-                start_following(&following_bus, &updates, again.clone());
+                start_following(&following_bus, &updates, again.clone(), Arc::clone(&known));
             }
-            let outcome = BackupProxy::new(&system).and_then(|proxy| {
-                run_one(&proxy, &session, &updates, command.clone()).inspect_err(|_| {
-                    if let Ok(status) = proxy.status() {
-                        updates.send(Update::Backup(BackupUpdate::Status(status)));
-                    }
-                })
-            });
+            let outcome = BackupProxy::new(&system)
+                .and_then(|proxy| run_one(&proxy, &session, &updates, command.clone()));
             if let Err(error) = outcome {
+                let read = BackupProxy::new(&system).and_then(|proxy| proxy.status());
+                let status = read
+                    .ok()
+                    .or_else(|| known.lock().unwrap_or_else(PoisonError::into_inner).clone());
+                if let Some(status) = status {
+                    updates.send(Update::Backup(BackupUpdate::Status(status)));
+                }
                 updates.send(pane_failed(
                     PaneId::Backup,
                     text!("Couldn’t make this change."),

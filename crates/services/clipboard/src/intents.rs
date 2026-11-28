@@ -16,7 +16,6 @@ const SHOWN_CHARACTERS: usize = 80;
 const PERSON_MOMENT: u64 = 60;
 const HELD: &str = "held";
 
-/// An item of the clipboard history.
 pub struct Item;
 
 impl Referent for Item {
@@ -43,13 +42,11 @@ pub struct Delete {
     pub older_than: Option<jiff::Span>,
 }
 
-/// The clipboard the daemon offers, and what it remembers.
 pub struct Clipboard {
     pasting: ClipboardHistory,
     connection: Connection,
 }
 
-/// What is copied, and for which agent.
 pub struct Copy {
     contents: Contents,
     agent: Option<String>,
@@ -205,7 +202,10 @@ impl Perform<Clipboard> for Set {
     }
 
     fn perform(copy: Copy, owner: &Clipboard, job: &Job) -> Result<Done<()>, Refusal> {
-        let earlier = lock(&owner.pasting.history).current().map(|entry| entry.id);
+        let earlier = lock(&owner.pasting.history)
+            .current()
+            .filter(|entry| text_of(&entry.contents) != text_of(&copy.contents))
+            .map(|entry| entry.id);
         let undo = earlier
             .map(|id| Undo::by(Restore { item: item(id) }))
             .transpose()?;
@@ -286,10 +286,6 @@ impl Perform<Clipboard> for Delete {
             .filter(|entry| before.is_none_or(|before| entry.copied < before))
             .map(|entry| entry.id)
             .collect();
-        let held = history.current().map(|entry| entry.id);
-        if held.is_some_and(|held| doomed.contains(&held)) {
-            history.conceal();
-        }
         for id in doomed {
             history.remove(id);
         }

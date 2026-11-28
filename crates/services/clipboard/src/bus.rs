@@ -17,7 +17,6 @@ const TEXT_MIMES: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_S
 pub type Shared = Arc<Mutex<History>>;
 pub type Item = (u64, u64, String, Vec<String>);
 
-/// `text` as every plain-text type the clipboard offers.
 pub fn text_contents(text: &str) -> Contents {
     TEXT_MIMES
         .iter()

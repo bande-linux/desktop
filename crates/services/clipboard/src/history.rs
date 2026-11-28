@@ -224,6 +224,9 @@ impl History {
     }
 
     pub fn remove(&mut self, id: u64) -> bool {
+        if self.entries.first().is_some_and(|entry| entry.id == id) {
+            self.conceal();
+        }
         let before = self.entries.len();
         self.entries.retain(|entry| entry.id != id);
         if let Some(path) = self.path(id) {

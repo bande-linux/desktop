@@ -18,14 +18,12 @@ const DOMAIN: &str = "notifications";
 const PERSON: &str = "Bande";
 const RULE: &str = "rule";
 
-/// The notifications of the running daemon, and the rules it keeps.
 pub struct Delivered {
     notices: Notices,
     started: String,
     made_by: Mutex<BTreeMap<u32, String>>,
 }
 
-/// A rule as Perform writes it, and as it must still be.
 pub struct RuleChange {
     app: App,
     before: AppRule,
@@ -110,7 +108,6 @@ impl Delivered {
         self.made_by.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The installed app `app` names, with its rule.
     fn installed(&self, app: &Ref<intents::App>) -> Result<App, Refusal> {
         let group = app.token();
         if Self::app_of(group).is_none() {
@@ -537,7 +534,6 @@ impl Perform<Delivered> for Dismiss {
     }
 }
 
-/// The domain `notifications`, over the daemon's notices once they are there.
 pub fn notifications(notices: Arc<OnceLock<Notices>>) -> Domain<Delivered> {
     Domain::new(move |_connection| {
         notices

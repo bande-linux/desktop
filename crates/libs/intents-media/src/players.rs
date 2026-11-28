@@ -430,11 +430,14 @@ impl Perform<Players> for SetVolume {
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
+        let &Command::Volume(wanted) = &order.command else {
+            return Err(cannot(order.player.clone()));
+        };
         let reference = reference_of(&order.unique);
         let undo = owner
             .now(&order)?
             .volume
-            .filter(|volume| percent(*volume) <= PERCENT)
+            .filter(|volume| percent(*volume) <= PERCENT && level(*volume) != level(wanted))
             .map(|volume| {
                 Undo::by(SetVolume {
                     player: Some(reference.clone()),
@@ -443,9 +446,6 @@ impl Perform<Players> for SetVolume {
                 .map(|undo| undo.touching(&reference, &[LEVEL]))
             })
             .transpose()?;
-        let &Command::Volume(wanted) = &order.command else {
-            return Err(cannot(order.player.clone()));
-        };
         let done = owner.send(&order, undo, job)?;
         let until = Instant::now() + SETTLING;
         while Instant::now() < until {

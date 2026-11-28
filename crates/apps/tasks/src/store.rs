@@ -473,9 +473,13 @@ impl Library {
         self.save_accounts();
     }
 
+    /// Renames and colours a list, as a change to send for a list on a server.
     pub fn rename_list(&mut self, index: usize, name: &str, colour: &str) {
         if let Some(list) = self.lists.get_mut(index) {
             (list.info.name, list.info.colour) = (name.to_owned(), colour.to_owned());
+            if list.info.url.is_some() {
+                list.info.unsent.get_or_insert(Unsent::Rename);
+            }
             self.save(index);
         }
     }

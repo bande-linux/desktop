@@ -157,6 +157,18 @@ pub fn list_name(library: &Library, info: &ListInfo) -> String {
     }
 }
 
+pub(super) fn list_thing(library: &Library, index: usize) -> TaskList {
+    let info = &library.lists[index].info;
+    let name = Name::new(&list_name(library, info));
+    TaskList {
+        reference: list_ref(info),
+        title: name.clone(),
+        name: Some(name),
+        colour: Some(Text::from(info.colour.as_str())),
+        shared: Some(info.shared),
+    }
+}
+
 /// What writing in a list causes.
 pub(super) fn effects(info: &ListInfo) -> Vec<Effect> {
     vec![match info.shared {
@@ -166,7 +178,7 @@ pub(super) fn effects(info: &ListInfo) -> Vec<Effect> {
 }
 
 /// What a task is called in a sentence.
-pub(super) fn named(todo: &Todo) -> String {
+pub fn named(todo: &Todo) -> String {
     match todo.summary.trim() {
         "" => tr!("New Task"),
         title => title.to_owned(),
@@ -469,17 +481,6 @@ impl Describe<TaskList> for Tasks {
         limits: &Limits,
     ) -> Result<TaskList, Refusal> {
         let (list, limits) = (list.clone(), limits.clone());
-        self.read(move |library| {
-            let index = list_of(library, &list, &limits)?;
-            let info = &library.lists[index].info;
-            let name = Name::new(&list_name(library, info));
-            Ok(TaskList {
-                reference: list_ref(info),
-                title: name.clone(),
-                name: Some(name),
-                colour: Some(Text::from(info.colour.as_str())),
-                shared: Some(info.shared),
-            })
-        })
+        self.read(move |library| Ok(list_thing(library, list_of(library, &list, &limits)?)))
     }
 }

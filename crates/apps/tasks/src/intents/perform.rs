@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use bande_datetime::DateFormats;
 use bande_dav::new_uid;
 use bande_icalendar::{Duration, Moment, Rule, Zones};
 use bande_intents::{
@@ -16,11 +17,11 @@ use super::declared::{
     Trash, Update, UpdateList,
 };
 use super::store::{
-    Held, Names, Tasks, conflict, covers, effects, kept, list_name, list_of, list_ref, meaning,
+    Held, Names, Tasks, conflict, covers, effects, kept, list_name, list_of, list_thing, meaning,
     named, no_list, no_task, task_at, thing,
 };
 use super::todo_priority;
-use crate::store::{COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo, Unsent};
+use crate::store::{COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo};
 use crate::todo::{TaskObject, Todo};
 
 pub(super) const EVERYTHING: [&str; 11] = [
@@ -115,10 +116,30 @@ impl Given {
         })
     }
 
+    /// Refuses alerts for a task that would have no day to count them from.
+    fn has_a_day(&self, todo: Option<&Todo>) -> Result<(), Refusal> {
+        let alerting = self
+            .alerts
+            .as_ref()
+            .is_some_and(|alerts| !alerts.is_empty());
+        let day = self.due.is_some()
+            || self.starts.is_some()
+            || todo.is_some_and(|todo| todo.due.is_some() || todo.start.is_some());
+        match alerting && !day {
+            true => Err(Refusal::invalid("due", vec![tr!("a day it is due")])),
+            false => Ok(()),
+        }
+    }
+
     fn write(&self, todo: &mut Todo) {
         if let Some(title) = &self.title {
             title.clone_into(&mut todo.summary);
         }
+        let timed = |due: Option<&Moment>| due.is_some_and(|due| !due.is_date());
+        let alert_when_due = self.alerts.is_none()
+            && timed(self.due.as_ref())
+            && !timed(todo.due.as_ref())
+            && todo.alerts_before().is_empty();
         if let Some(due) = &self.due {
             todo.due = Some(due.clone());
         }
@@ -140,10 +161,20 @@ impl Given {
         if let Some(alerts) = &self.alerts {
             todo.set_alerts(alerts);
         }
+        if alert_when_due {
+            todo.set_alerts(&[Duration::minutes(0)]);
+        }
     }
 
     fn rows(&self) -> Vec<Row> {
-        let shown = |moment: &Moment| moment.value_text();
+        let (formats, local) = (DateFormats::from_env(), bande_datetime::local_zone());
+        let shown = |moment: &Moment| {
+            let at = moment.to_zoned(&local);
+            match moment.is_date() {
+                true => formats.date(&at, true),
+                false => formats.date_time(&at, true),
+            }
+        };
         let alerts = |alerts: &Vec<Duration>| match alerts.is_empty() {
             true => tr!("None"),
             false => alerts
@@ -267,7 +298,7 @@ impl Perform<Tasks> for Create {
     type Output = Task;
 
     fn prepare(self, owner: &Tasks, limits: &Limits) -> Result<Plan<New>, Refusal> {
-        let mut given = Given::of(Asked {
+        let given = Given::of(Asked {
             title: Some(self.title),
             due: self.due,
             starts: self.starts,
@@ -280,9 +311,7 @@ impl Perform<Tasks> for Create {
         if given.title.as_deref().is_none_or(str::is_empty) {
             return Err(Refusal::invalid("title", vec![tr!("Milk")]));
         }
-        if given.alerts.is_none() && given.due.as_ref().is_some_and(|due| !due.is_date()) {
-            given.alerts = Some(vec![Duration::minutes(0)]);
-        }
+        given.has_a_day(None)?;
         let (names, limits) = (Arc::clone(&owner.names), limits.clone());
         owner.read(move |library| {
             let index = in_list(library, self.list.as_ref(), &limits)?;
@@ -348,7 +377,7 @@ pub struct Edit {
     parent: Option<String>,
     to: Option<String>,
     /// The tasks that are part of it, with their data before, which move with it.
-    subtasks: Vec<(String, String)>,
+    subtasks: Vec<Each>,
 }
 
 impl Edit {
@@ -408,6 +437,7 @@ impl Perform<Tasks> for Update {
                 &limits,
             )?;
             let task = library.task(found).ok_or_else(no_task)?;
+            given.has_a_day(Some(&task.todo))?;
             let moving = match to {
                 Some(_) => library.subtasks(found.list, &task.todo.uid),
                 None => Vec::new(),
@@ -433,10 +463,7 @@ impl Perform<Tasks> for Update {
                 parent,
                 subtasks: moving
                     .into_iter()
-                    .filter_map(|at| {
-                        let uid = library.task(at)?.todo.uid.clone();
-                        Some((uid, library.lists[at.list].items[at.item].data.clone()))
-                    })
+                    .filter_map(|at| each(library, at))
                     .collect(),
                 to: to.map(|to| library.lists[to].info.id.clone()),
             };
@@ -464,14 +491,15 @@ impl Perform<Tasks> for Update {
         };
         let task = owner.names.task(&after);
         let moved: Vec<Ref<Task>> = std::iter::once(task.clone())
-            .chain(edit.subtasks.iter().map(|(uid, _)| {
+            .chain(edit.subtasks.iter().map(|each| {
                 owner.names.task(&Held {
                     list: after.list.clone(),
-                    uid: uid.clone(),
+                    uid: each.held.uid.clone(),
                 })
             }))
             .collect();
-        let earlier = std::iter::once(&edit.earlier).chain(edit.subtasks.iter().map(|(_, it)| it));
+        let earlier =
+            std::iter::once(&edit.earlier).chain(edit.subtasks.iter().map(|each| &each.earlier));
         let undo = Undo::by(PutBack {
             tasks: Refs(moved.clone()),
             earlier: List(earlier.map(|data| data.as_str().into()).collect()),
@@ -482,14 +510,18 @@ impl Perform<Tasks> for Update {
             .fold(undo, |undo, task| undo.touching(task, &EVERYTHING));
         job.keep(undo.clone())?;
         let names = Arc::clone(&owner.names);
+        let held = std::iter::once(&edit.held)
+            .chain(edit.subtasks.iter().map(|each| &each.held))
+            .cloned()
+            .collect();
         let changed = owner
-            .change(vec![edit.held.clone()], move |library| {
+            .change(held, move |library| {
                 let mut found = edit.found(library)?;
                 if let Some(to) = &edit.to {
                     let index = library.list_index(to).ok_or_else(no_list)?;
                     library.hold();
-                    for (uid, _) in &edit.subtasks {
-                        let at = library.find(&edit.held.list, uid).ok_or_else(conflict)?;
+                    for each in &edit.subtasks {
+                        let at = current(library, each)?;
                         library.move_task(at, index).ok_or_else(conflict)?;
                     }
                     let from = library.find(&edit.held.list, &edit.held.uid);
@@ -1017,18 +1049,6 @@ impl Perform<Tasks> for Open {
     }
 }
 
-fn list_thing(library: &Library, index: usize) -> TaskList {
-    let info = &library.lists[index].info;
-    let name = bande_intents::Name::new(&list_name(library, info));
-    TaskList {
-        reference: list_ref(info),
-        title: name.clone(),
-        name: Some(name),
-        colour: Some(Text::from(info.colour.as_str())),
-        shared: Some(info.shared),
-    }
-}
-
 fn no_name() -> Refusal {
     Refusal::invalid("name", vec![tr!("Shopping")])
 }
@@ -1185,13 +1205,6 @@ impl Perform<Tasks> for UpdateList {
         let changed = owner.change(Vec::new(), move |library| {
             let index = library.list_index(&id).ok_or_else(no_list)?;
             library.rename_list(index, &name, &colour);
-            if library.lists[index].info.url.is_some() {
-                library.lists[index]
-                    .info
-                    .unsent
-                    .get_or_insert(Unsent::Rename);
-                library.save(index);
-            }
             Ok(list_thing(library, index))
         })?;
         Ok(Done::undone_by(changed, undo))

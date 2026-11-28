@@ -12,7 +12,7 @@ use declared::{
     Create, CreateList, Find, FindList, Get, Open, Priority, PutBack, RemoveList, Restore, SetDone,
     Task, Trash, Update, UpdateList,
 };
-pub use store::{Held, Names, Program, TASK, Work, list_name};
+pub use store::{Held, Names, Program, TASK, Work, list_name, named};
 
 use crate::todo;
 use store::Tasks;

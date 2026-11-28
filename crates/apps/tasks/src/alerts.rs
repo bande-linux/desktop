@@ -10,7 +10,7 @@ use jiff::{SignedDuration, Timestamp};
 use zbus::blocking::Connection;
 use zbus::zvariant::Value;
 
-use crate::intents::Held;
+use crate::intents::{Held, named};
 use crate::store::{Library, data_dir};
 
 const APP_ID: &str = "org.bande.Tasks";
@@ -51,7 +51,7 @@ pub fn due_between(
                     Some(Due {
                         held: held.clone()?,
                         at,
-                        title: task.todo.summary.clone(),
+                        title: named(&task.todo),
                         due: task.todo.due.as_ref().map(|due| due.to_zoned(local)),
                         all_day: task.todo.due.as_ref().is_some_and(|due| due.is_date()),
                     })
@@ -169,10 +169,7 @@ impl Notices {
             (Some(at), false) => tr!("Due {time}", time = formats.clock(at)),
             (None, _) => String::new(),
         };
-        let title = match due.title.trim() {
-            "" => tr!("New Task"),
-            title => title.to_owned(),
-        };
+        let title = due.title.clone();
         let outbox = self.inbox.outbox();
         in_background("alert", move || match show(&title, &body) {
             Ok(id) => {

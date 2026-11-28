@@ -22,7 +22,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-use crate::intents::{Held, list_name, priority_title};
+use crate::intents::{Held, list_name, named, priority_title};
 use crate::store::{AccountKind, COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo, Unsent};
 use crate::todo::{Priority, TaskObject, Todo};
 use crate::worker::{Job, SignedIn};
@@ -256,6 +256,26 @@ fn dot(colour: Color) -> Option<Image> {
         colour.r, colour.g, colour.b
     );
     Image::from_svg(svg.as_bytes(), DOT_PIXELS, DOT_PIXELS)
+}
+
+/// A due time an alert can still reach, for a task due on a day or not at all: nine in the
+/// morning of that day, or of today, or the next hour when that has passed.
+fn alert_due(due: Option<&Moment>, now: &Zoned) -> Option<Moment> {
+    let day = due.map_or(now.date(), Moment::date);
+    let morning = day.at(9, 0, 0, 0).to_zoned(now.time_zone().clone()).ok()?;
+    let at = match morning > *now {
+        true => morning,
+        false => now
+            .with()
+            .minute(0)
+            .second(0)
+            .subsec_nanosecond(0)
+            .build()
+            .ok()?
+            .checked_add(jiff::Span::new().hours(1))
+            .ok()?,
+    };
+    Some(Moment::in_zone(at))
 }
 
 fn priority_marks(priority: Priority) -> &'static str {
@@ -523,14 +543,7 @@ impl TasksView {
             true => "✓",
             false => "○",
         };
-        let title = format!(
-            "{}{}",
-            priority_marks(todo.priority),
-            match todo.summary.trim() {
-                "" => tr!("New Task"),
-                title => title.to_owned(),
-            }
-        );
+        let title = format!("{}{}", priority_marks(todo.priority), named(todo));
         let due = todo
             .due
             .as_ref()
@@ -1580,10 +1593,11 @@ impl TasksView {
                 };
                 let before: Vec<Duration> =
                     minutes.iter().map(|it| Duration::minutes(*it)).collect();
-                let today = Moment::Date(Zoned::now().with_time_zone(self.zone.clone()).date());
+                let now = Zoned::now().with_time_zone(self.zone.clone());
                 self.change(&held, |todo| {
-                    if !before.is_empty() && todo.due.is_none() && todo.start.is_none() {
-                        todo.due = Some(today);
+                    let timed = todo.due.as_ref().is_some_and(|due| !due.is_date());
+                    if !before.is_empty() && !timed {
+                        todo.due = alert_due(todo.due.as_ref(), &now).or(todo.due.take());
                     }
                     todo.set_alerts(&before);
                 });
@@ -1812,13 +1826,6 @@ impl TasksView {
                 {
                     let colour = self.library.lists[list].info.colour.clone();
                     self.library.rename_list(list, &name, &colour);
-                    if self.library.lists[list].info.url.is_some() {
-                        self.library.lists[list]
-                            .info
-                            .unsent
-                            .get_or_insert(Unsent::Rename);
-                        self.library.save(list);
-                    }
                     self.after_change(list);
                 }
             }

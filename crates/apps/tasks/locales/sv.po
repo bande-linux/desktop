@@ -16,9 +16,6 @@ msgstr "Förfaller {day}"
 msgid "Due {time}"
 msgstr "Förfaller {time}"
 
-msgid "New Task"
-msgstr "Ny uppgift"
-
 msgid "Task"
 msgstr "Uppgift"
 
@@ -81,6 +78,9 @@ msgstr "Hög"
 
 msgid "The list “{list}” cannot be changed"
 msgstr "Listan ”{list}” kan inte ändras"
+
+msgid "a day it is due"
+msgstr "en dag den förfaller"
 
 msgid "{length} before"
 msgstr "{length} före"
@@ -199,6 +199,9 @@ msgstr "Det finns ingen sådan lista"
 
 msgid "The task was changed by something else"
 msgstr "Uppgiften ändrades av något annat"
+
+msgid "New Task"
+msgstr "Ny uppgift"
 
 msgid "Tasks is closing"
 msgstr "Uppgifter stängs"

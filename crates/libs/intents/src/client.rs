@@ -440,7 +440,7 @@ impl Client {
     /// Undoes `receipt`, with its owner found in `manifests`.
     pub fn undo(&self, manifests: &Manifests, receipt: &str) -> Result<String, Refusal> {
         let owner = manifests
-            .serving(receipt)
+            .performing(receipt)
             .ok_or_else(|| Refusal::not_found(bande_l10n::tr!("There is nothing to undo")))?;
         let prepared = self.prepare_undo(&owner.bus, receipt)?;
         let summary = prepared.summary.clone();

@@ -1488,7 +1488,12 @@ impl Shared {
     }
 
     fn receipts(&self, limits: &Limits, count: u32) -> Result<Vec<Dict>, Refusal> {
-        let mut domains: Vec<&str> = self.entries.keys().map(|id| domain(id)).collect();
+        let mut domains: Vec<&str> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.preparer.is_some())
+            .map(|(id, _)| domain(id))
+            .collect();
         domains.dedup();
         let mut found: Vec<(u64, Dict)> = Vec::new();
         for of in domains.into_iter().filter(|of| limits.grants(of)) {

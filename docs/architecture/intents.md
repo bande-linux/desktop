@@ -525,7 +525,8 @@ routines.
   the broker. **A receipt belongs to the person**: any of their programs may prepare its undo. It
   has `receipt` (`<domain>:<token>`), `intent` (the one performed), `summary`, `references`, `made`
   (seconds), `agent`, and is stored with its undo and a digest of what was left, mode 0600, for a
-  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. One that a newer build
+  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. They are kept by the
+  program that performs in the domain, not by one that only finds or gets there. One that a newer build
   cannot read is `Expired`. `Receipts` gives the newest first. A finished job can be read until its
   caller leaves the bus, at most ten minutes.
 - A caller whose `ProcessFD` shows another mount namespace, or a `/.flatpak-info`, is refused; the

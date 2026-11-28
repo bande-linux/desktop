@@ -247,6 +247,30 @@ struct Held {
     still: Option<Still>,
 }
 
+struct Undoing<'a> {
+    shared: &'a Shared,
+    receipt: String,
+}
+
+impl<'a> Undoing<'a> {
+    fn claim(shared: &'a Shared, receipt: &str) -> Option<Self> {
+        shared
+            .state()
+            .undoing
+            .insert(receipt.to_owned())
+            .then(|| Self {
+                shared,
+                receipt: receipt.to_owned(),
+            })
+    }
+}
+
+impl Drop for Undoing<'_> {
+    fn drop(&mut self) {
+        self.shared.state().undoing.remove(&self.receipt);
+    }
+}
+
 struct Still {
     touched: Vec<(String, Vec<String>)>,
     looks: Vec<String>,
@@ -267,6 +291,7 @@ struct Waiting {
     sets: HashMap<String, Set>,
     jobs: HashMap<String, Arc<Running>>,
     watched: HashSet<String>,
+    undoing: HashSet<String>,
     calls: usize,
     last_call: Option<Instant>,
     disconnected: bool,
@@ -866,6 +891,7 @@ impl Shared {
                 tr!("This cannot be undone: there is no room to keep it"),
             ));
         }
+        let program = self.requesting(caller, limits);
         let still = match limits.unchanged() {
             [] => None,
             touched => Some(Still {
@@ -880,7 +906,7 @@ impl Shared {
             domain: of,
             intent: id.to_owned(),
             ready,
-            program: caller.program.clone(),
+            program,
             unkept,
             undoes: None,
             still,
@@ -924,7 +950,8 @@ impl Shared {
             Reason::UnknownIntent => expired(),
             _ => refusal,
         })?;
-        let (undo, looks) = self.unchanged_since(of, name, limits.agent())?;
+        let undo = self.unchanged_since(of, name, limits.agent())?;
+        let program = self.requesting(caller, limits);
         let ready = match self.entries.contains_key(&undo.intent) {
             true => {
                 let arguments = self
@@ -934,7 +961,7 @@ impl Shared {
                     self.prepare_named(caller, &undo.intent, arguments, limits, true)?;
                 ready
             }
-            false => self.prepare_elsewhere(&undo, limits)?,
+            false => self.prepare_elsewhere(&undo, limits, &program)?,
         };
         self.hold(Held {
             sender: caller.sender.clone(),
@@ -943,22 +970,14 @@ impl Shared {
             domain: of.to_owned(),
             intent: undo.intent.clone(),
             ready,
-            program: caller.program.clone(),
+            program,
             unkept: true,
             undoes: Some(name.to_owned()),
-            still: Some(Still {
-                touched: undo.touched,
-                looks,
-            }),
+            still: None,
         })
     }
 
-    fn unchanged_since(
-        &self,
-        of: &str,
-        name: &str,
-        agent: Option<&str>,
-    ) -> Result<(Undo, Vec<String>), Refusal> {
+    fn unchanged_since(&self, of: &str, name: &str, agent: Option<&str>) -> Result<Undo, Refusal> {
         let (undo, left, summary) = self.with_receipts(of, |receipts| {
             let found = receipts
                 .find(name)
@@ -969,7 +988,7 @@ impl Shared {
             Ok((undo, left.unwrap_or_default(), found.summary.clone()))
         })?;
         match self.looks(of, &undo.touched)? == left {
-            true => Ok((undo, left)),
+            true => Ok(undo),
             false => Err(Refusal::conflict(tr!(
                 "This was changed again since: {change}",
                 change = summary
@@ -977,7 +996,21 @@ impl Shared {
         }
     }
 
-    fn prepare_elsewhere(&self, undo: &Undo, limits: &Limits) -> Result<Ready, Refusal> {
+    fn requesting(&self, caller: &Caller, limits: &Limits) -> String {
+        let forwarded = limits.program().filter(|_| {
+            Manifests::installed()
+                .iter()
+                .any(|manifest| manifest.program.as_os_str() == caller.program.as_str())
+        });
+        forwarded.unwrap_or(&caller.program).to_owned()
+    }
+
+    fn prepare_elsewhere(
+        &self,
+        undo: &Undo,
+        limits: &Limits,
+        program: &str,
+    ) -> Result<Ready, Refusal> {
         let manifests = Manifests::installed();
         let (manifest, definition) = manifests.intent(&undo.intent).ok_or_else(|| {
             Refusal::unavailable(tr!("The program that can undo this is not installed"))
@@ -989,7 +1022,7 @@ impl Shared {
             .map(|(undo, references)| {
                 let arguments = undo_arguments(definition, &undo)?;
                 let prepared = Client::new(&self.connection)
-                    .limited(limits.encode_unchanged(&undo.touched)?)
+                    .limited(limits.encode_forwarded(&undo.touched, program)?)
                     .prepare(&manifest.bus, &undo.intent, &arguments)?;
                 Ok((prepared, references))
             })
@@ -1108,6 +1141,26 @@ impl Shared {
             Ok(allowed) => allowed.filter(|_| job.interactive()),
             Err(refusal) => return Outcome::refused(refusal),
         };
+        let receipt = held
+            .undoes
+            .as_ref()
+            .map(|undone| format!("{}:{undone}", held.domain));
+        let _undoing = match &receipt {
+            Some(receipt) => match Undoing::claim(self, receipt) {
+                Some(undoing) => Some(undoing),
+                None => {
+                    return Outcome::refused(Refusal::conflict(tr!(
+                        "This is already being undone"
+                    )));
+                }
+            },
+            None => None,
+        };
+        if let Some(undone) = &held.undoes
+            && let Err(refusal) = self.unchanged_since(&held.domain, undone, held.limits.agent())
+        {
+            return Outcome::refused(refusal);
+        }
         if let Some(still) = &held.still {
             match self.looks(&held.domain, &still.touched) {
                 Ok(looks) if looks == still.looks => {}

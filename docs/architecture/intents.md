@@ -476,9 +476,10 @@ routines.
 - **Limits** are `agent` (`s`) and `domains` (`a{sa{sv}}`): for each domain its `effects` (`as`)
   and, if it is limited, `within` (`as`). Without `domains` a call is unlimited; a domain missing
   from it is `NotGranted`; an empty `within` contains nothing. They are passed on whole, and each
-  owner reads its own entry. `unchanged` (`a(sas)`, at most 10,000 things and their properties) is
-  for one Prepare only and never passed on: Perform is `Conflict` when, once allowed, one of them
-  looks different from when it was prepared. An unknown key is `InvalidArgument`. `within` lists containers,
+  owner reads its own entry. `unchanged` (`a(sas)`, at most 10,000 things and their properties) and
+  `program` (`s`) are for one Prepare only and never passed on: Perform is `Conflict` when, once
+  allowed, one of `unchanged` looks different from when it was prepared, and `program`, taken only
+  from a program a manifest names, is the requester it is asked for. An unknown key is `InvalidArgument`. `within` lists containers,
   recursive for folders: folders for files and their views; mailboxes or accounts for mail; folders,
   lists, calendars, books or accounts for notes, tasks, calendar and contacts; panes for settings.
   Places is an entry `places` with `read`, which no program serves and the owner of `photos` reads
@@ -509,12 +510,12 @@ routines.
   one side. A job outlives its connection and ends only by itself, Cancel, Stop or the end of the
   session, which the owner delays until the thing in hand is whole.
 - **Undo** is prepared by the owner that holds the receipt; where it is another owner's intent, that
-  one prepares it with the limits and the touched things as `unchanged`, asks the only question
-  about it, and it is performed inside the plan. Private intents cannot be prepared by name
+  one prepares it with the limits, the touched things as `unchanged` and the requester as `program`,
+  asks the only question about it, and it is performed inside the plan. Private intents cannot be prepared by name
   (`UnknownIntent`). It is refused, when prepared and again once allowed, while the thing differs
   from what the plan left in the properties the plan changed, compared by meaning: a server's new
-  tag or rewriting of the same values is no difference. Successive changes undo in order; an undo
-  leaves no receipt, except
+  tag or rewriting of the same values is no difference. While one undo of a receipt runs, another
+  is `Conflict`. Successive changes undo in order; an undo leaves no receipt, except
   what another owner's intent leaves there. One that was stopped or left things out can be done
   again.
 - **A plan belongs to the connection** that made it; at most 16 wait per caller, and per agent for
@@ -579,12 +580,13 @@ exits (after the answer, at its time limit or killed), when the owner destroys i
 it while shown, or when the owner's connection closes; nothing else holds the next one back, so an
 owner can only keep its own questions waiting. The owner destroys a question as soon as it is
 answered. An owner asks one question of each requester (the calling program, with the agent it
-names) at a time, and after Allow the requester's next question waits until that plan has ended,
-so the system's own question about a critical plan is not followed by another of the same
-requester's; other requesters are asked meanwhile. After any question that is not allowed, or the system's No, the
-requester's next one waits 5 seconds, twice as long after each further one, at most 5 minutes.
-An undo that another owner performs is asked about by that owner only. While a question an owner asks waits for the person, its job's `State` is
-`waiting`.
+names) at a time, and after Allow of a critical plan the requester's next question waits until it
+has ended, so the system's own question about it is not followed by another of the same
+requester's; other requesters are asked meanwhile. After any question that is not allowed, or the
+system's No, the requester's next one waits 5 seconds, twice as long after each further one, at
+most 5 minutes. An undo that another owner performs is asked about by that owner only, once for
+each call of at most 1,000 things. While a question an owner asks waits for the person, its job's
+`State` is `waiting`.
 
 It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
 verified it, that the agent can read what other people wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending

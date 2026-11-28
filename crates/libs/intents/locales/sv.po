@@ -85,6 +85,9 @@ msgstr "Det här har ändrats igen sedan dess: {change}"
 msgid "This was changed while it waited to be allowed"
 msgstr "Det här ändrades medan det väntade på att tillåtas"
 
+msgid "This is already being undone"
+msgstr "Det här håller redan på att ångras"
+
 msgid "The program that can undo this is not installed"
 msgstr "Programmet som kan ångra det här är inte installerat"
 

@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
 use std::fs;
+use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use bande_protocols::server::bande_approval_question_v1::{self, BandeApprovalQuestionV1};
 use bande_protocols::server::bande_approval_v1::{self, BandeApprovalV1};
@@ -21,6 +22,7 @@ use crate::trust::Claimant;
 pub(crate) const APPROVAL: &str = "/usr/bin/bande-approval";
 const VERSION: u32 = 1;
 const MOST_WAITING: usize = 32;
+const SETTLED: Duration = Duration::from_secs(2);
 
 pub(crate) struct Asked {
     pub(crate) question: BandeApprovalQuestionV1,
@@ -33,7 +35,8 @@ pub(crate) struct Questions {
     pub(crate) shown: Option<BandeApprovalQuestionV1>,
     last_asker: Option<PathBuf>,
     manifests: PathBuf,
-    owners: Option<(Option<SystemTime>, Vec<PathBuf>)>,
+    owners: Vec<PathBuf>,
+    owners_read: Option<SystemTime>,
 }
 
 impl Default for Questions {
@@ -49,26 +52,32 @@ impl Questions {
             shown: None,
             last_asker: None,
             manifests,
-            owners: None,
+            owners: Vec::new(),
+            owners_read: None,
         }
     }
 
     fn owners(&mut self) -> &[PathBuf] {
-        let changed = fs::metadata(&self.manifests)
-            .and_then(|folder| folder.modified())
-            .ok();
-        if self
-            .owners
-            .as_ref()
-            .is_none_or(|(read, _)| *read != changed)
-        {
-            let programs = bande_intents::Manifests::read(&self.manifests)
+        let changed = match fs::metadata(&self.manifests).and_then(|folder| folder.modified()) {
+            Ok(changed) => Some(changed),
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(
+                        "cannot tell whether {} changed: {error}",
+                        self.manifests.display()
+                    );
+                }
+                None
+            }
+        };
+        if changed.is_none() || changed != self.owners_read {
+            self.owners = bande_intents::Manifests::read(&self.manifests)
                 .iter()
                 .map(|manifest| manifest.program.clone())
                 .collect();
-            self.owners = Some((changed, programs));
+            self.owners_read = changed.filter(|at| at.elapsed().is_ok_and(|age| age >= SETTLED));
         }
-        self.owners.as_ref().map_or(&[], |(_, programs)| programs)
+        &self.owners
     }
 
     pub(crate) fn next(&mut self) -> Option<Asked> {

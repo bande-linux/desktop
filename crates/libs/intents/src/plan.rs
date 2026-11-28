@@ -289,6 +289,7 @@ impl Undo {
         let Some((name, references)) = listed else {
             return vec![(self.clone(), Vec::new())];
         };
+        let all: Vec<&str> = references.iter().filter_map(|it| it.as_str()).collect();
         references
             .chunks(LISTED)
             .map(|some| {
@@ -298,7 +299,9 @@ impl Undo {
                     .iter()
                     .filter_map(|it| it.as_str().map(str::to_owned))
                     .collect();
-                call.touched.retain(|(thing, _)| references.contains(thing));
+                call.touched.retain(|(thing, _)| {
+                    references.contains(thing) || !all.contains(&thing.as_str())
+                });
                 (call, references)
             })
             .collect()

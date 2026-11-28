@@ -14,6 +14,7 @@ pub struct Limits {
     agent: Option<String>,
     domains: Option<BTreeMap<String, Grant>>,
     unchanged: Vec<(String, Vec<String>)>,
+    program: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +30,7 @@ fn invalid(name: &str) -> Refusal {
             "agent".to_owned(),
             "domains".to_owned(),
             "unchanged".to_owned(),
+            "program".to_owned(),
         ],
     )
 }
@@ -61,30 +63,43 @@ impl Limits {
         if unchanged.len() > IN_SET {
             return Err(invalid("unchanged"));
         }
+        let program = limits
+            .remove("program")
+            .map(String::try_from)
+            .transpose()
+            .map_err(|_| invalid("program"))?;
         match limits.keys().next() {
             Some(name) => Err(invalid(name)),
             None => Ok(Self {
                 agent,
                 domains,
                 unchanged,
+                program,
             }),
         }
     }
 
-    pub(crate) fn encode_unchanged(
+    pub(crate) fn encode_forwarded(
         &self,
         unchanged: &[(String, Vec<String>)],
+        program: &str,
     ) -> Result<Dict, Refusal> {
         let mut limits = self.encode()?;
         put(&mut limits, "unchanged", unchanged.to_vec())?;
+        put(&mut limits, "program", program)?;
         Ok(limits)
+    }
+
+    pub(crate) fn program(&self) -> Option<&str> {
+        self.program.as_deref()
     }
 
     pub(crate) fn unchanged(&self) -> &[(String, Vec<String>)] {
         &self.unchanged
     }
 
-    /// What to pass on when an owner asks another one: the same, without what was to stay unchanged.
+    /// What to pass on when an owner asks another one: the same, without what was to stay unchanged
+    /// and whom it was asked for.
     pub fn encode(&self) -> Result<Dict, Refusal> {
         let mut limits = Dict::new();
         if let Some(agent) = &self.agent {

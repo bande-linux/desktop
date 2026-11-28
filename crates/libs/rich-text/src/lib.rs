@@ -98,6 +98,16 @@ pub fn link(url: &str) -> TextAttributes {
     }
 }
 
+/// The target of a link from someone else, when it may be followed.
+pub fn allowed_link(url: &str) -> Option<&str> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.len() > scheme.len() && lower.starts_with(scheme))
+        .then_some(url)
+}
+
 #[derive(Default)]
 pub struct Builder {
     rich: RichText,

@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -10,6 +11,7 @@ use bande_keyring::Keyring;
 use bande_l10n::tr;
 use bande_mail_core::accounts::{self, Account, AccountId};
 use bande_mail_core::discover::Settings;
+use bande_mail_core::error::Result;
 use bande_mail_core::guide::{Done, Guide, Host, Options, Report};
 use bande_mail_core::net::Network;
 use bande_mail_core::sheet::Mode;
@@ -23,7 +25,7 @@ use bande_toolkit::ui::{
 use bande_toolkit::{Appearance, Rect, Scene, TextSystem, Window, WindowEvent};
 use zeroize::Zeroizing;
 
-use crate::store::{Deleted, Folder, FolderId, LOCAL, NoteId, Store, Summary};
+use crate::store::{Edited, Folder, FolderId, LOCAL, NoteId, Store, Summary, account_name};
 use crate::worker::Event as WorkerEvent;
 
 pub const WINDOW_SIZE: (u32, u32) = (980, 620);
@@ -79,7 +81,8 @@ pub struct NotesView {
     loaded: Option<(NoteId, i64)>,
     seen: u64,
     settle_at: Option<Instant>,
-    undo: Vec<Deleted>,
+    composing: bool,
+    undo: Vec<NoteId>,
     setup: Option<Guide>,
     outbox: Outbox<WorkerEvent>,
     network: Network,
@@ -102,17 +105,38 @@ fn key_id(key: &str, prefix: &str) -> Option<i64> {
     key.strip_prefix(prefix)?.parse().ok()
 }
 
+fn followed(old: &str, new: &str, selection: Range<usize>) -> Range<usize> {
+    let before = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(old, new)| old == new)
+        .count();
+    let after = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+    let moved = |at: usize| {
+        let at = match at {
+            at if at <= before => at,
+            at if at >= old.len() - after => (new.len() + at).saturating_sub(old.len()),
+            _ => before,
+        };
+        new.floor_char_boundary(at)
+    };
+    moved(selection.start)..moved(selection.end)
+}
+
 fn nested(folders: &[&Folder], depth: usize, at: &mut usize) -> Vec<Row> {
     let mut rows = Vec::new();
     while let Some(folder) = folders.get(*at).filter(|folder| folder.depth >= depth) {
         *at += 1;
-        let name = match folder.account {
-            LOCAL => tr!("Notes"),
-            _ if folder.depth == 0 => tr!("Notes"),
-            _ => folder.name.clone(),
-        };
         let children = nested(folders, folder.depth + 1, at);
-        rows.push(Row::new(folder_key(folder.id), vec![Cell::new(name)]).children(children));
+        rows.push(
+            Row::new(folder_key(folder.id), vec![Cell::new(folder.shown_name())])
+                .children(children),
+        );
     }
     rows
 }
@@ -208,6 +232,7 @@ impl NotesView {
             loaded: None,
             seen: 0,
             settle_at: None,
+            composing: false,
             undo: Vec::new(),
             setup: None,
             outbox,
@@ -229,7 +254,7 @@ impl NotesView {
     pub fn folders(&self) -> Vec<(FolderId, String)> {
         self.folders
             .iter()
-            .map(|folder| (folder.id, self.folder_title(folder)))
+            .map(|folder| (folder.id, folder.title(&self.accounts)))
             .collect()
     }
 
@@ -243,26 +268,6 @@ impl NotesView {
 
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
-    }
-
-    fn account_name(&self, account: AccountId) -> String {
-        match account {
-            LOCAL => tr!("On This Computer"),
-            _ => self
-                .accounts
-                .iter()
-                .find(|known| known.id == account)
-                .map(|known| known.label().to_owned())
-                .unwrap_or_default(),
-        }
-    }
-
-    fn folder_title(&self, folder: &Folder) -> String {
-        let account = self.account_name(folder.account);
-        match (folder.account, folder.depth) {
-            (LOCAL, _) | (_, 0) => tr!("Notes ({account})", account = account),
-            _ => format!("{} ({account})", folder.name),
-        }
     }
 
     pub fn set_accounts(&mut self, accounts: Vec<Account>) {
@@ -297,10 +302,10 @@ impl NotesView {
             let title = match self.status.iter().find(|(known, _)| *known == account) {
                 Some((_, status)) => tr!(
                     "{account} — {status}",
-                    account = self.account_name(account),
+                    account = account_name(account, &self.accounts),
                     status = status.clone()
                 ),
-                None => self.account_name(account),
+                None => account_name(account, &self.accounts),
             };
             headings.push(Heading::new(line, title));
             line += folders.len();
@@ -330,6 +335,7 @@ impl NotesView {
         {
             self.folder = first.id;
         }
+        self.persist();
         self.refresh_sidebar();
         self.refresh_list();
         self.refresh_note();
@@ -384,12 +390,15 @@ impl NotesView {
     }
 
     fn refresh_note(&mut self) {
-        if self.settle_at.is_some() {
+        let same = self.note == self.loaded.map(|(id, _)| id);
+        if self.settle_at.is_some() || (self.composing && same) {
             return;
         }
-        let stored = self
-            .note
-            .and_then(|id| self.store.stored(id).ok().flatten());
+        let stored = match self.note.map(|id| self.store.stored(id)).transpose() {
+            Ok(stored) => stored.flatten(),
+            Err(error) => return tracing::warn!("cannot read the note: {error}"),
+        };
+        self.composing = false;
         let version = stored
             .as_ref()
             .map(|stored| (stored.id, stored.note.modified));
@@ -401,7 +410,12 @@ impl NotesView {
             self.loaded = version;
             self.locked = locked;
             if let Some(editor) = self.editor() {
+                let selection =
+                    same.then(|| followed(&editor.text(), &rich.text, editor.selection()));
                 editor.set_rich_text(&rich);
+                if let Some(selection) = selection {
+                    editor.select(selection);
+                }
                 editor.set_read_only(locked);
             }
         }
@@ -429,10 +443,15 @@ impl NotesView {
         }
     }
 
-    fn leave_note(&mut self) {
-        self.persist();
-        let Some(id) = self.note else {
-            return;
+    fn leave_note(&mut self) -> bool {
+        if let Err(error) = self.flush() {
+            tracing::warn!("cannot keep the note: {error}");
+            self.refresh_sidebar();
+            self.refresh_list();
+            return false;
+        }
+        let Some((id, _)) = self.loaded.filter(|(id, _)| self.note == Some(*id)) else {
+            return true;
         };
         let empty = self
             .ui
@@ -445,17 +464,20 @@ impl NotesView {
             .flatten()
             .is_some_and(|stored| stored.uid.is_none());
         if empty && fresh && !self.locked {
-            match self.store.delete(id) {
-                Ok(_) => self.changed_in(self.folder),
+            match self.store.discard(id) {
+                Ok(()) => self.changed_in(self.folder),
                 Err(error) => tracing::warn!("cannot remove the empty note: {error}"),
             }
             self.note = None;
             self.refresh_list();
         }
+        true
     }
 
     fn show_folder(&mut self, folder: FolderId) {
-        self.leave_note();
+        if !self.leave_note() {
+            return;
+        }
         self.folder = folder;
         self.note = None;
         self.refresh_list();
@@ -468,7 +490,9 @@ impl NotesView {
         if note == self.note {
             return;
         }
-        self.leave_note();
+        if !self.leave_note() {
+            return;
+        }
         self.note = note;
         self.refresh_note();
     }
@@ -488,50 +512,94 @@ impl NotesView {
     }
 
     fn persist(&mut self) {
+        if let Err(error) = self.flush() {
+            tracing::warn!("cannot keep the note: {error}");
+        }
+    }
+
+    /// Keeps what is typed; it is tried again later when it fails.
+    pub fn flush(&mut self) -> Result<()> {
         self.settle_at = None;
-        let Some(id) = self.note else {
-            return;
+        let Some((id, base)) = self.loaded else {
+            return Ok(());
         };
         let revision = self.revision();
         if revision == self.seen || self.locked {
-            return;
+            return Ok(());
         }
-        self.seen = revision;
         let Some(rich) = self
             .ui
             .widget_ref::<TextView>(self.editor)
             .map(TextView::rich_text)
         else {
-            return;
+            return Ok(());
         };
-        let modified = now();
-        if let Err(error) = self.store.edit(id, &rich, modified) {
-            tracing::warn!("cannot keep the note: {error}");
-            return;
+        let edited = self
+            .store
+            .edit(id, self.folder, base, &rich, now())
+            .inspect_err(|_| self.settle_at = Some(Instant::now() + SETTLE))?;
+        self.seen = revision;
+        let (kept, modified) = match edited {
+            Edited::Saved(modified) => (id, modified),
+            Edited::Apart(apart, modified) => (apart, modified),
+        };
+        if self.note == Some(id) {
+            self.note = Some(kept);
         }
-        self.loaded = Some((id, modified));
+        self.loaded = Some((kept, modified));
         self.changed_in(self.folder);
         self.refresh_list();
+        Ok(())
     }
 
-    pub fn flush(&mut self) {
-        self.persist();
+    /// Whether the person is typing in a note other than `note`, so that `note` cannot be shown now.
+    pub fn is_typing_beside(&self, note: NoteId) -> bool {
+        (self.composing || self.settle_at.is_some()) && self.note != Some(note)
+    }
+
+    /// Whether the text of this note is being composed, so that it cannot be changed now.
+    pub fn is_composing(&self, note: NoteId) -> bool {
+        self.composing && self.note == Some(note)
+    }
+
+    /// Shows a note; `false` when it is gone.
+    pub fn show(&mut self, token: &str) -> Result<bool> {
+        let found = self.store.note_named(token)?;
+        let Some(found) = found.filter(|found| !found.trashed) else {
+            return Ok(false);
+        };
+        self.flush()?;
+        if self.note != Some(found.id) {
+            self.leave_note();
+        }
+        self.clear_search();
+        self.folder = found.folder;
+        self.note = Some(found.id);
+        self.reload();
+        Ok(true)
+    }
+
+    fn clear_search(&mut self) {
+        if self.query.is_empty() {
+            return;
+        }
+        self.query.clear();
+        let signals = Rc::clone(&self.signals);
+        let cleared = SearchField::new(&tr!("Search"), "", move |text| {
+            push(&signals, Signal::Search(text.to_owned()));
+        });
+        if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host)
+            && let Some(search) = host.replace(self.search, cleared)
+        {
+            self.search = search;
+        }
     }
 
     pub fn new_note(&mut self) {
-        self.leave_note();
-        if !self.query.is_empty() {
-            self.query.clear();
-            let signals = Rc::clone(&self.signals);
-            let cleared = SearchField::new(&tr!("Search"), "", move |text| {
-                push(&signals, Signal::Search(text.to_owned()));
-            });
-            if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host)
-                && let Some(search) = host.replace(self.search, cleared)
-            {
-                self.search = search;
-            }
+        if !self.leave_note() {
+            return;
         }
+        self.clear_search();
         match self.store.create(self.folder, now()) {
             Ok(id) => {
                 self.note = Some(id);
@@ -544,19 +612,21 @@ impl NotesView {
     }
 
     pub fn delete_note(&mut self) {
-        self.settle_at = None;
+        if let Err(error) = self.flush() {
+            return tracing::warn!("cannot keep the note: {error}");
+        }
         let Some(id) = self.note else {
             return;
         };
         let position = self.summaries.iter().position(|summary| summary.id == id);
-        match self.store.delete(id) {
-            Ok(Some(deleted)) => {
-                self.undo.push(deleted);
+        match self.store.trash(id, now()) {
+            Ok(true) => {
+                self.undo.push(id);
                 if self.undo.len() > MAX_UNDO {
                     self.undo.remove(0);
                 }
             }
-            Ok(None) => {}
+            Ok(false) => {}
             Err(error) => return tracing::warn!("cannot delete the note: {error}"),
         }
         self.changed_in(self.folder);
@@ -570,11 +640,14 @@ impl NotesView {
     }
 
     pub fn undo_delete(&mut self) {
-        let Some(deleted) = self.undo.pop() else {
+        if !self.leave_note() {
+            return;
+        }
+        let Some(id) = self.undo.pop() else {
             return;
         };
-        match self.store.restore(&deleted) {
-            Ok(id) => {
+        match self.store.restore(id) {
+            Ok(_) => {
                 let folder = self
                     .store
                     .stored(id)
@@ -1049,10 +1122,20 @@ impl View for NotesView {
             window.request_redraw();
             return handled;
         }
+        let composing = match &event {
+            WindowEvent::Input(Event::Preedit { text, .. }) => Some(!text.is_empty()),
+            WindowEvent::Input(Event::Commit(_) | Event::PointerDown(_)) => Some(false),
+            _ => None,
+        };
         let handled = window
             .drive(&mut self.ui, event)
             .inspect_err(|error| tracing::warn!("{error}"))
             .is_ok_and(|unhandled| unhandled.is_none());
+        let was_composing = self.composing;
+        self.composing = composing.unwrap_or(was_composing) && self.ui.focus() == Some(self.editor);
+        if was_composing && !self.composing && self.revision() == self.seen {
+            self.refresh_note();
+        }
         let signalled = self.take_signals();
         self.after_event();
         if signalled {
@@ -1085,6 +1168,9 @@ impl View for NotesView {
     fn tick(&mut self, _window: &mut Window, now: Instant) -> bool {
         if self.settle_at.is_some_and(|at| at <= now) {
             self.persist();
+            if self.note != self.loaded.map(|(id, _)| id) {
+                self.refresh_note();
+            }
         }
         true
     }

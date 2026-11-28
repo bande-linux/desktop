@@ -15,6 +15,7 @@ bande-app-menu.workspace = true
 bande-discovery.workspace = true
 bande-fs.workspace = true
 bande-inbox.workspace = true
+bande-intents.workspace = true
 bande-keyring.workspace = true
 bande-l10n.workspace = true
 bande-mail-core.workspace = true
@@ -28,7 +29,13 @@ tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+bande-cli.workspace = true
 bande-mail-core = { workspace = true, features = ["testing"] }
+bande-test-bus.workspace = true
+bande-test-intents.workspace = true
+bande-test-wayland.workspace = true
+tempfile.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true

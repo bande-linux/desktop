@@ -394,7 +394,14 @@ impl State {
         let over_hung_app = pointed
             .as_ref()
             .is_some_and(|owner| self.watchdog.is_unresponsive(&owner.id()));
-        let asked_over_another = self.is_asking() && !pointed.as_ref().is_some_and(is_approval);
+        let drawn_by_approval = pointed.as_ref().is_some_and(|client| {
+            is_approval(client)
+                && self
+                    .cursor_owner
+                    .as_ref()
+                    .is_none_or(|owner| *owner == client.id())
+        });
+        let asked_over_another = self.is_asking() && !drawn_by_approval;
         match (self.owned_cursor(), &self.cursor_status) {
             (Some(pointer), _) => Shown::Pointer(pointer),
             (None, _) if asked_over_another => Shown::Pointer(CursorIcon::Default.into()),

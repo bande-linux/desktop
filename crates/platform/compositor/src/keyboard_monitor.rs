@@ -99,14 +99,14 @@ struct Monitor {
 
 pub const SCREEN_READER_NAME: &str = "org.gnome.Orca.KeyboardMonitor";
 
+fn denied() -> zbus::fdo::Error {
+    zbus::fdo::Error::AccessDenied("only the screen reader may monitor the keyboard".to_owned())
+}
+
 async fn screen_reader(
     connection: &zbus::Connection,
     header: &Header<'_>,
-    listeners: &Mutex<Listeners>,
-) -> zbus::fdo::Result<OwnedUniqueName> {
-    let denied = || {
-        zbus::fdo::Error::AccessDenied("only the screen reader may monitor the keyboard".to_owned())
-    };
+) -> zbus::fdo::Result<(OwnedUniqueName, u32)> {
     let sender = header.sender().ok_or_else(denied)?;
     let bus = zbus::fdo::DBusProxy::new(connection).await?;
     let owner = bus
@@ -117,9 +117,24 @@ async fn screen_reader(
         .get_connection_unix_process_id(sender.clone().into())
         .await
         .map_err(|_| denied())?;
-    match owner.as_str() == sender.as_str() && lock(listeners).reader == Some(process) {
-        true => Ok(owner),
+    match owner.as_str() == sender.as_str() {
+        true => Ok((owner, process)),
         false => Err(denied()),
+    }
+}
+
+impl Monitor {
+    fn change(
+        &self,
+        (reader, process): (OwnedUniqueName, u32),
+        change: impl FnOnce(&mut Listener),
+    ) -> zbus::fdo::Result<()> {
+        let mut listeners = lock(&self.listeners);
+        if listeners.reader != Some(process) {
+            return Err(denied());
+        }
+        change(listeners.of(&reader));
+        Ok(())
     }
 }
 
@@ -130,9 +145,8 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header, &self.listeners).await?;
-        lock(&self.listeners).of(&reader).grabbing = true;
-        Ok(())
+        let reader = screen_reader(connection, &header).await?;
+        self.change(reader, |listener| listener.grabbing = true)
     }
 
     async fn ungrab_keyboard(
@@ -140,9 +154,8 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header, &self.listeners).await?;
-        lock(&self.listeners).of(&reader).grabbing = false;
-        Ok(())
+        let reader = screen_reader(connection, &header).await?;
+        self.change(reader, |listener| listener.grabbing = false)
     }
 
     async fn watch_keyboard(
@@ -150,9 +163,8 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header, &self.listeners).await?;
-        lock(&self.listeners).of(&reader).watching = true;
-        Ok(())
+        let reader = screen_reader(connection, &header).await?;
+        self.change(reader, |listener| listener.watching = true)
     }
 
     async fn unwatch_keyboard(
@@ -160,9 +172,8 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header, &self.listeners).await?;
-        lock(&self.listeners).of(&reader).watching = false;
-        Ok(())
+        let reader = screen_reader(connection, &header).await?;
+        self.change(reader, |listener| listener.watching = false)
     }
 
     async fn set_key_grabs(
@@ -172,12 +183,11 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header, &self.listeners).await?;
-        let mut listeners = lock(&self.listeners);
-        let listener = listeners.of(&reader);
-        listener.modifiers = modifiers;
-        listener.keystrokes = keystrokes;
-        Ok(())
+        let reader = screen_reader(connection, &header).await?;
+        self.change(reader, |listener| {
+            listener.modifiers = modifiers;
+            listener.keystrokes = keystrokes;
+        })
     }
 }
 

@@ -575,7 +575,8 @@ only once a critical plan has ended. An owner asks one question of each requeste
 program, with the agent it names) at a time, and after any question that is not allowed, or the
 system's No, the next one waits 5 seconds, twice as long after each further one, at most 5 minutes.
 An undo that another owner performs is asked about by that owner only. Destroying a question while
-it is shown withdraws it. While a question waits for the person the job's `State` is `waiting`.
+it is shown withdraws it. While a question an owner asks waits for the person, its job's `State` is
+`waiting`.
 
 It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
 verified it, that the agent can read what other people wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending

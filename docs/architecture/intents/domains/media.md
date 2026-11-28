@@ -23,7 +23,9 @@ Phrases in Search: "play", "pause", "next track".
 
 Any MPRIS player, also of other applications; a reference names the bus connection that has the
 player's name. Without a `player` an intent acts on the one that plays, else the first that is
-paused. The level is the MPRIS `Volume`, which a player may not let others change. The code is in
-`crates/libs/intents-media`, whose MPRIS client Quick Settings uses too.
+paused. For an agent, every change but `media.pause` is `disrupt` on a player that is not Bande's
+Player. The level is the MPRIS `Volume`, which a player may not let others change; a volume above
+100 % has no undo. The code is in `crates/libs/intents-media`, whose MPRIS client Quick Settings
+uses too.
 
 Playing a file is `files.open`; a library is [`music`](music.md).

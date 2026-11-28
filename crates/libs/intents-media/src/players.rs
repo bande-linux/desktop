@@ -26,7 +26,6 @@ pub struct Players {
     connection: Connection,
 }
 
-/// One player, by the connection that has its name.
 pub struct Playing {
     reference: Ref<Player>,
     unique: String,
@@ -34,7 +33,6 @@ pub struct Playing {
     app: Option<String>,
 }
 
-/// What Perform sends, to which connection, and what takes it back.
 pub struct Order {
     unique: String,
     command: Command,
@@ -366,17 +364,22 @@ impl Perform<Players> for SetVolume {
         let Some(volume) = playing.player.volume.filter(|_| playing.player.can_control) else {
             return Err(cannot(&playing));
         };
-        let undo = Undo::by(SetVolume {
-            player: Some(playing.reference.clone()),
-            level: level(volume),
-        })?;
+        let undo = (0.0..=1.0)
+            .contains(&volume)
+            .then(|| {
+                Undo::by(SetVolume {
+                    player: Some(playing.reference.clone()),
+                    level: level(volume),
+                })
+            })
+            .transpose()?;
         let summary = tr!(
             "Volume of {player}: {from} % to {to} %",
             player = playing.name(),
             from = level(volume).0,
             to = self.level.0
         );
-        let order = playing.order(Command::Volume(self.level.0 as f64 / PERCENT), Some(undo));
+        let order = playing.order(Command::Volume(self.level.0 as f64 / PERCENT), undo);
         Ok(playing.plan(playing.effect(limits), summary, order))
     }
 

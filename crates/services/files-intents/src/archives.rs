@@ -10,7 +10,7 @@ use bande_l10n::{text, tr};
 use rustix::fs::OFlags;
 
 use crate::audience;
-use crate::change::{cancelled, check, ended, rows, trashing, what};
+use crate::change::{cancelled, check, ended, outermost, rows, trashing, what};
 use crate::intents::File;
 use crate::opening::opened;
 use crate::reach::{Reached, Scope, no_file, not_for_agents};
@@ -185,7 +185,7 @@ impl Perform<Files> for Create {
 
     fn prepare(self, owner: &Files, limits: &Limits) -> Result<Plan<Packing>, Refusal> {
         let scope = Scope::new(limits, DOMAIN);
-        let subjects = owner.subjects(self.files, &scope)?;
+        let subjects = outermost(owner.subjects(self.files, &scope)?);
         let first = subjects.first().ok_or_else(no_file)?;
         if subjects.iter().any(|subject| subject.trashed.is_some()) {
             return Err(no_file());

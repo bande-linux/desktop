@@ -7,12 +7,11 @@ use std::rc::Rc;
 use zip::ZipArchive;
 
 use crate::listing::is_hidden;
-use crate::ops::{Format, Item, MOST_SCANNED, Spot, children, list_archive};
+use crate::ops::{EXECUTE, Format, Item, MOST_SCANNED, Spot, children, list_archive};
 
 const HEAD: u64 = 64 << 10;
 const LARGEST_PART: u64 = 1 << 20;
 const MOST_ARCHIVED: u64 = 10_000;
-const EXECUTE: u32 = 0o111;
 const MACROS: [&str; 5] = ["vbaproject", "vbadata", "basic/", "scripts/", "activex"];
 const VERSION_CONTROL: [&str; 8] = [
     ".git",

@@ -12,7 +12,7 @@ use jiff::Zoned;
 use jiff::civil::DateTime;
 
 use crate::audience;
-use crate::change::{left_out, rows, trashing, what};
+use crate::change::{left_out, outermost, rows, trashing, what};
 use crate::intents::{self, DeleteTrash, File, Restore};
 use crate::reach::{Reached, Scope};
 use crate::store::{DOMAIN, Files, PLACE};
@@ -189,7 +189,7 @@ impl Perform<Files> for intents::Trash {
 
     fn prepare(self, owner: &Files, limits: &Limits) -> Result<Plan<Trashing>, Refusal> {
         let scope = Scope::new(limits, DOMAIN);
-        let subjects = owner.subjects(self.files, &scope)?;
+        let subjects = outermost(owner.subjects(self.files, &scope)?);
         let effects = audience::of_all(subjects.iter().map(|subject| subject.at.parent()));
         let summary = tr!(
             "Move {things} to the Trash",

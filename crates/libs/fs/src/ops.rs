@@ -28,6 +28,7 @@ use crate::listing::same_volume;
 use crate::naming::{alias_name, duplicate_name, keep_both_name, untitled_folder};
 use crate::partial::{Anchor, partial_path};
 use crate::trash::{Trash, TrashItem, erase, forget, remove_all, restore_to};
+pub(crate) use archive::EXECUTE;
 pub use archive::{
     Contents, Format, MOST_SCANNED, Refusal, archive_contents, archive_path, can_extract,
     list_archive, split_archive,

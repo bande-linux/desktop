@@ -13,12 +13,11 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
-use super::Refusal;
+use super::{EXECUTE, Refusal};
 use crate::listing::is_hidden;
 
 const KEPT_MODE: u32 = 0o777;
 const OWNER_MODE: u32 = 0o700;
-const EXECUTE: u32 = 0o111;
 const ORIGIN: &str = "user.xdg.origin.url";
 const LONGEST_ORIGIN: usize = 8 << 10;
 const LAUNCHER: &str = "desktop";

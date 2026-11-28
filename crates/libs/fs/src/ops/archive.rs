@@ -41,7 +41,7 @@ const SEVEN_ZIP_UNIX: u32 = 0x8000;
 const MODE_TYPE: u32 = 0o170_000;
 const MODE_LINK: u32 = 0o120_000;
 const MODE_FILE: u32 = 0o100_000;
-const EXECUTE: u32 = 0o111;
+pub(crate) const EXECUTE: u32 = 0o111;
 /// How much of a tar archive [`list_archive`] reads when it is not to read it all.
 pub const MOST_SCANNED: u64 = 4 << 30;
 

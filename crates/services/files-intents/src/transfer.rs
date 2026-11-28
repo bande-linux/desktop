@@ -188,6 +188,7 @@ impl Files {
         undo: Option<Undoes<'_>>,
     ) -> Result<Option<Ref<File>>, Stop> {
         let mut made: Option<Ref<File>> = None;
+        let mut kept = false;
         let outcome = self.run(task, doing, |landing| {
             let name = landing.target.file_name().unwrap_or_default();
             self.check_agent(&landing.staged, name, doing.scope)?;
@@ -196,7 +197,10 @@ impl Files {
                 Some(file) => file.clone(),
                 None => {
                     let staged = landing.staged.file_name().unwrap_or_default();
-                    Ref::new(&self.tokens.reserve(&metadata, &folder.path.join(staged))?)
+                    let token = self.tokens.reserve(&metadata, &folder.path.join(staged))?;
+                    let file = Ref::new(&token);
+                    made = Some(file.clone());
+                    file
                 }
             };
             self.tokens.expect(
@@ -204,15 +208,12 @@ impl Files {
                 &folder.path.join(name),
                 &Identity::of(&metadata),
             )?;
-            if made.is_none() {
-                if let Some(undo) = undo {
-                    doing.keep(undo(&file)?)?;
-                }
-                made = Some(file);
+            if !kept && let Some(undo) = undo {
+                doing.keep(undo(&file)?)?;
+                kept = true;
             }
             Ok(())
         });
-        let kept = made.is_some() && undo.is_some();
         match (outcome, made) {
             (Ok(outcome), Some(file)) if !outcome.changes.is_empty() => {
                 let landed = outcome.changes.iter().find_map(|change| match change {

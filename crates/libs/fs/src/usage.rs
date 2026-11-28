@@ -70,24 +70,28 @@ fn measure(
     let Ok(entries) = fs::read_dir(folder) else {
         return 0;
     };
-    let entries: Vec<_> = entries
-        .flatten()
-        .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)))
-        .collect();
     let mut total = 0;
-    for (path, metadata) in entries {
+    let mut folders = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
         if metadata.dev() != device || skip.contains(&path.as_path()) {
             continue;
         }
         let own = metadata.blocks() * BLOCK;
         if metadata.is_dir() {
-            let bytes = own + measure(&path, device, skip, level + 1, each);
-            each(&path, level + 1, bytes, true);
-            total += bytes;
+            folders.push((path, own));
         } else if metadata.is_file() {
             each(&path, level + 1, own, false);
             total += own;
         }
+    }
+    for (path, own) in folders {
+        let bytes = own + measure(&path, device, skip, level + 1, each);
+        each(&path, level + 1, bytes, true);
+        total += bytes;
     }
     total
 }

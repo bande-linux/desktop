@@ -19,6 +19,7 @@ const TRAILING_PADDING: f32 = 12.0;
 const SHORTCUT_GAP: f32 = 28.0;
 const CHEVRON_SPACE: f32 = 18.0;
 const MINIMUM_WIDTH: f32 = 140.0;
+const MAXIMUM_WIDTH: f32 = 320.0;
 const FONT_SIZE: f32 = 13.0;
 const MARK_STROKE: f32 = 1.6;
 const RADIO_DOT: f32 = 6.0;
@@ -38,6 +39,7 @@ pub(super) struct Row {
     top: f32,
     height: f32,
     labels: Option<[Paragraph; 2]>,
+    shortened: bool,
     shortcuts: Option<[ShortcutText; 2]>,
 }
 
@@ -60,15 +62,22 @@ impl MenuPanel {
         let row_height = row_height(text.size());
         let scale = text.scale();
         let widen = |width: f32| (width * scale).round();
-        let paragraphs = |text: &mut TextSystem, content: &str, normal: Color, strong: bool| {
-            [normal, on_accent].map(|color| {
+        let label_color = |item: &MenuItem| match item.enabled {
+            true => palette.ink,
+            false => palette.ink3,
+        };
+        let paragraphs = |text: &mut TextSystem, item: &MenuItem, room: Option<f32>| {
+            [label_color(item), on_accent].map(|color| {
                 let style = TextStyle::new(FONT_SIZE, color);
-                let style = if strong {
+                let style = if item.strong {
                     style.weight(TextStyle::BOLD)
                 } else {
                     style
                 };
-                text.paragraph(content, style, None, TextAlign::Start)
+                match room {
+                    Some(room) => text.fitted(&item.title, style, room),
+                    None => text.paragraph(&item.title, style, None, TextAlign::Start),
+                }
             })
         };
         let shortcut_texts = |text: &mut TextSystem, shortcut: &str| {
@@ -104,7 +113,7 @@ impl MenuPanel {
             Some(_) => (row_height + SEPARATOR_HEIGHT, widen(SEARCH_WIDTH)),
             None => (0.0, widen(MINIMUM_WIDTH)),
         };
-        let rows = [&menu, &alternate, &shifted].map(|menu| {
+        let mut rows = [&menu, &alternate, &shifted].map(|menu| {
             let mut top = VERTICAL_PADDING + header;
             menu.items
                 .iter()
@@ -114,13 +123,7 @@ impl MenuPanel {
                     } else {
                         row_height
                     };
-                    let label_color = if item.enabled {
-                        palette.ink
-                    } else {
-                        palette.ink3
-                    };
-                    let labels = (!item.separator)
-                        .then(|| paragraphs(text, &item.title, label_color, item.strong));
+                    let labels = (!item.separator).then(|| paragraphs(text, item, None));
                     let shortcuts = item
                         .shortcut
                         .as_deref()
@@ -135,6 +138,7 @@ impl MenuPanel {
                         top,
                         height,
                         labels,
+                        shortened: false,
                         shortcuts,
                     };
                     top += height;
@@ -151,7 +155,25 @@ impl MenuPanel {
             0.0
         };
         let chevron_space = if has_submenu { CHEVRON_SPACE } else { 0.0 };
-        let width = (TEXT_START + widest_label + shortcut_space + chevron_space + TRAILING_PADDING)
+        let room =
+            widen(MAXIMUM_WIDTH) - TEXT_START - shortcut_space - chevron_space - TRAILING_PADDING;
+        for (menu, rows) in [&menu, &alternate, &shifted].into_iter().zip(&mut rows) {
+            for (item, row) in menu.items.iter().zip(rows) {
+                if row
+                    .labels
+                    .as_ref()
+                    .is_some_and(|[label, _]| label.width() > room)
+                {
+                    row.labels = Some(paragraphs(text, item, Some(room)));
+                    row.shortened = true;
+                }
+            }
+        }
+        let width = (TEXT_START
+            + widest_label.min(room)
+            + shortcut_space
+            + chevron_space
+            + TRAILING_PADDING)
             .max(minimum_width)
             .ceil();
         let height = top + VERTICAL_PADDING;
@@ -285,6 +307,15 @@ impl MenuPanel {
 
     pub fn highlighted(&self) -> Option<usize> {
         self.highlighted
+    }
+
+    /// The whole title of the item at `index` when the menu shows it shortened.
+    pub fn shortened_title(&self, index: usize) -> Option<&str> {
+        self.current_rows()
+            .get(index)
+            .filter(|row| row.shortened)
+            .and_then(|_| self.menu().items.get(index))
+            .map(|item| item.title.as_str())
     }
 
     pub fn row_rect(&self, index: usize) -> Rect {
@@ -635,4 +666,33 @@ pub(super) fn magnifier(centre: Point, color: Color, items: &mut Vec<Item>) {
         width: MARK_STROKE,
         paint: color.into(),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_title_shortens_in_a_menu_of_bounded_width_and_keeps_its_whole_text() {
+        let mut text = TextSystem::new();
+        let palette = Palette::for_scheme(bande_graphics::Scheme::Light);
+        let long =
+            "main.rs — bande-linux — a file with a long path in a long window title ".repeat(3);
+        let menu = |title: &str| {
+            Menu::new(vec![
+                MenuItem::new(title, "first"),
+                MenuItem::new("Quit", "quit").shortcut("Ctrl+Q"),
+            ])
+        };
+        let panel = MenuPanel::new(menu(&long), &mut text, &palette);
+        assert!(
+            panel.size().width <= MAXIMUM_WIDTH,
+            "{}",
+            panel.size().width
+        );
+        assert_eq!(panel.shortened_title(0), Some(long.as_str()));
+        assert_eq!(panel.shortened_title(1), None);
+        let short = MenuPanel::new(menu("Open"), &mut text, &palette);
+        assert_eq!(short.shortened_title(0), None);
+    }
 }

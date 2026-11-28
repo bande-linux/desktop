@@ -92,8 +92,8 @@ pub use table::{
 pub use text_field::{TEXT_FIELD_HEIGHT, TextField};
 pub use text_view::TextView;
 pub use toggle::{SWITCH_SIZE, Toggle};
-pub use tooltip::TOOLTIP_DELAY;
 use tooltip::Tooltips;
+pub use tooltip::{TOOLTIP_DELAY, TooltipCard};
 pub use type_select::TypeSelect;
 
 pub type Animated = bande_spring::Animated<Instant>;

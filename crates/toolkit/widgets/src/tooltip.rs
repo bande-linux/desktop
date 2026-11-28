@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use bande_graphics::{
-    Color, Item, Palette, Point, Radius, Rect, Shape, TextAlign, TextStyle, TextSystem,
+    Color, Item, Palette, Paragraph, Point, Radius, Rect, Shape, TextAlign, TextStyle, TextSystem,
 };
 
 use bande_spring::Spring;
@@ -113,6 +113,32 @@ impl Tooltips {
         let mut fade = Animated::new(0.0);
         fade.animate_at(shown, false, 1.0, Spring::FADE);
         let (alpha, fading) = fade.value_at(now);
+        let card = TooltipCard::new(text, system, palette);
+        let size = card.size;
+        let avoid = pending.avoid;
+        let below = avoid.y + avoid.height + 2.0;
+        let y = match below + size.height + MARGIN <= window.height {
+            true => below,
+            false => (avoid.y - size.height - 2.0).max(MARGIN),
+        };
+        let x = avoid.x.min(window.width - size.width - MARGIN).max(MARGIN);
+        items.push(Item::Opacity {
+            alpha,
+            items: card.items(Point::new(x.round(), y.round())),
+        });
+        fading
+    }
+}
+
+/// A tooltip's text on its card, for surfaces that show one of their own.
+pub struct TooltipCard {
+    paragraph: Paragraph,
+    size: Size,
+    fill: Color,
+}
+
+impl TooltipCard {
+    pub fn new(text: &str, system: &mut TextSystem, palette: &Palette) -> Self {
         let paragraph = system.paragraph(
             text,
             TextStyle::new(FONT_SIZE, palette.chassis).weight(TextStyle::MEDIUM),
@@ -123,34 +149,35 @@ impl Tooltips {
             (paragraph.width() + 2.0 * HORIZONTAL_PADDING).ceil(),
             (paragraph.height() + 2.0 * VERTICAL_PADDING).ceil(),
         );
-        let avoid = pending.avoid;
-        let below = avoid.y + avoid.height + 2.0;
-        let y = match below + size.height + MARGIN <= window.height {
-            true => below,
-            false => (avoid.y - size.height - 2.0).max(MARGIN),
-        };
-        let x = avoid.x.min(window.width - size.width - MARGIN).max(MARGIN);
-        let frame = Rect::new(x.round(), y.round(), size.width, size.height);
+        Self {
+            paragraph,
+            size,
+            fill: palette.ink,
+        }
+    }
+
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    pub fn items(&self, origin: Point) -> Vec<Item> {
+        let frame = Rect::new(origin.x, origin.y, self.size.width, self.size.height);
         let shape = Shape::rounded(frame, Radius::S);
-        items.push(Item::Opacity {
-            alpha,
-            items: vec![
-                Item::Shadow {
-                    shape,
-                    offset: Point::new(0.0, 2.0),
-                    blur_radius: 6.0,
-                    color: Color::BLACK.with_opacity(SHADOW),
-                },
-                Item::Fill {
-                    shape,
-                    paint: palette.ink.into(),
-                },
-                Item::Text {
-                    origin: Point::new(frame.x + HORIZONTAL_PADDING, frame.y + VERTICAL_PADDING),
-                    paragraph,
-                },
-            ],
-        });
-        fading
+        vec![
+            Item::Shadow {
+                shape,
+                offset: Point::new(0.0, 2.0),
+                blur_radius: 6.0,
+                color: Color::BLACK.with_opacity(SHADOW),
+            },
+            Item::Fill {
+                shape,
+                paint: self.fill.into(),
+            },
+            Item::Text {
+                origin: Point::new(frame.x + HORIZONTAL_PADDING, frame.y + VERTICAL_PADDING),
+                paragraph: self.paragraph.clone(),
+            },
+        ]
     }
 }

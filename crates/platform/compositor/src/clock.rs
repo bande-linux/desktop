@@ -117,7 +117,7 @@ impl FrameClock {
         }
     }
 
-    fn measured(origin: Duration, refresh: Duration) -> Self {
+    pub fn measured(origin: Duration, refresh: Duration) -> Self {
         Self {
             timing: Timing::Measured(Box::new(FramePacing::new(origin, refresh))),
         }

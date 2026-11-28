@@ -43,6 +43,7 @@ enum Ask {
 enum Seen {
     Acted(Instant),
     Missing,
+    Refused(String),
     Toggled(Instant),
     Signal(Instant, String),
 }
@@ -247,7 +248,13 @@ fn screen_reader(
             let acted = Instant::now();
             let done = accessible(&atspi, &control, ACTION)
                 .and_then(|action| action.call::<_, _, bool>("DoAction", &(0i32,)));
-            if done.is_err() || seen.send(Seen::Acted(acted)).is_err() {
+            if let Err(error) = done {
+                if seen.send(Seen::Refused(error.to_string())).is_err() {
+                    return;
+                }
+                continue;
+            }
+            if seen.send(Seen::Acted(acted)).is_err() {
                 return;
             }
             while acted.elapsed() < WATCH {
@@ -396,6 +403,9 @@ impl Session {
             for event in seen.try_iter() {
                 match event {
                     Seen::Missing => return Ok(None),
+                    Seen::Refused(error) => {
+                        return Err(format!("cannot act on {label}: {error}").into());
+                    }
                     Seen::Acted(at) => acted = Some(at),
                     Seen::Toggled(at) => timing.state = acted.map(|acted| at - acted),
                     Seen::Signal(at, name) => {

@@ -7,6 +7,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "New Document"
+msgstr "Nytt dokument"
+
+msgid "Add to Document"
+msgstr "Lägg till i dokument"
+
+msgid "Change Document"
+msgstr "Ändra dokument"
+
 msgid "Unicode (UTF-8)"
 msgstr "Unicode (UTF-8)"
 
@@ -279,6 +288,63 @@ msgstr "Rubrik"
 
 msgid "Subheading"
 msgstr "Underrubrik"
+
+msgid "The text cannot be written in this format"
+msgstr "Texten kan inte skrivas i det här formatet"
+
+msgid "The document was changed by something else"
+msgstr "Dokumentet ändrades av något annat"
+
+msgid "one line"
+msgstr "en rad"
+
+msgid "Text Editor does not write this kind of document"
+msgstr "Textredigeraren skriver inte den här sortens dokument"
+
+msgid "Writing this document back would lose part of it"
+msgstr "Att skriva tillbaka dokumentet skulle förlora en del av det"
+
+msgid "The document does not have this text"
+msgstr "Dokumentet har inte den här texten"
+
+msgid "Document"
+msgstr "Dokument"
+
+msgid "There is no home folder"
+msgstr "Det finns ingen hemmapp"
+
+msgid "Text Editor is closing. Try again."
+msgstr "Textredigeraren stängs. Försök igen."
+
+msgid "The document is being written in now"
+msgstr "Det skrivs i dokumentet just nu"
+
+msgid "{name} has changes in Text Editor that are not saved"
+msgstr "{name} har ändringar i Textredigeraren som inte är sparade"
+
+msgid "a file name"
+msgstr "ett filnamn"
+
+msgid "Write the new document {name}"
+msgstr "Skriv det nya dokumentet {name}"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "In"
+msgstr "I"
+
+msgid "text"
+msgstr "text"
+
+msgid "Add to {name}"
+msgstr "Lägg till i {name}"
+
+msgid "Change {name}"
+msgstr "Ändra {name}"
+
+msgid "Put back the earlier text of {name}"
+msgstr "Lägg tillbaka den tidigare texten i {name}"
 
 msgid "{name} — Edited"
 msgstr "{name} — Redigerad"

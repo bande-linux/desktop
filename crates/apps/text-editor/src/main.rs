@@ -1,20 +1,25 @@
 use std::os::fd::BorrowedFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, WindowId};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, WindowId};
 use bande_app_menu::{Entry, PRINT, edit_submenu, print_item};
 use bande_inbox::Inbox;
+use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_text_editor::{
-    CHOICES, COLORS, DocumentView, FAMILIES, Format, LineEnding, Loaded, MAX_FILE_BYTES, Message,
-    Opening, Record, Request, Session, Settings, TextEncoding, encoding_name, new_id, now, open,
-    read, read_bounded, spawn, stamp,
+    CHOICES, COLORS, Desk, DocumentView, Errand, FAMILIES, Format, Identity, LineEnding, Loaded,
+    MAX_FILE_BYTES, Message, Opening, Record, Request, Session, Settings, TextEncoding, domain,
+    encoding_name, new_id, now, open, read, read_bounded, spawn, stamp,
 };
 use bande_toolkit::ui::{Alignment, ListMarker};
 use bande_watch::{Changes, FolderWatch};
 
 const APP_ID: &str = "org.bande.TextEditor";
+const PROGRAM: &str = "/usr/bin/bande-text-editor";
+const KEPT_DOCUMENTS: &str = "text-editor-documents";
 const WINDOW_SIZE: (u32, u32) = (760, 640);
 const STATE: &str = "text-editor";
 const ZOOM_STEP: f32 = 1.0;
@@ -870,6 +875,12 @@ impl Program for TextEditor {
         true
     }
 
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        let state = bande_xdg::state_home().map(|state| state.join("bande").join(KEPT_DOCUMENTS));
+        let desk = Arc::new(OpenWindows(main_loop.clone()));
+        Some(Owner::new(APP_ID, PROGRAM).with(domain(desk, state)))
+    }
+
     fn sources(&self) -> Vec<BorrowedFd<'_>> {
         vec![self.inbox.fd()]
     }
@@ -878,6 +889,34 @@ impl Program for TextEditor {
         for message in self.inbox.drain() {
             self.message(cx, message);
         }
+    }
+}
+
+struct OpenWindows(MainLoop<TextEditor>);
+
+fn shows(view: &DocumentView, identity: Identity) -> bool {
+    view.path
+        .as_deref()
+        .and_then(|path| std::fs::metadata(path).ok())
+        .is_some_and(|metadata| (metadata.dev(), metadata.ino()) == identity)
+}
+
+impl Desk for OpenWindows {
+    fn with_view(&self, identity: Identity, errand: Errand) -> Result<bool, Refusal> {
+        let ran = self.0.run(move |editor, cx| {
+            let windows: Vec<WindowId> = cx.windows().collect();
+            let showing = windows
+                .into_iter()
+                .find(|window| cx.view(*window).is_some_and(|view| shows(view, identity)));
+            match showing {
+                Some(window) => {
+                    errand(TextEditor::view(cx, window));
+                    editor.serve(cx, window);
+                }
+                None => errand(None),
+            }
+        })?;
+        Ok(ran.is_some())
     }
 }
 

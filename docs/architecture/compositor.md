@@ -455,7 +455,9 @@ when they reach the screen is Bande's own.
   filter. Keys never reach the app while the overview is open, except Super shortcuts, so
   `Ctrl+Super+Left/Right` and a horizontal swipe move between workspaces inside it, each
   workspace with its own layout. Empty workspaces are kept until the overview closes. App
-  windows show only one app's windows from every workspace without the strip:
+  windows show only one app's windows from every workspace without the strip, its minimized
+  windows in a row below the others, dimmed like other items shown on request, and named "(minimized)" in the title and to the
+  screen reader; choosing one restores it:
   a three-finger swipe down for the focused app, and
   `bande_shell_v1.show_windows(app_id)` (an empty app id opens the plain overview) for
   the taskbar. With Reduce Motion the windows stay where they are and fade out while the

@@ -475,7 +475,7 @@ impl State {
             })
             .filter(|(_, window)| {
                 if rendered {
-                    window.rendered() && self.on_view(window)
+                    (window.rendered() || self.shown_minimized(window)) && self.on_view(window)
                 } else {
                     self.present(window)
                         && !self.desktop.hides_windows()

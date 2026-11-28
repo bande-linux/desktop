@@ -1,4 +1,5 @@
 mod layout;
+mod minimized;
 mod paint;
 
 use std::time::Duration;
@@ -180,6 +181,7 @@ impl State {
         {
             target.rect.loc += self.overview.pointer - press.at;
         }
+        self.fade_minimized(window, &mut look, &mut target);
         if !self.matches_filter(window.surface()) {
             target.alpha *= DIMMED;
         }
@@ -195,7 +197,7 @@ impl State {
 
     pub(crate) fn overview_ghost(&self, window: &Window) -> Option<Look> {
         let progress = self.overview.progress;
-        if !self.reduce_motion || progress <= 0.0 || progress >= 1.0 {
+        if !self.reduce_motion || progress <= 0.0 || progress >= 1.0 || window.is_minimized() {
             return None;
         }
         self.overview.slot(window.surface())?;
@@ -295,6 +297,7 @@ impl State {
 
     fn pick(&mut self, surface: WlSurface) {
         self.close_overview();
+        self.unminimize(&surface);
         self.focus(Some(surface));
     }
 
@@ -336,11 +339,7 @@ impl State {
             .slots
             .iter()
             .filter(|slot| self.selectable(&slot.surface))
-            .map(|slot| {
-                let (title, app_id) = toplevel_names(&slot.surface);
-                let label = if title.is_empty() { app_id } else { title };
-                (slot.surface.clone(), label)
-            })
+            .map(|slot| (slot.surface.clone(), self.overview_label(&slot.surface)))
             .collect();
         let selected = self
             .overview

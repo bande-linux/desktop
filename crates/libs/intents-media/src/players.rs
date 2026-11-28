@@ -58,8 +58,12 @@ fn state(playback: Playback) -> State {
     }
 }
 
+fn percent(volume: f64) -> f64 {
+    (volume * PERCENT).round()
+}
+
 fn level(volume: f64) -> Level {
-    Between((volume * PERCENT).round().clamp(0.0, PERCENT) as i64)
+    Between(percent(volume).clamp(0.0, PERCENT) as i64)
 }
 
 fn none_open() -> Refusal {
@@ -259,13 +263,12 @@ impl Players {
 
 impl Store for Players {
     fn look(&self, reference: &str, _properties: &[String]) -> Result<String, Refusal> {
-        let reference = Ref::<Player>::parse(reference)
-            .ok_or_else(|| Refusal::not_found(reference.to_owned()))?;
+        let reference = Ref::<Player>::parse(reference).ok_or_else(not_open)?;
         let playing = self.found(&reference, &Limits::default())?;
         Ok(playing
             .player
             .volume
-            .map_or_else(String::new, |volume| level(volume).0.to_string()))
+            .map_or_else(String::new, |volume| percent(volume).to_string()))
     }
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
@@ -405,7 +408,7 @@ impl Perform<Players> for SetVolume {
         let summary = tr!(
             "Volume of {player}: {from} % to {to} %",
             player = playing.name(),
-            from = (volume * PERCENT).round() as i64,
+            from = percent(volume) as i64,
             to = self.level.0
         );
         let order = playing.order(Command::Volume(self.level.0 as f64 / PERCENT));
@@ -417,7 +420,7 @@ impl Perform<Players> for SetVolume {
         let undo = owner
             .now(&order)?
             .volume
-            .filter(|volume| (volume * PERCENT).round() <= PERCENT)
+            .filter(|volume| percent(*volume) <= PERCENT)
             .map(|volume| {
                 Undo::by(SetVolume {
                     player: Some(reference.clone()),

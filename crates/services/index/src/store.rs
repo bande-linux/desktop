@@ -187,16 +187,16 @@ impl Store {
             .flatten()
     }
 
-    /// The photos that `query` asks for, newest first.
+    /// The photos that `query` asks for, newest first, with when they were taken.
     pub fn photos(
         &self,
         query: &PhotoQuery,
         limit: usize,
         within: Option<&[bool]>,
-    ) -> Result<Vec<u32>> {
+    ) -> Result<Vec<(u32, Option<i64>)>> {
         let bounded = *query.taken.start() > i64::MIN || *query.taken.end() < i64::MAX;
         let mut statement = self.connection.prepare_cached(
-            "SELECT file, latitude, longitude FROM photos
+            "SELECT file, taken, latitude, longitude FROM photos
              WHERE (?1 = 0 OR taken BETWEEN ?2 AND ?3)
                AND instr(lower(camera), lower(?4)) > 0 AND instr(lower(lens), lower(?5)) > 0
              ORDER BY taken IS NULL, taken DESC, file",
@@ -219,12 +219,12 @@ impl Store {
                     .and_then(|at| allowed.get(at).copied())
                     .unwrap_or(false)
             });
-            let place: Option<(f64, f64)> = row.get::<_, Option<f64>>(1)?.zip(row.get(2)?);
+            let place: Option<(f64, f64)> = row.get::<_, Option<f64>>(2)?.zip(row.get(3)?);
             let near = query.near.is_none_or(|(latitude, longitude, metres)| {
                 place.is_some_and(|place| distance(place, (latitude, longitude)) <= metres)
             });
             if allowed && near {
-                found.push(file);
+                found.push((file, row.get(1)?));
             }
         }
         Ok(found)
@@ -528,43 +528,19 @@ mod tests {
             near,
         };
         let all = i64::MIN..=i64::MAX;
-        assert_eq!(
-            store
-                .photos(&query(all.clone(), "", None), 10, None)
-                .unwrap(),
-            [2, 1, 3]
-        );
-        assert_eq!(
-            store
-                .photos(&query(all.clone(), "FUJI", None), 10, None)
-                .unwrap(),
-            [1, 3]
-        );
-        assert_eq!(
-            store.photos(&query(0..=200, "", None), 10, None).unwrap(),
-            [1]
-        );
+        let found = |query: &PhotoQuery, within: Option<&[bool]>| -> Vec<u32> {
+            let found = store.photos(query, 10, within).unwrap();
+            found.into_iter().map(|(file, _)| file).collect()
+        };
+        assert_eq!(found(&query(all.clone(), "", None), None), [2, 1, 3]);
+        assert_eq!(found(&query(all.clone(), "FUJI", None), None), [1, 3]);
+        assert_eq!(found(&query(0..=200, "", None), None), [1]);
         let stockholm = Some((59.335, 18.065, 2_000.0));
-        assert_eq!(
-            store
-                .photos(&query(all.clone(), "", stockholm), 10, None)
-                .unwrap(),
-            [2, 1]
-        );
+        assert_eq!(found(&query(all.clone(), "", stockholm), None), [2, 1]);
         let within = [false, false, true, true];
-        assert_eq!(
-            store
-                .photos(&query(all, "", None), 10, Some(&within))
-                .unwrap(),
-            [2, 3]
-        );
+        assert_eq!(found(&query(all.clone(), "", None), Some(&within)), [2, 3]);
         writer.remove_entry(2).unwrap();
         writer.commit().unwrap();
-        assert_eq!(
-            store
-                .photos(&query(i64::MIN..=i64::MAX, "", stockholm), 10, None)
-                .unwrap(),
-            [1]
-        );
+        assert_eq!(found(&query(all, "", stockholm), None), [1]);
     }
 }

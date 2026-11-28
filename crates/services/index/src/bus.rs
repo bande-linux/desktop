@@ -64,7 +64,8 @@ struct Photos {
 
 #[zbus::interface(name = "org.bande.Search.Photos")]
 impl Photos {
-    /// The paths of at most `limit` photos below `within`, newest first: taken between the two
+    /// The paths of at most `limit` photos below `within`, newest first, with when they were taken
+    /// in seconds since 1970 or the least number when that is not known: taken between the two
     /// times of `taken` (seconds since 1970), with `camera` and `lens` in theirs, and within one
     /// place of `near` (latitude, longitude and metres) when it has one.
     fn find(
@@ -75,7 +76,7 @@ impl Photos {
         lens: String,
         near: Vec<(f64, f64, f64)>,
         limit: u32,
-    ) -> Vec<String> {
+    ) -> Vec<(String, i64)> {
         let (reply, answer) = channel();
         let asked = Message::FindPhotos {
             query: PhotoQuery {

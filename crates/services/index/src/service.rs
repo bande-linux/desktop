@@ -39,7 +39,7 @@ pub enum Message {
         query: PhotoQuery,
         within: String,
         limit: usize,
-        reply: Sender<Vec<String>>,
+        reply: Sender<Vec<(String, i64)>>,
     },
     Offer {
         domain: String,
@@ -820,23 +820,22 @@ impl Service {
         Some((within, allowed))
     }
 
-    fn find_photos(&self, query: &PhotoQuery, within: &str, limit: usize) -> Vec<String> {
+    fn find_photos(&self, query: &PhotoQuery, within: &str, limit: usize) -> Vec<(String, i64)> {
         let scope = self.scope(within);
+        let allowed = scope.as_ref().map(|(_, allowed)| allowed.as_slice());
         self.store
-            .photos(
-                query,
-                limit,
-                scope.as_ref().map(|(_, allowed)| allowed.as_slice()),
-            )
+            .photos(query, limit, allowed)
             .inspect_err(|error| tracing::warn!("cannot search the index: {error}"))
             .unwrap_or_default()
             .into_iter()
-            .filter(|&id| self.tree.stamp(id).is_some() && !self.tree.is_folder(id))
-            .map(|id| {
-                self.tree
+            .filter(|&(id, _)| self.tree.stamp(id).is_some() && !self.tree.is_folder(id))
+            .map(|(id, taken)| {
+                let path = self
+                    .tree
                     .path(&self.home, id)
                     .to_string_lossy()
-                    .into_owned()
+                    .into_owned();
+                (path, taken.unwrap_or(i64::MIN))
             })
             .collect()
     }

@@ -9,7 +9,7 @@ use crate::sidebar::{hidden_places, standard_places, volumes_hidden, with_place_
 use crate::view::home;
 use crate::views::{ViewMode, sidebar_file};
 use bande_app::choose_folder;
-use bande_app_settings::{Shared, Stored, flag, pairs, settings_folder};
+use bande_app_settings::{SettingsFile, Shared, Stored, flag, pairs, settings_folder};
 use bande_toolkit::ui::{
     Context, Form, FormLine, PopUpButton, ScrollView, SegmentedControl, Slider, Toggle, Ui, Widget,
 };
@@ -284,7 +284,9 @@ fn choose_new_window_folder(previous: FilesSettings) {
             let chosen = zbus::blocking::Connection::session()
                 .and_then(|session| choose_folder(&session, &title))
                 .inspect_err(|error| tracing::warn!("cannot choose a folder: {error}"));
-            let mut stored = FilesSettings::load(&folder);
+            let file = SettingsFile::<FilesSettings>::in_folder(&folder);
+            let before = file.load();
+            let mut stored = before.clone();
             match chosen {
                 Ok(Some(chosen)) => stored.new_window_folder = Some(chosen),
                 _ => {
@@ -292,9 +294,7 @@ fn choose_new_window_folder(previous: FilesSettings) {
                     stored.new_window_folder = previous.new_window_folder;
                 }
             }
-            if let Err(error) = stored.save(&folder) {
-                tracing::warn!("cannot save the Files settings: {error}");
-            }
+            file.save(&before, &stored);
         });
     if let Err(error) = spawned {
         tracing::warn!("cannot choose a folder: {error}");

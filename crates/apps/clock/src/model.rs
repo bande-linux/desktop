@@ -278,7 +278,7 @@ impl Clock {
         }
     }
 
-    pub fn contents(&self) -> serde_json::Result<Vec<u8>> {
+    pub fn contents(&self) -> serde_json::Result<String> {
         let (now, boot) = (Timestamp::now(), boot_now());
         let saved = Saved {
             alarms: self.alarms.clone(),
@@ -305,7 +305,7 @@ impl Clock {
             checked: self.checked,
             next_id: self.next_id,
         };
-        serde_json::to_vec_pretty(&saved)
+        serde_json::to_string_pretty(&saved)
     }
 
     pub fn new_id(&mut self) -> u64 {

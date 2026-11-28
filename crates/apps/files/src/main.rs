@@ -13,7 +13,7 @@ use bande_app::{
     Cx, Detached, Info, Keys, Kind, Menus, Program, Saved, Settings, TabCarry, TabDrop,
     TabDropTarget, TabHost, View, WindowId,
 };
-use bande_app_settings::{SettingsWatch, SettingsWindow, Stored, settings_folder};
+use bande_app_settings::{SettingsFile, SettingsWatch, SettingsWindow, Stored, settings_folder};
 use bande_backup::client::{Browsing, CannotBrowse, open_browser};
 use bande_files::{
     BookmarkEdit, Browser, CarriedTab, Discovery, FilesSettings, FilesView, Location, Request, Row,
@@ -36,7 +36,6 @@ use bande_toolkit::{
 use bande_volumes::{
     EjectFailure, MOUNTS_INTERFACE, MOUNTS_PATH, MOUNTS_SERVICE, eject, follow_mounts, media_roots,
 };
-use bande_xdg::Saver;
 use bande_xdg::{
     Apps, TERMINAL, UserDir, config_dirs, config_home, data_dirs, file_uri, launch_with,
     launch_with_arguments, path_from_file_uri, read_user_dirs, replace_file, spawn_detached,
@@ -432,7 +431,7 @@ struct Files {
     leaving: Option<Leaving>,
     home: PathBuf,
     settings: FilesSettings,
-    saver: Option<Saver>,
+    settings_file: Option<SettingsFile<FilesSettings>>,
     settings_watch: Option<SettingsWatch>,
     sidebar_watch: Option<SettingsWatch>,
     excluded: Option<Inbox<Vec<PathBuf>>>,
@@ -520,8 +519,8 @@ fn edit_sidebar(edit: &SidebarEdit) -> std::io::Result<()> {
 
 impl Files {
     fn store(&mut self, settings: FilesSettings) {
-        if let Some(saver) = &self.saver {
-            saver.save(settings.to_text());
+        if let Some(file) = &self.settings_file {
+            file.save(&self.settings, &settings);
         }
         self.settings = settings;
     }
@@ -530,13 +529,10 @@ impl Files {
         if let Some(watch) = &mut self.settings_watch {
             watch.drain();
         }
-        if self.saver.as_ref().is_some_and(Saver::busy) {
-            return;
-        }
-        let Some(folder) = settings_folder() else {
+        let Some(file) = &self.settings_file else {
             return;
         };
-        let settings = FilesSettings::load(&folder);
+        let settings = file.load();
         if settings == self.settings {
             return;
         }
@@ -1239,13 +1235,11 @@ impl Program for Files {
         let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
         let trash = Trash::for_user().ok_or("no home folder for the Trash")?;
         let folder = settings_folder();
-        let settings = folder
-            .as_deref()
-            .map(FilesSettings::load)
+        let settings_file = folder.as_deref().map(SettingsFile::in_folder);
+        let settings = settings_file
+            .as_ref()
+            .map(SettingsFile::load)
             .unwrap_or_default();
-        let saver = folder
-            .as_deref()
-            .map(|folder| Saver::new(folder.join(FilesSettings::FILE)));
         let settings_watch = folder.as_deref().and_then(|folder| {
             purge_trash_daily(trash.clone(), folder.to_path_buf());
             SettingsWatch::start(folder, FilesSettings::FILE)
@@ -1279,7 +1273,7 @@ impl Program for Files {
             leaving: None,
             home,
             settings,
-            saver,
+            settings_file,
             settings_watch,
             sidebar_watch,
             excluded,

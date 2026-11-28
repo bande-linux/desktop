@@ -17,7 +17,7 @@ use crate::ui::view::TOOLBAR_HEIGHT;
 use crate::worker::{Event as MailEvent, Mailroom};
 use accesskit::TreeUpdate;
 use bande_app::View;
-use bande_app_settings::{Stored, settings_folder};
+use bande_app_settings::{SettingsFile, settings_folder};
 use bande_keyring::Keyring;
 use bande_toolkit::ui::{
     Alert, Axis, BUTTON_HEIGHT, Button, Cell, Column, Context, Form, FormLine, FreeLayout,
@@ -288,7 +288,8 @@ pub struct SettingsView {
     page: Page,
     titled: Option<String>,
     state: Shared,
-    folder: Option<PathBuf>,
+    settings_file: Option<SettingsFile<MailSettings>>,
+    saved: MailSettings,
     store: Option<Store>,
     accounts: Vec<Account>,
     status: Option<(String, bool)>,
@@ -319,11 +320,14 @@ impl SettingsView {
         appearance: Appearance,
         text: TextSystem,
     ) -> Self {
-        let folder = settings_folder();
-        let settings = folder
+        let settings_file = settings_folder()
             .as_deref()
-            .map(MailSettings::load)
+            .map(SettingsFile::<MailSettings>::in_folder);
+        let settings = settings_file
+            .as_ref()
+            .map(SettingsFile::load)
             .unwrap_or_default();
+        let saved = settings.clone();
         let state: Shared = Rc::new(RefCell::new(State {
             settings,
             ..State::default()
@@ -370,7 +374,8 @@ impl SettingsView {
             page: Page::General,
             titled: None,
             state,
-            folder,
+            settings_file,
+            saved,
             accounts: Vec::new(),
             store,
             status: None,
@@ -1312,15 +1317,14 @@ impl SettingsView {
         Form::new(&self.page_title(), lines)
     }
 
-    fn save_settings(&self) {
+    fn save_settings(&mut self) {
         let settings = self.state.borrow().settings.clone();
-        let Some(folder) = &self.folder else {
+        let Some(file) = &self.settings_file else {
             return;
         };
-        match std::fs::create_dir_all(folder).and_then(|()| settings.save(folder)) {
-            Ok(()) => announce(Change::Settings),
-            Err(error) => tracing::warn!("cannot save {}: {error}", MailSettings::FILE),
-        }
+        file.save(&self.saved, &settings);
+        self.saved = settings;
+        announce(Change::Settings);
     }
 
     fn save_identity(&mut self) {
@@ -1735,12 +1739,13 @@ impl View for SettingsView {
         }
         self.load_notes();
         let stored = self
-            .folder
-            .as_deref()
-            .map(MailSettings::load)
+            .settings_file
+            .as_ref()
+            .map(SettingsFile::load)
             .unwrap_or_default();
         let changed = stored != self.state.borrow().settings;
         if changed {
+            self.saved = stored.clone();
             self.state.borrow_mut().settings = stored;
         }
         if self.load_accounts() {

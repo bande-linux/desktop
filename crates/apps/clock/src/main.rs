@@ -1,6 +1,7 @@
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, WindowId};
@@ -48,7 +49,7 @@ struct ClockApp {
     main: Option<WindowId>,
     parked: Option<ClockView>,
     clock: Clock,
-    saver: Saver,
+    saver: Arc<Saver>,
     dirty: bool,
     zone: TimeZone,
     formats: DateFormats,
@@ -248,7 +249,7 @@ impl ClockApp {
     fn settle(&mut self, cx: &mut Cx<Self>) {
         if std::mem::take(&mut self.dirty) {
             match self.clock.contents() {
-                Ok(contents) => self.saver.save(contents),
+                Ok(contents) => self.saver.change(move |_| contents.clone()),
                 Err(error) => tracing::warn!("cannot save the alarms and timers: {error}"),
             }
         }
@@ -354,7 +355,7 @@ impl Program for ClockApp {
             main: None,
             parked: Some(parked),
             clock,
-            saver: Saver::new(file),
+            saver: Saver::of(&file),
             dirty: false,
             zone,
             formats,

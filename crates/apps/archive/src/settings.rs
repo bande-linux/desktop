@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bande_app_settings::{Shared, Stored, flag, pairs, settings_folder};
+use bande_app_settings::{SettingsFile, Shared, Stored, flag, pairs, settings_folder};
 use bande_fs::Format;
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::ui::{Context, Form, FormLine, PopUpButton, ScrollView, Toggle, Ui, Widget};
@@ -133,11 +133,11 @@ fn choose_folder(field: Field) {
                 .and_then(|session| bande_app::choose_folder(&session, &tr!("Choose Folder")));
             match chosen {
                 Ok(Some(path)) => {
-                    let mut settings = ArchiveSettings::load(&folder);
+                    let file = SettingsFile::<ArchiveSettings>::in_folder(&folder);
+                    let before = file.load();
+                    let mut settings = before.clone();
                     *field(&mut settings) = Some(path);
-                    if let Err(error) = settings.save(&folder) {
-                        tracing::warn!("cannot save the folder: {error}");
-                    }
+                    file.save(&before, &settings);
                 }
                 Ok(None) => {}
                 Err(error) => tracing::warn!("cannot choose a folder: {error}"),

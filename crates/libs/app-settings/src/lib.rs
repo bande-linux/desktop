@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 use std::fs;
-use std::io;
+use std::marker::PhantomData;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use accesskit::TreeUpdate;
 use bande_app::View;
@@ -25,13 +26,84 @@ pub trait Stored: Clone + PartialEq + Default + 'static {
             .map(|text| Self::parse(&text))
             .unwrap_or_default()
     }
-
-    fn save(&self, folder: &Path) -> io::Result<()> {
-        bande_xdg::replace_file(&folder.join(Self::FILE), self.to_text())
-    }
 }
 
 pub type Shared<S> = Rc<RefCell<S>>;
+
+/// An app's settings file, written off the window's thread through the process's one
+/// [`Saver`] of it. A save writes only the settings that changed, onto the file as it is then,
+/// so changes from other windows and processes stay.
+pub struct SettingsFile<S: Stored> {
+    saver: Arc<Saver>,
+    stored: PhantomData<S>,
+}
+
+fn set_pairs(text: &str, changed: &[(String, String)], removed: &[String]) -> String {
+    let mut written = Vec::new();
+    let mut out = String::new();
+    for line in text.lines() {
+        let key = line.split_once('=').map(|(key, _)| key.trim());
+        match key.and_then(|key| changed.iter().find(|(changed, _)| changed == key)) {
+            Some((key, value)) => {
+                out.push_str(&format!("{key} = {value}\n"));
+                written.push(key.clone());
+            }
+            None if key.is_some_and(|key| removed.iter().any(|removed| removed == key)) => {}
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    for (key, value) in changed {
+        if !written.contains(key) {
+            out.push_str(&format!("{key} = {value}\n"));
+        }
+    }
+    out
+}
+
+impl<S: Stored> SettingsFile<S> {
+    pub fn in_folder(folder: &Path) -> Self {
+        Self {
+            saver: Saver::of(&folder.join(S::FILE)),
+            stored: PhantomData,
+        }
+    }
+
+    /// The settings as stored, with the changes still on their way to the file.
+    pub fn load(&self) -> S {
+        match self.saver.read() {
+            Ok(text) => S::parse(&text),
+            Err(error) => {
+                tracing::warn!("cannot read {}: {error}", S::FILE);
+                S::default()
+            }
+        }
+    }
+
+    /// Writes the settings that differ between `before` and `after`.
+    pub fn save(&self, before: &S, after: &S) {
+        let (before, after) = (before.to_text(), after.to_text());
+        let old: Vec<(&str, &str)> = pairs(&before).collect();
+        let new: Vec<(&str, &str)> = pairs(&after).collect();
+        let changed: Vec<(String, String)> = new
+            .iter()
+            .filter(|pair| !old.contains(pair))
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        let removed: Vec<String> = old
+            .iter()
+            .filter(|(key, _)| !new.iter().any(|(new, _)| new == key))
+            .map(|(key, _)| (*key).to_owned())
+            .collect();
+        if changed.is_empty() && removed.is_empty() {
+            return;
+        }
+        self.saver
+            .change(move |text| set_pairs(text, &changed, &removed));
+    }
+}
 
 pub fn settings_folder() -> Option<PathBuf> {
     bande_xdg::config_home().map(|config| config.join("bande"))
@@ -95,15 +167,15 @@ pub struct SettingsWindow<S: Stored> {
     ui: Ui,
     settings: Shared<S>,
     saved: S,
-    folder: Option<PathBuf>,
-    saver: Option<Saver>,
+    file: Option<SettingsFile<S>>,
     watch: Option<SettingsWatch>,
     build: Build<S>,
 }
 
 impl<S: Stored> SettingsWindow<S> {
     pub fn new(appearance: Appearance, folder: Option<PathBuf>, build: Build<S>) -> Self {
-        let saved = folder.as_deref().map(S::load).unwrap_or_default();
+        let file: Option<SettingsFile<S>> = folder.as_deref().map(SettingsFile::in_folder);
+        let saved = file.as_ref().map(SettingsFile::load).unwrap_or_default();
         let settings = Rc::new(RefCell::new(saved.clone()));
         let watch = folder
             .as_deref()
@@ -112,10 +184,7 @@ impl<S: Stored> SettingsWindow<S> {
             ui: build(appearance, &settings),
             settings,
             saved,
-            saver: folder
-                .as_deref()
-                .map(|folder| Saver::new(folder.join(S::FILE))),
-            folder,
+            file,
             watch,
             build,
         }
@@ -131,13 +200,10 @@ impl<S: Stored> SettingsWindow<S> {
     }
 
     pub fn follow(&mut self, appearance: Appearance) -> bool {
-        let Some(folder) = &self.folder else {
+        let Some(file) = &self.file else {
             return false;
         };
-        if self.saver.as_ref().is_some_and(Saver::busy) {
-            return false;
-        }
-        let stored = S::load(folder);
+        let stored = file.load();
         if stored == self.saved {
             return false;
         }
@@ -152,8 +218,8 @@ impl<S: Stored> SettingsWindow<S> {
         if settings == self.saved {
             return;
         }
-        if let Some(saver) = &self.saver {
-            saver.save(settings.to_text());
+        if let Some(file) = &self.file {
+            file.save(&self.saved, &settings);
             self.saved = settings;
         }
     }
@@ -202,5 +268,77 @@ impl<S: Stored> View for SettingsWindow<S> {
 
     fn text_input_area(&self) -> Option<Rect> {
         self.ui.text_input_area()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use super::*;
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    struct Pair {
+        first: String,
+        second: String,
+    }
+
+    impl Stored for Pair {
+        const FILE: &'static str = "pair.conf";
+
+        fn parse(text: &str) -> Self {
+            let mut pair = Self::default();
+            for (key, value) in pairs(text) {
+                match key {
+                    "first" => pair.first = value.to_owned(),
+                    "second" => pair.second = value.to_owned(),
+                    _ => {}
+                }
+            }
+            pair
+        }
+
+        fn to_text(&self) -> String {
+            format!("first = {}\nsecond = {}\n", self.first, self.second)
+        }
+    }
+
+    #[test]
+    fn two_windows_and_another_process_each_keep_the_setting_they_changed() {
+        let folder = tempfile::tempdir().expect("temporary folder");
+        let path = folder.path().join(Pair::FILE);
+        std::fs::write(&path, "first = a\nsecond = a\nthird = a\n").expect("first text");
+        let (main, settings) = (
+            SettingsFile::<Pair>::in_folder(folder.path()),
+            SettingsFile::<Pair>::in_folder(folder.path()),
+        );
+        let stale = main.load();
+        let window = settings.load();
+        settings.save(
+            &window,
+            &Pair {
+                second: "window".to_owned(),
+                ..window.clone()
+            },
+        );
+        assert_eq!(
+            main.load().second,
+            "window",
+            "a reload sees a change on its way"
+        );
+        main.save(
+            &stale,
+            &Pair {
+                first: "main".to_owned(),
+                ..stale.clone()
+            },
+        );
+        bande_xdg::change_file(&path, |text| Ok(text.replace("third = a", "third = other")))
+            .expect("another process's change");
+        drop((main, settings));
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("saved text"),
+            "first = main\nsecond = window\nthird = other\n"
+        );
     }
 }

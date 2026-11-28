@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use accesskit::TreeUpdate;
 use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, Settings, View, WindowId};
-use bande_app_settings::{Stored, settings_folder};
+use bande_app_settings::{SettingsFile, settings_folder};
 use bande_inbox::Inbox;
 use bande_l10n::tr;
 use bande_mail::compose::{Draft, Outgoing, from_mailto, keep_unsent, left_unsent};
@@ -59,7 +59,7 @@ fn settings_window(appearance: Appearance) -> Box<dyn View> {
 fn load_settings() -> MailSettings {
     settings_folder()
         .as_deref()
-        .map(MailSettings::load)
+        .map(|folder| SettingsFile::<MailSettings>::in_folder(folder).load())
         .unwrap_or_default()
 }
 

@@ -1,42 +1,70 @@
+use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 
-/// Replaces a file on a thread of its own, so that a slow disk never holds up a frame. Of several
-/// contents queued while one is written, only the newest is written next.
+type Change = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+/// Changes a file on a thread of its own, so that a slow disk never holds up a frame. There is
+/// one per file in a process, so its changes land in the order they were made; each is applied
+/// to the file as it is then, under `change_file`'s lock, so a change made by another process in
+/// between is kept.
 pub struct Saver {
     file: PathBuf,
-    queue: Option<Sender<Vec<u8>>>,
-    pending: Arc<AtomicUsize>,
+    queued: Arc<Mutex<Vec<Change>>>,
+    wake: Option<Sender<()>>,
     writer: Option<JoinHandle<()>>,
 }
 
-fn write_logged(file: &Path, contents: &[u8]) {
-    if let Err(error) = crate::replace_file(file, contents) {
-        tracing::warn!("cannot save {}: {error}", file.display());
-    }
+type Savers = HashMap<PathBuf, Weak<Saver>>;
+
+static SAVERS: Mutex<Option<Savers>> = Mutex::new(None);
+
+fn apply(changes: &[Change], text: &str) -> String {
+    changes
+        .iter()
+        .fold(text.to_owned(), |text, change| change(&text))
 }
 
 impl Saver {
-    pub fn new(file: PathBuf) -> Self {
-        let (queue, queued) = mpsc::channel::<Vec<u8>>();
-        let pending = Arc::new(AtomicUsize::new(0));
-        let written = Arc::clone(&pending);
-        let target = file.clone();
+    /// The process's saver of `file`.
+    pub fn of(file: &Path) -> Arc<Self> {
+        let mut savers = SAVERS.lock().unwrap_or_else(PoisonError::into_inner);
+        let savers = savers.get_or_insert_with(HashMap::new);
+        savers.retain(|_, saver| saver.strong_count() > 0);
+        if let Some(saver) = savers.get(file).and_then(Weak::upgrade) {
+            return saver;
+        }
+        let saver = Arc::new(Self::start(file.to_path_buf()));
+        savers.insert(file.to_path_buf(), Arc::downgrade(&saver));
+        saver
+    }
+
+    fn start(file: PathBuf) -> Self {
+        let queued: Arc<Mutex<Vec<Change>>> = Arc::default();
+        let (wake, woken) = mpsc::channel::<()>();
+        let (pending, target) = (Arc::clone(&queued), file.clone());
         let writer = thread::Builder::new()
             .name("save file".to_owned())
             .spawn(move || {
-                while let Ok(first) = queued.recv() {
-                    let mut taken = 1;
-                    let mut newest = first;
-                    for next in queued.try_iter() {
-                        newest = next;
-                        taken += 1;
+                while woken.recv().is_ok() {
+                    let changes = pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone();
+                    if changes.is_empty() {
+                        continue;
                     }
-                    write_logged(&target, &newest);
-                    written.fetch_sub(taken, Ordering::Release);
+                    let written = crate::change_file(&target, |text| Ok(apply(&changes, text)));
+                    if let Err(error) = written {
+                        tracing::warn!("cannot save {}: {error}", target.display());
+                    }
+                    pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .drain(..changes.len());
                 }
             })
             .inspect_err(|error| {
@@ -48,34 +76,50 @@ impl Saver {
             .ok();
         Self {
             file,
-            queue: writer.as_ref().map(|_| queue),
-            pending,
+            queued,
+            wake: writer.as_ref().map(|_| wake),
             writer,
         }
     }
 
-    pub fn save(&self, contents: impl Into<Vec<u8>>) {
-        let contents = contents.into();
-        let Some(queue) = &self.queue else {
-            write_logged(&self.file, &contents);
+    /// Queues `change`, which gets the file's text as it is when it is written and returns the
+    /// text to write. It may get text it was already applied to, so it sets rather than toggles.
+    pub fn change(&self, change: impl Fn(&str) -> String + Send + Sync + 'static) {
+        let change: Change = Arc::new(change);
+        let Some(wake) = &self.wake else {
+            if let Err(error) = crate::change_file(&self.file, |text| Ok(change(text))) {
+                tracing::warn!("cannot save {}: {error}", self.file.display());
+            }
             return;
         };
-        self.pending.fetch_add(1, Ordering::AcqRel);
-        if let Err(unsent) = queue.send(contents) {
-            self.pending.fetch_sub(1, Ordering::AcqRel);
-            write_logged(&self.file, &unsent.0);
+        self.queued
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(change);
+        if wake.send(()).is_err() {
+            tracing::warn!("cannot save {}: its writer has ended", self.file.display());
         }
     }
 
-    /// Whether contents are still waiting to be written.
-    pub fn busy(&self) -> bool {
-        self.pending.load(Ordering::Acquire) > 0
+    /// The file's text with every change that is still queued applied, so that what is read
+    /// while a change is on its way already shows it.
+    pub fn read(&self) -> io::Result<String> {
+        let text = match std::fs::read_to_string(&self.file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            read => read?,
+        };
+        let queued = self
+            .queued
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        Ok(apply(&queued, &text))
     }
 }
 
 impl Drop for Saver {
     fn drop(&mut self) {
-        self.queue = None;
+        self.wake = None;
         if let Some(writer) = self.writer.take()
             && writer.join().is_err()
         {

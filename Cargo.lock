@@ -767,17 +767,23 @@ dependencies = [
  "accesskit",
  "bande-app",
  "bande-app-menu",
+ "bande-compositor",
  "bande-datetime",
  "bande-inbox",
+ "bande-intents",
  "bande-l10n",
  "bande-notify",
  "bande-sound",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-test-wayland",
  "bande-toolkit",
  "bande-xdg",
  "jiff",
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -1242,12 +1248,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-lookup"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-dict",
+ "bande-intents",
+ "bande-l10n",
+ "bande-search",
+ "zbus",
+]
+
+[[package]]
 name = "bande-intents-macros"
 version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "bande-intents-session"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-status",
+ "jiff",
+ "rustix 1.1.6",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -1501,11 +1533,15 @@ dependencies = [
  "bande-app",
  "bande-app-menu",
  "bande-fs",
+ "bande-intents",
  "bande-l10n",
  "bande-status",
+ "bande-test-intents",
  "bande-toolkit",
  "bande-xdg",
+ "jiff",
  "rustix 1.1.6",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2148,8 +2184,15 @@ dependencies = [
 name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
+ "bande-cli",
  "bande-intents",
+ "bande-intents-lookup",
+ "bande-intents-session",
  "bande-log",
+ "bande-test-bus",
+ "bande-test-intents",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]

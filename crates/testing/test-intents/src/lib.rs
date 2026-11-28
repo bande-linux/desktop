@@ -147,7 +147,7 @@ impl Drop for Owned {
 
 /// One change an owner can make.
 pub struct Change<'a> {
-    /// A `find` intent that finds something without arguments.
+    /// A `find` intent that finds something without arguments, or the `get` of a thing `:only`.
     pub find: &'a str,
     /// An intent with the effect `change` and an undo, and its arguments.
     pub intent: &'a str,
@@ -209,6 +209,16 @@ fn prepare(owned: &Owned, client: &Client, change: &Change<'_>) -> Result<Prepar
     client.prepare(owned.name(), change.intent, &arguments)
 }
 
+fn things(owned: &Owned, client: &Client, change: &Change<'_>) -> Result<Vec<Dict>, Refusal> {
+    let (_, definition) = owned.manifests.intent(change.find).expect("the intent");
+    match definition.parameter("properties") {
+        Some(_) => client.get(owned.name(), change.find, &[], &[], &Dict::new()),
+        None => client
+            .find(owned.name(), change.find, &Dict::new(), "", 1)
+            .map(|page| page.things),
+    }
+}
+
 fn undo_all(owned: &Owned) {
     let client = owned.client();
     for receipt in client.all_receipts(&owned.manifests) {
@@ -254,10 +264,8 @@ fn ticks(process: u32) -> u64 {
 
 fn rests_when_idle(owned: &Owned, change: &Change<'_>) {
     let client = owned.client();
-    let found = client
-        .find(owned.name(), change.find, &Dict::new(), "", 1)
-        .expect("things");
-    assert!(!found.things.is_empty(), "{} finds something", change.find);
+    let found = things(owned, &client, change).expect("things");
+    assert!(!found.is_empty(), "{} finds something", change.find);
     let process = owned.running.as_ref().expect("the owner").id();
     assert!(
         ticks(process) <= STARTING_TICKS,
@@ -328,7 +336,7 @@ fn ends_plans_with_their_callers(
 fn keeps_to_limits(owned: &Owned, change: &Change<'_>) {
     let domain = bande_intents::domain(change.intent);
     let limited = |limits: Dict| Client::new(&owned.connect()).limited(limits);
-    let find = |client: &Client| client.find(owned.name(), change.find, &Dict::new(), "", 1);
+    let find = |client: &Client| things(owned, client, change);
     let elsewhere = limited(granted("elsewhere", &["read", "change"], None));
     assert_eq!(reason(find(&elsewhere)), Reason::NotGranted);
     assert_eq!(
@@ -336,10 +344,14 @@ fn keeps_to_limits(owned: &Owned, change: &Change<'_>) {
         Reason::NotGranted
     );
     let reads = limited(granted(domain, &["read"], None));
-    assert!(!find(&reads).expect("things").things.is_empty());
+    assert!(!find(&reads).expect("things").is_empty());
     assert_eq!(reason(prepare(owned, &reads, change)), Reason::NotGranted);
     let nothing = limited(granted(domain, &["read", "change"], Some(Vec::new())));
-    assert!(find(&nothing).expect("no things").things.is_empty());
+    let reached = find(&nothing);
+    assert!(
+        reached.as_ref().is_ok_and(Vec::is_empty)
+            || reached.is_err_and(|refusal| refusal.reason == Reason::NotFound)
+    );
     let refused = reason(prepare(owned, &nothing, change));
     assert!(matches!(
         refused,

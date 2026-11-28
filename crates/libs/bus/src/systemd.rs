@@ -9,6 +9,10 @@ use zbus::zvariant::OwnedObjectPath;
 pub trait ServiceManager {
     fn get_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
 
+    fn start_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
+    fn stop_unit(&self, name: &str, mode: &str) -> zbus::Result<OwnedObjectPath>;
+
     #[zbus(property)]
     fn virtualization(&self) -> zbus::Result<String>;
 }

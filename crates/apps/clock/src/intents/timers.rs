@@ -11,8 +11,8 @@ use bande_l10n::{text, tr};
 use jiff::{Span, Unit};
 
 use super::{
-    Clocks, LABEL, Labelled, State, changed, effect, gone, id, known, may_add, plan, reference,
-    span,
+    Clocks, LABEL, Labelled, State, changed, effect, gone, id, known, labelled, may_add, plan,
+    reference, span,
 };
 
 const LONGEST: i64 = 24 * 3600 - 1;
@@ -125,7 +125,7 @@ fn thing(timer: &model::Timer) -> Timer {
         length: Some(span(timer.length)),
         left: Some(span(timer.left(boot_now()))),
         state: Some(going(timer)),
-        label: Some(timer.label.clone().into()),
+        label: Some(labelled(&timer.label)),
         foreign: match timer.agent.is_some() && !timer.label.is_empty() {
             true => vec![LABEL],
             false => Vec::new(),

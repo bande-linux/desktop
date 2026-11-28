@@ -11,8 +11,8 @@ use jiff::civil::{Date, Time};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Clocks, LABEL, Labelled, State, changed, effect, formats, gone, id, known, may_add, plan,
-    reference,
+    Clocks, LABEL, Labelled, State, changed, effect, formats, gone, id, known, labelled, may_add,
+    plan, reference,
 };
 
 const TIME: &str = "time";
@@ -235,7 +235,7 @@ fn thing(state: &State, alarm: &model::Alarm) -> Alarm {
         title: Name::new(&title(alarm)),
         time: Time::new(alarm.hour, alarm.minute, 0, 0).ok(),
         date: alarm.date,
-        label: Some(alarm.label.clone().into()),
+        label: Some(labelled(&alarm.label)),
         enabled: Some(alarm.enabled),
         repeats: alarm.days.rule().map(Text::from),
         sound: Sound::ALL

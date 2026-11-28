@@ -26,7 +26,13 @@ const LABEL: &str = "label";
 
 static PROGRAM_LOADED: Mutex<bool> = Mutex::new(false);
 
-type Labelled = Text<255>;
+const LABEL_LIMIT: usize = 255;
+
+type Labelled = Text<LABEL_LIMIT>;
+
+fn labelled(label: &str) -> Labelled {
+    Text::from(&label[..label.floor_char_boundary(LABEL_LIMIT)])
+}
 
 fn program_loaded() -> MutexGuard<'static, bool> {
     PROGRAM_LOADED

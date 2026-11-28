@@ -89,6 +89,10 @@ pub(crate) fn run<P: Program>(
         .ok()
         .flatten();
     let mut instance = match (claimed, &session) {
+        (Some(Claim::Running), Some(session)) if background => {
+            let request = Request::opening(vec![BACKGROUND_FLAG.to_owned()]);
+            return instance::forward(session, info.id, request);
+        }
         (Some(Claim::Running), _) if background || windowless || serves_only => return Ok(()),
         (Some(Claim::Running), Some(session)) => {
             return instance::forward(session, info.id, Request::from_launch(arguments)?);

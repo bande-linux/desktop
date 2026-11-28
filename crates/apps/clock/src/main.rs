@@ -555,7 +555,7 @@ impl Program for ClockApp {
     }
 
     fn runs_in_background() -> bool {
-        Clock::load(&state_file()).keeps_running()
+        Clock::load_through(&state_file()).keeps_running()
     }
 }
 

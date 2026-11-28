@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bande_clock::model::{Alarm, Clock, Days};
+use bande_xdg::Saver;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -70,4 +71,24 @@ fn an_agent_started_late_rings_a_missed_alarm_once_but_not_a_stale_one() {
     assert!(clock.take_due_alarms(now, &zone).is_empty());
     let (next, alarm) = clock.next_alarm(now, &zone).unwrap();
     assert_eq!((next, alarm.id), (at("2026-11-03T04:00:00+01:00"), 2));
+}
+
+#[test]
+fn an_alarm_added_just_before_quitting_keeps_clock_in_the_background() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("state.json");
+    let mut clock = Clock::default();
+    clock.alarms.push(Alarm::new(1, 7, 0));
+    let contents = clock.contents().unwrap();
+    let saver = Saver::of(&file);
+    saver.change(move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        contents.clone()
+    });
+    assert!(
+        Clock::load_through(&file).keeps_running(),
+        "Clock stays in the background for an alarm still on its way to the disk"
+    );
+    drop(saver);
+    bande_xdg::finish_writes(std::time::Duration::from_secs(5));
 }

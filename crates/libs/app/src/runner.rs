@@ -399,15 +399,40 @@ impl<P: Program> Runner<P> {
         let Some(intents) = &mut self.intents else {
             return;
         };
-        if intents.take_idle()
-            && self.leaves_when_idle
-            && !self.cx.has_opened_a_window()
-            && !intents.is_busy()
-            && self.program.deadline().is_none()
-            && !P::runs_in_background()
+        if !intents.take_idle()
+            || !self.leaves_when_idle
+            || self.cx.has_opened_a_window()
+            || self.program.deadline().is_some()
+            || P::runs_in_background()
         {
-            self.cx.quit();
+            return;
         }
+        if intents.is_busy() {
+            return intents.watch_idle();
+        }
+        let Some(session) = self.cx.session().cloned() else {
+            return self.cx.quit();
+        };
+        let id = self.cx.info.id;
+        let called = intents.let_go(&session, id).unwrap_or_else(|error| {
+            tracing::warn!("cannot let a new start of {id} take its calls: {error}");
+            false
+        });
+        let launches = self
+            .instance
+            .as_mut()
+            .map(Instance::take_requests)
+            .unwrap_or_default();
+        if !called && launches.is_empty() {
+            return self.cx.quit();
+        }
+        if let Err(error) = session.request_name(id) {
+            tracing::warn!("cannot take {id} back: {error}");
+        }
+        for request in launches {
+            self.activated(request);
+        }
+        self.run_errands();
     }
 
     fn run_in_background(&mut self) {
@@ -431,10 +456,11 @@ impl<P: Program> Runner<P> {
     }
 
     fn leave(&mut self) {
-        if self.cx.resume.session_ending || bande_xdg::own_code_replaced() {
+        let in_session = !self.leaves_when_idle || self.cx.has_opened_a_window();
+        if in_session && (self.cx.resume.session_ending || bande_xdg::own_code_replaced()) {
             self.save_windows();
             self.cx.resume.finish_writing();
-        } else {
+        } else if in_session {
             self.cx.resume.discard(&mut self.cx.link);
         }
         if let Err(error) = self.cx.link.flush() {
@@ -892,6 +918,7 @@ impl<P: Program> Surfaces for Runner<P> {
             Some(Source::Program(index)) => {
                 self.program.source_ready(&mut self.cx, index);
                 self.cx.resume.touch();
+                self.watch_idle();
             }
             Some(Source::View(window, source)) => {
                 if let Some(index) = self.cx.index(window)

@@ -233,9 +233,7 @@ impl<P: Program> Intents<P> {
                     Err(error) => return Err(std::io::Error::from(error).into()),
                 }
             }
-            session.release_name(id)?;
-            std::thread::sleep(LATE_CALLS);
-            let busy = self.serving.get().is_some_and(|serving| serving.is_busy());
+            let busy = self.let_go(session, id)?;
             if let Some(request) = self.take_launch(instance) {
                 session.request_name(id)?;
                 return Ok(Some(request));
@@ -247,7 +245,12 @@ impl<P: Program> Intents<P> {
         }
     }
 
-    /// Tells `idle_fd` once nothing has been asked for a minute and nothing waits.
+    pub(crate) fn let_go(&self, session: &Connection, id: &str) -> Result<bool, Error> {
+        session.release_name(id)?;
+        std::thread::sleep(LATE_CALLS);
+        Ok(self.is_busy())
+    }
+
     pub(crate) fn watch_idle(&self) {
         let Some(serving) = self.serving.get().map(Arc::clone) else {
             return;

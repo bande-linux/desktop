@@ -79,4 +79,5 @@ After a resume the alarms and timers whose time passed ring at once.
 saving changes and another time zone, and that an agent started late rings a missed one-off
 alarm once but not one more than an hour old, and that Start Over keeps an unreadable file under a
 dated name and never replaces one. `tests/intents.rs` starts a timer by an intent, with
-no window, and hears it ring, and runs what every owner must stand.
+no window, and hears it ring, checks that the program started for an intent leaves a minute after
+its last caller and not before, and runs what every owner must stand.

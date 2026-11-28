@@ -172,14 +172,15 @@ fn the_program_started_for_an_intent_leaves_a_minute_after_it_is_idle() {
         .spawn()
         .unwrap();
     let until = Instant::now() + PATIENCE;
+    let mut asked = Instant::now();
     {
         let client = Client::new(&bus.connect().unwrap());
         while let Err(refusal) = client.find(NAME, "clock.find_alarm", &Dict::new(), "", 1) {
             assert!(Instant::now() < until, "{refusal}");
             std::thread::sleep(Duration::from_millis(20));
+            asked = Instant::now();
         }
     }
-    let asked = Instant::now();
     let left = loop {
         if let Some(status) = clock.try_wait().unwrap() {
             break status;

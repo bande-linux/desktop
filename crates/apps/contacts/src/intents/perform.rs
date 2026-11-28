@@ -8,8 +8,8 @@ use bande_address_book::vcard::{
 };
 use bande_dav::new_uid;
 use bande_intents::{
-    Address, Done, Effect, Job, Limits, List, Perform, Plan, Ref, Refs, Refusal, Row, RowKind,
-    Text, Undo, Unit,
+    Address, Done, Effect, Job, Limits, List, Perform, Plan, Reason, Ref, Refs, Refusal, Row,
+    RowKind, Text, Undo, Unit,
 };
 use bande_l10n::{tr, trn};
 use jiff::civil::Date;
@@ -276,7 +276,9 @@ fn write(
         true => Some(found.card),
         false => library.edit(&found, &before, &after),
     };
-    if let Some(groups) = groups {
+    if done.is_some()
+        && let Some(groups) = groups
+    {
         set_groups(library, found.book, &held.uid, groups);
     }
     library.write_held();
@@ -498,11 +500,16 @@ impl Perform<Contacts> for Update {
         job.keep(undo.clone())?;
         held.push(edit.held.clone());
         let names = Arc::clone(&owner.names);
-        let changed = owner.change(held, move |library| {
-            edit.found(library)?;
-            write(library, &edit.held, &edit.given, edit.groups.as_deref())?;
-            shown(library, &names, &edit.held)
-        })?;
+        let changed = owner
+            .change(held, move |library| {
+                edit.found(library)?;
+                write(library, &edit.held, &edit.given, edit.groups.as_deref())?;
+                shown(library, &names, &edit.held)
+            })
+            .map_err(|refusal| match refusal.reason {
+                Reason::Conflict => job.not_done().err().unwrap_or(refusal),
+                _ => refusal,
+            })?;
         Ok(Done::undone_by(changed, undo))
     }
 }
@@ -567,7 +574,9 @@ impl Perform<Contacts> for PutBack {
             let groups: Vec<String> = change.groups.0.into_iter().map(|it| it.0).collect();
             library.hold();
             let back = library.restore(found.book, &href, change.earlier.0);
-            set_groups(library, found.book, &this.uid, &groups);
+            if back.is_some() {
+                set_groups(library, found.book, &this.uid, &groups);
+            }
             library.write_held();
             back.ok_or_else(conflict)?;
             shown(library, &names, &this)
@@ -850,11 +859,23 @@ fn bring_back(
         back.push(found);
     }
     library.hold();
-    for kept in &back {
-        library.restore(kept.book, &kept.href, kept.data.clone());
-    }
+    let restored: Vec<bool> = back
+        .iter()
+        .map(|kept| {
+            library
+                .restore(kept.book, &kept.href, kept.data.clone())
+                .is_some()
+        })
+        .collect();
     library.write_held();
-    for kept in &back {
+    if let Some(error) = library.take_unsaved() {
+        return Err(Refusal::failed(error));
+    }
+    for kept in back
+        .iter()
+        .zip(restored)
+        .filter_map(|(kept, back)| back.then_some(kept))
+    {
         if let Err(error) = library.trash.forget(&kept.held.book, &kept.href) {
             tracing::warn!("cannot forget what was brought back: {error}");
         }

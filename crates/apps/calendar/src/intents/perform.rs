@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use bande_datetime::{DateFormats, local_zone};
 use bande_intents::{
-    Address, Done, Effect, Job, Limits, Perform, Plan, Ref, Refusal, Row, RowKind, Undo, Url, Value,
+    Address, Done, Effect, Job, Limits, Perform, Plan, Reason, Ref, Refusal, Row, RowKind, Undo,
+    Url, Value,
 };
 use bande_l10n::tr;
 use jiff::civil::{Date, DateTime, Time};
@@ -13,8 +14,8 @@ use super::declared::{
     Calendar, Choice, Create, Event, Open, PutBack, Restore, SetAnswer, Trash, Update, Which,
 };
 use super::store::{
-    Calendars, Held, Seen, TITLE, calendar_of, covers, effect, from_outside, kept_event, meaning,
-    no_calendar, no_event, occurrence_of, place, seen, thing,
+    Calendars, Held, Seen, TITLE, calendar_of, covers, effect, from_outside, held_at, kept_event,
+    meaning, no_calendar, no_event, occurrence_of, place, seen, thing,
 };
 use super::{DOMAIN, Names, Place};
 use crate::edit::{self, Changes, Scope};
@@ -41,6 +42,13 @@ const LONGEST_ALERT: i64 = 400 * 86_400;
 
 fn conflict() -> Refusal {
     Refusal::conflict(tr!("The event was changed by something else"))
+}
+
+fn left_out_if_unchanged(job: &Job, refusal: Refusal) -> Refusal {
+    match refusal.reason {
+        Reason::Conflict => job.not_done().err().unwrap_or(refusal),
+        _ => refusal,
+    }
 }
 
 fn read_only(info: &CalendarInfo) -> Refusal {
@@ -377,10 +385,12 @@ impl Edit {
         let undo = edit.undo(&owner.names)?;
         job.keep(undo.clone())?;
         let names = Arc::clone(&owner.names);
-        let event = owner.change(edit.held(), move |library| {
-            edit.write(library)?;
-            result(library, &names)
-        })?;
+        let event = owner
+            .change(edit.held(), move |library| {
+                edit.write(library)?;
+                result(library, &names)
+            })
+            .map_err(|refusal| left_out_if_unchanged(job, refusal))?;
         Ok(Done::undone_by(event, undo))
     }
 
@@ -402,8 +412,18 @@ impl Edit {
 
     fn write(&self, library: &mut Library) -> Result<(), Refusal> {
         let calendar = self.known.place(library)?.calendar;
+        let info = &library.calendars[calendar].info;
+        if info.read_only {
+            return Err(read_only(info));
+        }
         let to = match &self.to {
-            Some(id) => Some(library.calendar_index(id).ok_or_else(no_calendar)?),
+            Some(id) => {
+                let to = library.calendar_index(id).ok_or_else(no_calendar)?;
+                if library.calendars[to].find(&self.known.held.uid).is_some() {
+                    return Err(conflict());
+                }
+                Some(to)
+            }
             None => None,
         };
         if let Some(added) = &self.added {
@@ -925,18 +945,20 @@ impl Known {
         .touching(&event, &EVERYTHING);
         job.keep(undo.clone())?;
         let names = Arc::clone(&owner.names);
-        let removed = owner.change(vec![known.held.clone()], move |library| {
-            let place = known.place(library)?;
-            let info = &library.calendars[place.calendar].info;
-            if info.read_only {
-                return Err(read_only(info));
-            }
-            let removed = thing(library, &names, &seen(library, &place, &local_zone())?);
-            library
-                .trash_object(place.calendar, place.object)
-                .map_err(|error| Refusal::failed(error.to_string()))?;
-            Ok(removed)
-        })?;
+        let removed = owner
+            .change(vec![known.held.clone()], move |library| {
+                let place = known.place(library)?;
+                let info = &library.calendars[place.calendar].info;
+                if info.read_only {
+                    return Err(read_only(info));
+                }
+                let removed = thing(library, &names, &seen(library, &place, &local_zone())?);
+                library
+                    .trash_object(place.calendar, place.object)
+                    .map_err(|error| Refusal::failed(error.to_string()))?;
+                Ok(removed)
+            })
+            .map_err(|refusal| left_out_if_unchanged(job, refusal))?;
         Ok(Done::undone_by(removed, undo))
     }
 }
@@ -1015,6 +1037,9 @@ impl Perform<Calendars> for Restore {
             library
                 .restore(kept.calendar, &kept.href, kept.data)
                 .ok_or_else(conflict)?;
+            if let Some(error) = library.take_unsaved() {
+                return Err(Refusal::failed(error));
+            }
             if let Err(error) = library.trash.forget(&id, &kept.href) {
                 tracing::warn!("cannot forget what was brought back: {error}");
             }
@@ -1057,16 +1082,10 @@ impl Perform<Calendars> for PutBack {
         let (names, asked) = (Arc::clone(&owner.names), Arc::clone(&change));
         let (effects, held) = owner.read(move |library| {
             let effects = asked.effects(library, &names, &Limits::default())?;
-            let added = asked.added.as_ref().and_then(|added| {
-                let place = names.place(library, added)?;
-                Some(Held {
-                    calendar: library.calendars[place.calendar].info.id.clone(),
-                    uid: library
-                        .object(place.calendar, place.object)?
-                        .uid()
-                        .to_owned(),
-                })
-            });
+            let added = asked
+                .added
+                .as_ref()
+                .and_then(|added| held_at(library, &names, added));
             let mut held = vec![Held {
                 calendar: asked.calendar.token().to_owned(),
                 uid: parsed(&asked.earlier.0)?.uid().to_owned(),

@@ -121,6 +121,17 @@ pub(super) fn place(
         .ok_or_else(no_event)
 }
 
+pub(super) fn held_at(library: &Library, names: &Names, reference: &Ref<Event>) -> Option<Held> {
+    let place = names.place(library, reference)?;
+    Some(Held {
+        calendar: library.calendars[place.calendar].info.id.clone(),
+        uid: library
+            .object(place.calendar, place.object)?
+            .uid()
+            .to_owned(),
+    })
+}
+
 pub(super) fn seen<'a>(
     library: &'a Library,
     place: &Place,
@@ -426,8 +437,15 @@ impl Calendars {
 
     /// Takes back a change of which only the first half was made, and tells whether it was made.
     fn take_back(&self, change: PutBack) -> Result<bool, Refusal> {
+        let (names, added) = (Arc::clone(&self.names), change.added.clone());
+        let held = self.read(move |library| {
+            Ok(added
+                .and_then(|added| held_at(library, &names, &added))
+                .into_iter()
+                .collect())
+        })?;
         let names = Arc::clone(&self.names);
-        self.change(Vec::new(), move |library| {
+        self.change(held, move |library| {
             let earlier = super::perform::parsed(&change.earlier.0)?;
             let kept = names.place(library, &change.event).filter(|place| {
                 library.calendars[place.calendar].info.id == change.calendar.token()

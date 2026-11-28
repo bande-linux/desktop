@@ -426,20 +426,22 @@ impl Edit {
             }
             None => None,
         };
-        if let Some(added) = &self.added {
+        library.at_once(|library| {
+            if let Some(added) = &self.added {
+                library
+                    .put_object(calendar, added.clone())
+                    .ok_or_else(conflict)?;
+            }
             library
-                .put_object(calendar, added.clone())
+                .put_object(to.unwrap_or(calendar), self.edited.clone())
                 .ok_or_else(conflict)?;
-        }
-        library
-            .put_object(to.unwrap_or(calendar), self.edited.clone())
-            .ok_or_else(conflict)?;
-        if to.is_some()
-            && let Some(object) = library.calendars[calendar].find(&self.known.held.uid)
-        {
-            library.remove_object(calendar, object);
-        }
-        Ok(())
+            if to.is_some()
+                && let Some(object) = library.calendars[calendar].find(&self.known.held.uid)
+            {
+                library.remove_object(calendar, object);
+            }
+            Ok(())
+        })
     }
 }
 

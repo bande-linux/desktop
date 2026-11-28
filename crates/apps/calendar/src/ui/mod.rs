@@ -271,11 +271,11 @@ struct Snapshot {
     data: Option<String>,
 }
 
-fn keep(stack: &mut Vec<Snapshot>, snapshot: Snapshot) {
+fn keep(stack: &mut Vec<Vec<Snapshot>>, step: Vec<Snapshot>) {
     if stack.len() == UNDO_DEPTH {
         stack.remove(0);
     }
-    stack.push(snapshot);
+    stack.push(step);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,8 +337,8 @@ pub struct CalendarView {
     scrolled_once: bool,
     grid: Option<geometry::TimeGrid>,
     pending_open: Option<Selection>,
-    undo: Vec<Snapshot>,
-    redo: Vec<Snapshot>,
+    undo: Vec<Vec<Snapshot>>,
+    redo: Vec<Vec<Snapshot>>,
 }
 
 impl CalendarView {
@@ -1543,7 +1543,7 @@ impl CalendarView {
             href: stored.href.clone(),
             data: Some(stored.data.clone()),
         };
-        keep(&mut self.undo, snapshot);
+        keep(&mut self.undo, vec![snapshot]);
         self.redo.clear();
     }
 
@@ -1560,7 +1560,7 @@ impl CalendarView {
             else {
                 continue;
             };
-            for step in self.undo.iter_mut().chain(&mut self.redo) {
+            for step in self.undo.iter_mut().chain(&mut self.redo).flatten() {
                 if step.calendar == calendar && step.href == *from {
                     step.href.clone_from(to);
                     step.data = step
@@ -1614,35 +1614,43 @@ impl CalendarView {
             true => self.undo.pop(),
             false => self.redo.pop(),
         };
-        let Some(snapshot) = taken else {
+        let Some(snapshots) = taken else {
             return false;
         };
         self.close_inspector(false);
-        let Some(calendar) = self.library.calendar_index(&snapshot.calendar) else {
+        let mut reverse = Vec::new();
+        let mut day = None;
+        for snapshot in snapshots.into_iter().rev() {
+            let Some(calendar) = self.library.calendar_index(&snapshot.calendar) else {
+                continue;
+            };
+            let current = self.stored_at(calendar, &snapshot.href);
+            reverse.push(Snapshot {
+                data: current
+                    .map(|index| self.library.calendars[calendar].objects[index].data.clone()),
+                ..snapshot.clone()
+            });
+            let shown = match snapshot.data {
+                Some(data) => self.library.restore(calendar, &snapshot.href, data),
+                None => {
+                    if let Some(index) = current {
+                        self.library.remove_object(calendar, index);
+                    }
+                    None
+                }
+            };
+            day = day.or(shown
+                .and_then(|object| self.library.object(calendar, object))
+                .and_then(|object| object.events.first())
+                .map(|event| event.start.date()));
+        }
+        if reverse.is_empty() {
             return true;
-        };
-        let current = self.stored_at(calendar, &snapshot.href);
-        let reverse = Snapshot {
-            data: current.map(|index| self.library.calendars[calendar].objects[index].data.clone()),
-            ..snapshot.clone()
-        };
+        }
         match back {
             true => keep(&mut self.redo, reverse),
             false => keep(&mut self.undo, reverse),
         }
-        let shown = match snapshot.data {
-            Some(data) => self.library.restore(calendar, &snapshot.href, data),
-            None => {
-                if let Some(index) = current {
-                    self.library.remove_object(calendar, index);
-                }
-                None
-            }
-        };
-        let day = shown
-            .and_then(|object| self.library.object(calendar, object))
-            .and_then(|object| object.events.first())
-            .map(|event| event.start.date());
         if let Some(day) = day {
             self.go_to(day);
         }

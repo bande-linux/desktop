@@ -294,6 +294,7 @@ pub struct Library {
     pub calendars: Vec<Calendar>,
     pub trash: Trash,
     unsaved: RefCell<Option<String>>,
+    held: RefCell<Option<Vec<usize>>>,
 }
 
 pub fn href_for(calendar: &CalendarInfo, uid: &str) -> String {
@@ -346,6 +347,7 @@ impl Library {
             accounts,
             calendars,
             unsaved: RefCell::default(),
+            held: RefCell::default(),
         };
         library.ensure_local();
         crate::offer::offer_to_search(&library.calendars);
@@ -366,10 +368,15 @@ impl Library {
         }
     }
 
-    /// Reads everything again, after a change that was not saved.
+    /// Reads everything again, after a change that was not saved; the birthdays, which are never
+    /// saved, stay as they are.
     pub fn read_again(&mut self) {
         if let Some(dir) = self.dir.clone() {
+            let birthdays = self
+                .calendar_index(BIRTHDAYS_CALENDAR)
+                .map(|index| self.calendars.remove(index));
             *self = Self::load(dir);
+            self.calendars.extend(birthdays);
         }
     }
 
@@ -481,7 +488,29 @@ impl Library {
         }
     }
 
+    /// Makes `change` and then writes each calendar it changed once, or none when it fails.
+    pub fn at_once<R, E>(
+        &mut self,
+        change: impl FnOnce(&mut Self) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.held.replace(Some(Vec::new()));
+        let done = change(self);
+        let held = self.held.take().unwrap_or_default();
+        if done.is_ok() {
+            for index in held {
+                self.save(index);
+            }
+        }
+        done
+    }
+
     pub fn save(&self, index: usize) {
+        if let Some(held) = self.held.borrow_mut().as_mut() {
+            if !held.contains(&index) {
+                held.push(index);
+            }
+            return;
+        }
         crate::offer::offer_to_search(&self.calendars);
         let (Some(dir), Some(calendar)) = (&self.dir, self.calendars.get(index)) else {
             return;

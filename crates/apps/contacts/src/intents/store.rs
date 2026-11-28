@@ -267,23 +267,27 @@ fn line(text: &str) -> Option<Name> {
 }
 
 fn png(photo: &Photo) -> Option<Picture> {
+    converted(photo)
+        .inspect_err(|error| tracing::warn!("cannot give the photo of a contact: {error}"))
+        .ok()
+        .flatten()
+}
+
+fn converted(photo: &Photo) -> Result<Option<Picture>, Box<dyn std::error::Error>> {
     let dimensions = image::ImageReader::new(Cursor::new(&photo.bytes))
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()?;
+        .with_guessed_format()?
+        .into_dimensions()?;
     if u64::from(dimensions.0) * u64::from(dimensions.1) > MAX_PHOTO_PIXELS {
-        return None;
+        return Ok(None);
     }
-    let picture = image::load_from_memory(&photo.bytes).ok()?;
+    let picture = image::load_from_memory(&photo.bytes)?;
     let mut bytes = Cursor::new(Vec::new());
-    picture.write_to(&mut bytes, image::ImageFormat::Png).ok()?;
-    let memory = rustix::fs::memfd_create(PHOTO, rustix::fs::MemfdFlags::CLOEXEC).ok()?;
+    picture.write_to(&mut bytes, image::ImageFormat::Png)?;
+    let memory = rustix::fs::memfd_create(PHOTO, rustix::fs::MemfdFlags::CLOEXEC)?;
     let mut file = std::fs::File::from(memory);
-    file.write_all(bytes.get_ref())
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .ok()?;
-    Some(Picture(file.into()))
+    file.write_all(bytes.get_ref())?;
+    file.seek(SeekFrom::Start(0))?;
+    Ok(Some(Picture(file.into())))
 }
 
 pub(super) fn thing(

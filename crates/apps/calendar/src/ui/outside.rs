@@ -215,19 +215,20 @@ impl CalendarView {
             self.change_library(Library::read_again);
             return true;
         }
+        let mut steps = Vec::new();
         for (held, before) in held.iter().zip(before) {
             let after = self.snapshot_of(held);
             if after == before {
                 continue;
             }
-            let step = before.or(after.map(|after| Snapshot {
+            steps.extend(before.or(after.map(|after| Snapshot {
                 data: None,
                 ..after
-            }));
-            if let Some(step) = step {
-                keep(&mut self.undo, step);
-                self.redo.clear();
-            }
+            })));
+        }
+        if !steps.is_empty() {
+            keep(&mut self.undo, steps);
+            self.redo.clear();
         }
         self.requests.push(Request::Changed);
         true

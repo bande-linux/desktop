@@ -276,7 +276,21 @@ fn run(
                     },
                     None => state,
                 };
-                if !out.send(Update::Blocked(state)) || recheck.recv().is_err() {
+                if !out.send(Update::Blocked(state)) {
+                    return;
+                }
+                let starting = candidates
+                    .iter()
+                    .any(|socket| socket.symlink_metadata().is_ok());
+                let waited = match starting {
+                    true => {
+                        let waited = recheck.recv_timeout(retry);
+                        retry = (retry * 2).min(LONGEST_RETRY);
+                        waited
+                    }
+                    false => recheck.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                };
+                if waited == Err(RecvTimeoutError::Disconnected) {
                     return;
                 }
             }

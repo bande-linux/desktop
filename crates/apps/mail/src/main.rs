@@ -8,14 +8,23 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use accesskit::TreeUpdate;
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, Settings, View, WindowId};
+use bande_app::{
+    Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, Settings, View, WindowId,
+};
 use bande_app_settings::{Stored, settings_folder};
 use bande_inbox::Inbox;
+use bande_intents::{Owner, Refusal as Refused};
 use bande_l10n::tr;
-use bande_mail::compose::{Draft, Outgoing, from_mailto, keep_unsent, left_unsent};
+use bande_mail::compose::{
+    Draft, MAX_ATTACHMENT, Outgoing, from_mailto, keep_unsent, left_unsent,
+};
+use bande_mail::drafts::{Drafts, Shelf};
+use bande_mail::intents::{self, MESSAGE, SHOW_DRAFT, SHOW_MESSAGE, owner};
 use bande_mail::message::Attachment;
 use bande_mail::portal::choose_save_path;
 use bande_mail::settings::{Change, MailSettings, listen};
+use bande_mail::store::{AccountId, Store};
+use bande_mail::worker::Command;
 use bande_mail::ui::{
     COMPOSE_SIZE, ComposeRequest, ComposeView, MESSAGE_SIZE, MailView, MessageView, Mode, Place,
     Request, SETTINGS_SIZE, SettingsView,
@@ -28,7 +37,7 @@ use bande_toolkit::{
 use bande_xdg::{Apps, config_dirs, data_dirs, path_from_file_uri, replace_file};
 
 use crate::notices::{Announcer, Clicked, Notices};
-use crate::picker::{MAX_ATTACHMENT, Picked, Picker, Refusal};
+use crate::picker::{Picked, Picker, Refusal};
 
 const ATTACH_FLAG: &str = "--attach";
 const SHARED_FILES: u64 = u64::MAX;
@@ -222,6 +231,10 @@ fn app_wide(command: &str) -> bool {
     matches!(command, "compose" | "add-account" | "get-mail") || command.starts_with("compose-to:")
 }
 
+fn shows_alone(apps: &Apps, argument: &str, directory: &Path) -> bool {
+    argument.starts_with(SHOW_DRAFT) || message_file(apps, argument, directory).is_some()
+}
+
 fn message_file(apps: &Apps, argument: &str, directory: &Path) -> Option<PathBuf> {
     let path = match argument.starts_with("file:") {
         true => path_from_file_uri(argument)?,
@@ -340,11 +353,70 @@ impl Mail {
             return;
         }
         for argument in arguments {
+            if let Some(token) = argument.strip_prefix(SHOW_DRAFT) {
+                self.open_draft(cx, token);
+                continue;
+            }
+            if let Some(token) = argument.strip_prefix(SHOW_MESSAGE) {
+                self.show_named(cx, token);
+                continue;
+            }
             match message_file(self.apps(), &argument, directory) {
                 Some(path) => self.open_message(cx, path),
                 None => self.open_argument(cx, &argument),
             }
         }
+    }
+
+    fn open_draft(&mut self, cx: &mut Cx<Self>, token: &str) {
+        let read = Drafts::open().and_then(|drafts| {
+            let path = drafts.path(token, Shelf::Drafts);
+            Ok(drafts.read(token, Shelf::Drafts)?.map(|outgoing| (path, outgoing)))
+        });
+        let (path, outgoing) = match read {
+            Ok(Some(found)) => found,
+            Ok(None) => return tracing::warn!("the draft to show is gone"),
+            Err(error) => return tracing::warn!("cannot show the draft: {error}"),
+        };
+        match composing(cx, &path).and_then(|window| cx.window(window)) {
+            Some((window, _)) => {
+                if let Err(error) = window
+                    .activation_token(APP_ID)
+                    .and_then(|token| window.activate(&token))
+                {
+                    tracing::warn!("cannot raise the draft: {error}");
+                }
+            }
+            None => {
+                self.open_compose(cx, outgoing);
+            }
+        }
+    }
+
+    fn show_named(&mut self, cx: &mut Cx<Self>, token: &str) {
+        let named = Store::open(&self.store_path).and_then(|store| store.named_message(token));
+        let id = match named {
+            Ok(Some(id)) => id,
+            Ok(None) => return tracing::warn!("the message to show is gone"),
+            Err(error) => return tracing::warn!("cannot show the message: {error}"),
+        };
+        if let Some(view) = main_view(cx, self.main, &mut self.parked) {
+            view.show_message_quietly(id);
+        }
+        match self.main {
+            Some(main) => self.serve(cx, main),
+            None => self.reopen(cx),
+        }
+    }
+
+    fn intents_changed(&mut self, cx: &mut Cx<Self>, accounts: Vec<AccountId>) {
+        if let Some(view) = main_view(cx, self.main, &mut self.parked) {
+            for account in accounts {
+                view.send_command(account, Command::Flush);
+            }
+            view.reload();
+        }
+        self.serve_main(cx);
     }
 
     fn open_message(&mut self, cx: &mut Cx<Self>, path: PathBuf) {
@@ -769,6 +841,34 @@ impl Mail {
     }
 }
 
+fn composing(cx: &Cx<Mail>, path: &Path) -> Option<WindowId> {
+    cx.windows().find(|window| {
+        matches!(cx.view(*window), Some(Pane::Compose(view)) if view.kept_at() == Some(path))
+    })
+}
+
+struct Running(MainLoop<Mail>);
+
+impl intents::Program for Running {
+    fn changed(&self, accounts: Vec<AccountId>) -> Result<bool, Refused> {
+        let ran = self
+            .0
+            .run(move |mail, cx| mail.intents_changed(cx, accounts))?;
+        Ok(ran.is_some())
+    }
+
+    fn is_open(&self, path: PathBuf) -> Result<bool, Refused> {
+        let open = self
+            .0
+            .run(move |_, cx| composing(cx, &path).is_some())?;
+        Ok(open.unwrap_or(false))
+    }
+
+    fn launch(&self, arguments: Vec<String>) -> Result<(), Refused> {
+        self.0.launch(arguments)
+    }
+}
+
 fn refresh(cx: &mut Cx<Mail>, window: WindowId) {
     if let Some((shown, pane)) = cx.window(window) {
         let (cursor, title) = match pane {
@@ -801,7 +901,7 @@ impl Program for Mail {
         let directory = std::env::current_dir().unwrap_or_default();
         let only_messages = arguments
             .iter()
-            .all(|argument| message_file(&apps, argument, &directory).is_some());
+            .all(|argument| shows_alone(&apps, argument, &directory));
         let (main, parked) = match only_messages {
             true => (None, Some(Box::new(view))),
             false => (Some(show_main(cx, Box::new(view))?), None),
@@ -956,6 +1056,30 @@ impl Program for Mail {
     fn should_quit(&mut self, cx: &mut Cx<Self>) -> bool {
         self.finish(cx);
         true
+    }
+
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        Some(owner(Running(main_loop.clone())))
+    }
+
+    fn current(&self, cx: &Cx<Self>, kind: &str) -> Vec<String> {
+        let selected = match self.main.filter(|_| kind == MESSAGE).and_then(|main| cx.view(main)) {
+            Some(Pane::Main(view)) => view.selected(),
+            _ => None,
+        };
+        let Some(id) = selected else {
+            return Vec::new();
+        };
+        match Store::open(&self.store_path).and_then(|store| store.message_token(id)) {
+            Ok(token) => token
+                .map(|token| format!("{MESSAGE}:{token}"))
+                .into_iter()
+                .collect(),
+            Err(error) => {
+                tracing::warn!("cannot name the selected message: {error}");
+                Vec::new()
+            }
+        }
     }
 
     fn sources(&self) -> Vec<BorrowedFd<'_>> {

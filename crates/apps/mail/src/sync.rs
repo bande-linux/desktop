@@ -55,12 +55,25 @@ pub fn flush(session: &mut Session, store: &Store, account: AccountId) -> Result
     Ok(Some(flushed))
 }
 
-pub fn sync_folders(session: &mut Session, store: &mut Store, account: AccountId) -> Result<()> {
+pub fn sync_folders(
+    session: &mut Session,
+    store: &mut Store,
+    account: AccountId,
+    login: &str,
+) -> Result<()> {
     let folders = session.list()?;
     if folders.is_empty() {
         return Err(Error::Protocol("the server lists no mailboxes".to_owned()));
     }
-    store.replace_mailboxes(account, &folders)
+    store.replace_mailboxes(account, &folders)?;
+    let namespaces = session.known_namespaces()?;
+    let mut shared = Vec::new();
+    for folder in &folders {
+        if session.others_read(namespaces.as_ref(), &folder.path, login)? {
+            shared.push(folder.path.clone());
+        }
+    }
+    store.set_shared(account, &shared)
 }
 
 pub fn sync_mailbox(session: &mut Session, store: &mut Store, mailbox: &Mailbox) -> Result<Report> {

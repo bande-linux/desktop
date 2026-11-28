@@ -5,7 +5,7 @@ Part of [Bande Intents](../../intents.md). Main noun `message`; `mail.thread`, `
 
 | Thing | Properties (* foreign, ~ name) | In `find` |
 | :--- | :--- | :--- |
-| `mail.message` | from\* address, to\*, cc\* list<address>, date date_time, subject\* text, body\* rich_text, attachments list<ref<mail.attachment>>, thread ref, mailbox ref, read, flagged, answered, junk bool, colour `red` `orange` `yellow` `none` | from, date, subject, read, mailbox |
+| `mail.message` | from\* address, to\*, cc\* list<address>, date date_time, subject\* text, body\* rich_text, attachments list<ref<mail.attachment>>, thread ref, mailbox ref, read, flagged, answered, junk bool, colour `red` `orange` `yellow` `green` `blue` `purple` `grey` `none` | from, date, subject, read, mailbox |
 | `mail.thread` | subject\* text, messages list<ref>, last date_time, people\* list<address> | subject, last |
 | `mail.draft` | to, cc, bcc list<address>, subject text, body rich_text, attachments list<ref>, account ref, sends date_time, by_agent bool | to, subject, sends |
 | `mail.attachment` | name\* text, size integer, media_type text | all |
@@ -14,28 +14,28 @@ Part of [Bande Intents](../../intents.md). Main noun `message`; `mail.thread`, `
 
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `mail.find` | `text`, `from`, `to` (`text`), `mailbox`, `after`, `before`, `unread`, `flagged`, `answered`, `with_attachments`, `larger_than` | foreign |  | app | A |
-| `mail.find_thread` | `text`, `message` | foreign |  | app | A |
-| `mail.get` | `messages`, `properties` | foreign; does not mark read |  | app | A |
-| `mail.find_mailbox` | `text`, `account` | `read` |  | app | A |
-| `mail.find_draft` | `text`, `to`, `scheduled` | `read`; foreign when the person or an agent wrote it |  | app | A |
-| `mail.get_draft` | `drafts`, `properties` | as `find_draft` |  | app | A |
+| `mail.find` | `text`, `from`, `to` (`text`), `mailbox`, `after`, `before`, `unread`, `flagged`, `answered`, `with_attachments`, `larger_than` | foreign |  | done | A |
+| `mail.find_thread` | `text`, `message` | foreign |  | done | A |
+| `mail.get` | `messages`, `properties` | foreign; does not mark read |  | done | A |
+| `mail.find_mailbox` | `text`, `account` | `read` |  | done | A |
+| `mail.find_draft` | `text`, `to`, `scheduled` | `read`; foreign when the person or an agent wrote it |  | done | A |
+| `mail.get_draft` | `drafts`, `properties` | as `find_draft` |  | done | A |
 | `mail.find_rule` | `text` | `read` |  | app (`store.rs`) | B |
 | `mail.get_away`, `mail.stop_away` | `account` | `read`; `send` |  | new | B |
 | `mail.get_signature` | `account` | `read` |  | app | B |
-| `mail.create_draft` | `account`, `to`, `cc`, `bcc`, `subject`, `body`, `attachments` (`list<ref<files.file>, 50>`), `sign`, `encrypt` | `change` | `mail.trash_draft` | app | A |
-| `mail.update_draft` | `draft` and the same | `change` | the earlier draft | app | A |
-| `mail.trash_draft`, `mail.restore_draft` | `draft` | `change` | each other | app | A |
-| `mail.create_reply` | `message`, `to_all`, `cc`, `bcc`, `body`, `attachments`, `sign`, `encrypt` | `change` | `mail.trash_draft` | app | A |
-| `mail.create_forward` | `message`, `to`, `cc`, `bcc`, `body`, `attachments`, `sign`, `encrypt` | `change` | `mail.trash_draft` | app | A |
-| `mail.archive`, `mail.move`, `mail.trash` | `messages`; `mailbox` for `mail.move` only | as `update` | move back | app; one account only | A |
-| `mail.open` | `message` | `show`, without remote images |  | app | A |
-| `mail.send` | `draft`, `at` | `send` | within the delay, as `change` | app; no delay and no outbox | A |
-| `mail.create_files` | `attachments`, `within` | `change`; shared: `send` | `files.trash` | app | A |
-| `mail.update` | `messages`, `read`, `flagged`, `colour`, `junk` | `change`; shared mailbox: `send` | the earlier values | app; has no undo | A |
-| `mail.open_draft` | `draft` | `show` |  | app | A |
-| `mail.cancel_send` | `draft` | `change` | `mail.send`, asked again | new | A |
-| `mail.restore` | `messages` | `change`; shared: `send` | `mail.trash` | app | A |
+| `mail.create_draft` | `account`, `to`, `cc`, `bcc`, `subject`, `body`, `attachments` (`list<ref<files.file>, 50>`), `sign`, `encrypt` | `change` | `mail.trash_draft` | done | A |
+| `mail.update_draft` | `draft` and the same | `change` | the earlier draft | done | A |
+| `mail.trash_draft`, `mail.restore_draft` | `draft` | `change` | each other | done | A |
+| `mail.create_reply` | `message`, `to_all`, `cc`, `bcc`, `body`, `attachments`, `sign`, `encrypt` | `change` | `mail.trash_draft` | done | A |
+| `mail.create_forward` | `message`, `to`, `cc`, `bcc`, `body`, `attachments`, `sign`, `encrypt` | `change` | `mail.trash_draft` | done | A |
+| `mail.archive`, `mail.move`, `mail.trash` | `messages`; `mailbox` for `mail.move` only | as `update` | move back | done | A |
+| `mail.open` | `message` | `show`, without remote images |  | done | A |
+| `mail.send` | `draft`, `at` | `send` | within the delay, as `change` | done | A |
+| `mail.create_files` | `attachments`, `within` | `change`; shared: `send` | `files.trash` | done | A |
+| `mail.update` | `messages`, `read`, `flagged`, `colour`, `junk` | `change`; shared mailbox: `send` | the earlier values | done | A |
+| `mail.open_draft` | `draft` | `show` |  | done | A |
+| `mail.cancel_send` | `draft` | `change` | `mail.send`, asked again | done | A |
+| `mail.restore` | `messages` | `change`; shared: `send` | `mail.trash` | done | A |
 | `mail.stop_subscription` | `message` (RFC 2369, RFC 8058; the target is shown) | `send`, foreign |  | new | B |
 | `mail.create_rule` | `from`, `to`, `subject` (`text`), `move_to` (`mail.mailbox`), `read`, `flagged` | `disrupt` | `mail.delete_rule` | app; no forwarding action | B |
 | `mail.update_rule` | `rule` and the same | `disrupt` | the earlier rule | app | B |
@@ -50,11 +50,14 @@ Part of [Bande Intents](../../intents.md). Main noun `message`; `mail.thread`, `
 
 Phrases in Search: "new message to {to}".
 
-A draft an intent makes stays on this computer until the person saves or sends it. `mail.send` takes
-a draft and nothing else. From approval on the draft is frozen with copies of its attachments; it is
-held for a short delay and never retried by itself. From the start of sending a mail is marked as
-being sent, with its `Message-ID`, before SMTP begins: after a crash it is never sent again or
-reopened by itself, and the person is told it may have been sent. `mail.get` returns what is on the
+A draft an intent makes stays on this computer until the person saves or sends it: File ▸ Drafts on
+This Computer opens it, naming the agent that wrote it, and closing it saves it in the account's
+Drafts. Its text is foreign, as a reply quotes and a forward carries what others wrote. `mail.send`
+takes a draft and nothing else. From approval on the draft is frozen with copies of its attachments;
+it is held for ten seconds, when `mail.cancel_send` or Cancel takes it back, and never retried by
+itself. From the start of sending a mail is marked as being sent, with its `Message-ID`, before SMTP
+begins: after a crash it is never sent again or reopened by itself, it is among the drafts again,
+and the person is told it may have been sent. A colour flags a message, `none` takes the flag off. `mail.get` returns what is on the
 machine and fetches a missing body from the person's own server. "Block this sender" is a rule that
 moves to Junk; no rule forwards. Accounts are [`accounts`](accounts.md); server settings, keys and
 trusted senders have no intent. Snooze and templates do not exist.

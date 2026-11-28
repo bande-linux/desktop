@@ -160,7 +160,7 @@ and its `type` is the view's (`view_of` in its manifest). A thing is declared in
 
 | Thing | What the token maps to | Today |
 | :--- | :--- | :--- |
-| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves | `MessageId` is a row id and a move makes a new row; `Store::locate` takes the newest message with a `Message-ID`, so it is not used |
+| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves by its `Message-ID` | |
 | `notes.note` | `NoteId`, which a move keeps | the `uuid` is unique in one folder only and comes from the server |
 | `calendar.event` | calendar id, `UID` and the recurrence instance | search targets carry the `UID` only; some lookups are positions |
 | `contacts.contact` | address book id and card `UID` | |

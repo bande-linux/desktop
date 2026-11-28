@@ -11,10 +11,10 @@ by itself.
 | `bande-intents`, its harness, the settings owner, command line, rows in Search, Activity | built |
 | Broker, sandbox, MCP server, routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, clock, calculator, dictionary, session and processes |
-| Apps that serve without a window | Notes, Calendar, Contacts and Clock as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session and processes |
+| Apps that serve without a window | Notes, Calendar, Contacts, Mail and Clock as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
-| Undo of mail flags, of event creation, history of a note; delayed send and outbox | not built |
+| Undo of event creation, history of a note | not built |
 | File operations with progress and undo; servers and volumes; text search | built (`bande-fs`, `org.bande.Mounts`, `org.bande.Search`) |
 
 ## Stop gates
@@ -102,7 +102,7 @@ is only added to; a change that breaks a user waits for a wave where the package
 | C6 | `bande-mcp`, skill, `bande agent add` and `test`, evaluation set | C4 | `crates/services/mcp`, `crates/services/cli`, `data/skills` | `bande-agent` | three unrelated agent programs do those of the 30 requests that need no prompt, and after C3 the rest, without a line about any of them | L |
 | C7 | Providers, when an application wants it | D23 | `crates/services/intents-providers` | `bande-intents-providers` | two unrelated applications serve `documents` with no line about either in Bande | L |
 | C8 | Events, timed plans, routines; keys; tiles; Settings ▸ Routines |  | `crates/services/routines`, `crates/libs/intents`, its page in `crates/apps/settings`, `crates/shell/quick-settings` | `bande-routines` | "back up every Friday" and a key for "new note" work with no agent installed | L |
-| C9 | Mandates | C5, C6, C8, D4 | `crates/services/agentd/src/mandates` | `bande-agent` | a hostile message gets nothing but its own thread | M |
+| C9 | Mandates | C5, C6, C8 | `crates/services/agentd/src/mandates` | `bande-agent` | a hostile message gets nothing but its own thread | M |
 
 ### Domains
 
@@ -115,7 +115,6 @@ Search or a menu use it.
 | Id | Domains | Needs | Owns | Size |
 | :--- | :--- | :--- | :--- | :--- |
 | D3 | `accounts` | A1b | `crates/libs/intents-accounts` (`crates/libs/accounts` has no toolkit) | M |
-| D4 | `mail`: drafts with a store of their own, then reading, attachments with D1a; with C3 the outbox and sending |  | `crates/apps/mail` | L |
 | D7 | `media` | | `crates/libs/intents-media`, `crates/shell/quick-settings` | S |
 | D8 | `apps`, `windows`, `desktop` |  | `crates/libs/intents-apps`, `crates/platform` | M |
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
@@ -158,15 +157,15 @@ mail. An agent that reads, shows and changes needs no prompt.
 
 | Wave | At once | Then |
 | :--- | :--- | :--- |
-| 3 | C4, then C5 and C6; D23; D4 (drafts, reading); D7; D16; A2 | gate 2 |
+| 3 | C4, then C5 and C6; D23; D7; D16; A2 | gate 2 |
 | 4 | D12; D15; D18; A4; A6; A7; A11a | |
-| 5 | A9; D4 (sending); D9; D10; D13; D20; D22; C8; A3; A11b | |
+| 5 | A9; D9; D10; D13; D20; D22; C8; A3; A11b | |
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |
 | 7 | A8; C7 and A5 as decided | |
 
 `crates/apps/settings` is changed by one package at a time: C4, D12, D13, C8, A1b, D17,
 D19, A10, A8. `crates/platform`: A9, D8. `crates/libs/content`: A7.
-`crates/shell/quick-settings`: D7, C8. `crates/apps/{mail,calendar,contacts,notes}`: D4, then A1b.
+`crates/shell/quick-settings`: D7, C8. `crates/apps/{mail,calendar,contacts,notes}`: A1b.
 
 ## Open decisions
 

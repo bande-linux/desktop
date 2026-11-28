@@ -13,6 +13,8 @@ use bande_intents::{
 };
 use bande_l10n::tr;
 use bande_toolkit::ui::RichText as Rich;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use rustix::fs::{MemfdFlags, memfd_create};
 use sha2::Digest;
 use zbus::blocking::Connection;
@@ -26,7 +28,6 @@ use crate::intents::{Append, Create, Document, File, Format, PutBack, Update};
 use crate::view::DocumentView;
 use crate::worker::WriteError;
 
-const KEPT: &str = "kept";
 const FILES: &str = "files.file";
 const CONTENT: &str = "content";
 const PLACE: &str = "place";
@@ -44,13 +45,12 @@ pub trait Desk: Send + Sync + 'static {
 }
 
 /// The documents Text Editor writes, through the owner of the person's files.
-pub fn domain(desk: Arc<dyn Desk>, state: Option<PathBuf>) -> Domain<Documents> {
+pub fn domain(desk: Arc<dyn Desk>) -> Domain<Documents> {
     Domain::new(move |connection| {
         Ok(Documents {
             connection: connection.clone(),
             manifests: Manifests::installed(),
             desk: Arc::clone(&desk),
-            kept: state.as_ref().map(|state| state.join(KEPT)),
         })
     })
     .perform::<Create>()
@@ -64,7 +64,6 @@ pub struct Documents {
     connection: Connection,
     manifests: Manifests,
     desk: Arc<dyn Desk>,
-    kept: Option<PathBuf>,
 }
 
 fn failed(error: impl std::fmt::Display) -> Refusal {
@@ -197,11 +196,12 @@ impl Edit {
     pub fn apply_plain(&self, text: &str) -> (String, usize) {
         match self {
             Self::Append(body) => {
-                let between = match text.is_empty() || text.ends_with('\n') {
-                    true => "",
-                    false => "\n",
+                let appended = match text.strip_suffix('\n') {
+                    Some(kept) => format!("{kept}\n{}\n", body.text),
+                    None if text.is_empty() => body.text.clone(),
+                    None => format!("{text}\n{}", body.text),
                 };
-                (format!("{text}{between}{}", body.text), 1)
+                (appended, 1)
             }
             Self::Replace(find, by) => (
                 text.replace(find.as_str(), by),
@@ -222,7 +222,7 @@ impl Edit {
 pub struct Editing {
     file: String,
     name: String,
-    edit: Edit,
+    edit: Option<Edit>,
     earlier: Vec<u8>,
     later: Vec<u8>,
     identity: Identity,
@@ -271,13 +271,37 @@ impl Documents {
                 "Writing this document back would lose part of it"
             )));
         }
-        let content = match loaded.rich {
+        if kind == Kind::Rtf
+            && let Some(rich) = &loaded.rich
+            && encode(
+                &Content::Rich(rich.clone()),
+                kind,
+                loaded.encoding,
+                loaded.line_ending,
+                &name,
+            )
+            .ok()
+            .as_ref()
+                != Some(&earlier)
+        {
+            return Err(Refusal::conflict(tr!(
+                "Writing this document back would lose part of it"
+            )));
+        }
+        let content = match loaded.rich.filter(|_| kind != Kind::Markdown) {
             Some(rich) => {
                 let (rich, count) = edit.apply(&rich);
                 (count > 0).then_some(Content::Rich(rich))
             }
             None => {
-                let (text, count) = edit.apply_plain(&loaded.text);
+                let source = match (&edit, kind) {
+                    (Edit::Append(body), Kind::Markdown) => Edit::Append(Rich {
+                        text: format!("\n{}", markdown::write_sanitised(body)),
+                        ..Rich::default()
+                    }),
+                    (edit, _) => edit.clone(),
+                };
+                let (text, count) = source.apply_plain(&loaded.text);
                 (count > 0).then(|| Content::Plain(Arc::new(text)))
             }
         };
@@ -288,7 +312,7 @@ impl Documents {
         Ok(Editing {
             file,
             name,
-            edit,
+            edit: Some(edit),
             earlier,
             later,
             identity,
@@ -311,27 +335,6 @@ impl Documents {
         }
     }
 
-    fn keep_earlier(&self, earlier: &[u8]) -> Result<String, Refusal> {
-        let folder = self
-            .kept
-            .as_ref()
-            .ok_or_else(|| Refusal::unavailable(tr!("There is no home folder")))?;
-        fs::create_dir_all(folder).map_err(failed)?;
-        let name = format!("{:032x}", rand_token()?);
-        let path = folder.join(&name);
-        let mut file = fs::File::create_new(&path).map_err(failed)?;
-        file.write_all(earlier)
-            .and_then(|()| file.sync_all())
-            .map_err(failed)?;
-        Ok(name)
-    }
-
-    fn kept_bytes(&self, kept: &str) -> Result<Vec<u8>, Refusal> {
-        let valid = kept.len() == 32 && kept.chars().all(|character| character.is_ascii_hexdigit());
-        let folder = self.kept.as_ref().filter(|_| valid).ok_or_else(changed)?;
-        fs::read(folder.join(kept)).map_err(|_| changed())
-    }
-
     fn replace(&self, editing: &Editing, bytes: &[u8]) -> Result<String, Refusal> {
         let client = self.client(&editing.limits)?;
         let (opened, _, _) = self.opened(&client, &editing.file, Access::Read)?;
@@ -347,22 +350,29 @@ impl Documents {
         editing: Editing,
         job: &Job,
     ) -> Result<Done<Vec<Ref<Document>>>, Refusal> {
-        let kept = self.keep_earlier(&editing.earlier)?;
         let document = Ref::<Document>::parse(&editing.file).ok_or_else(changed)?;
         let file = Ref::<File>::parse(&editing.file).ok_or_else(changed)?;
         let undo = Undo::by(PutBack {
             document: document.clone(),
-            kept: Text(kept.clone()),
+            earlier: Text(BASE64.encode(&editing.earlier)),
         })?
         .touching(&file, &[CONTENT]);
         job.keep(undo.clone())?;
-        let forget_kept = || {
-            if let Some(folder) = &self.kept
-                && let Err(error) = fs::remove_file(folder.join(&kept))
-            {
-                tracing::warn!("cannot remove the earlier text of a document: {error}");
+        match self.placed(editing) {
+            Ok(Placed::OnDisk) => Ok(Done::undone_by(vec![document], undo)),
+            Ok(Placed::InWindow) => {
+                job.not_done()?;
+                Ok(Done::new(vec![document]))
             }
-        };
+            Err(refusal) => {
+                job.not_done()?;
+                Err(refusal)
+            }
+        }
+    }
+
+    /// Makes the change where the document is: in the window that shows it, else on disk.
+    fn placed(&self, editing: Editing) -> Result<Placed, Refusal> {
         let identity = editing.identity;
         let shared = Arc::new(Mutex::new(Some(editing)));
         let taken = Arc::clone(&shared);
@@ -374,7 +384,7 @@ impl Documents {
                 let _ = answer.send(owner.beside(view, &editing));
             }
         });
-        let outcome = match self.desk.with_view(identity, errand)? {
+        match self.desk.with_view(identity, errand)? {
             true => answered.recv().unwrap_or_else(|_| {
                 Err(Refusal::unavailable(tr!(
                     "Text Editor is closing. Try again."
@@ -382,21 +392,7 @@ impl Documents {
             }),
             false => {
                 let editing = shared.lock().unwrap_or_else(PoisonError::into_inner).take();
-                let editing = editing.ok_or_else(changed)?;
-                self.beside(None, &editing)
-            }
-        };
-        match outcome {
-            Ok(Placed::OnDisk) => Ok(Done::undone_by(vec![document], undo)),
-            Ok(Placed::InWindow) => {
-                forget_kept();
-                job.not_done()?;
-                Ok(Done::new(vec![document]))
-            }
-            Err(refusal) => {
-                forget_kept();
-                job.not_done()?;
-                Err(refusal)
+                self.beside(None, &editing.ok_or_else(changed)?)
             }
         }
     }
@@ -416,12 +412,17 @@ impl Documents {
                 "The document is being written in now"
             )));
         }
+        if view.loading {
+            return Err(Refusal::conflict(tr!(
+                "The document is being opened in Text Editor"
+            )));
+        }
         if !view.is_edited() {
             return self
                 .replace(editing, &editing.later)
                 .map(|_| Placed::OnDisk);
         }
-        match view.change(&editing.edit) {
+        match editing.edit.as_ref().is_some_and(|edit| view.change(edit)) {
             true => Ok(Placed::InWindow),
             false => Err(Refusal::conflict(tr!(
                 "{name} has changes in Text Editor that are not saved",
@@ -434,12 +435,6 @@ impl Documents {
 enum Placed {
     OnDisk,
     InWindow,
-}
-
-fn rand_token() -> Result<u128, Refusal> {
-    let mut bytes = [0u8; 16];
-    rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty()).map_err(failed)?;
-    Ok(u128::from_ne_bytes(bytes))
 }
 
 fn named(name: &str, format: Option<Format>) -> Result<(String, Kind), Refusal> {
@@ -607,15 +602,13 @@ impl Perform<Documents> for Update {
 }
 
 impl Perform<Documents> for PutBack {
-    type Prepared = (Editing, String);
+    type Prepared = Editing;
     type Output = Vec<Ref<Document>>;
 
-    fn prepare(
-        self,
-        owner: &Documents,
-        limits: &Limits,
-    ) -> Result<Plan<(Editing, String)>, Refusal> {
-        let earlier = owner.kept_bytes(&self.kept.0)?;
+    fn prepare(self, owner: &Documents, limits: &Limits) -> Result<Plan<Editing>, Refusal> {
+        let earlier = BASE64
+            .decode(&self.earlier.0)
+            .map_err(|_| Refusal::invalid("earlier", Vec::new()))?;
         let file = file_of(&self.document);
         let client = owner.client(limits)?;
         let (opened, name, _) = owner.opened(&client, &file, Access::Read)?;
@@ -625,32 +618,20 @@ impl Perform<Documents> for PutBack {
             earlier: read_all(&opened)?,
             file,
             name: name.clone(),
-            edit: Edit::Replace(String::new(), String::new()),
+            edit: None,
             limits: limits.clone(),
         };
         let summary = tr!("Put back the earlier text of {name}", name = name);
-        let plan = owner.plan(editing, summary);
-        Ok(Plan {
-            effects: plan.effects,
-            summary: plan.summary,
-            rows: plan.rows,
-            references: plan.references,
-            prepared: (plan.prepared, self.kept.0),
-        })
+        Ok(owner.plan(editing, summary))
     }
 
     fn perform(
-        (editing, kept): (Editing, String),
+        editing: Editing,
         owner: &Documents,
         _job: &Job,
     ) -> Result<Done<Vec<Ref<Document>>>, Refusal> {
-        owner.replace(&editing, &editing.later)?;
-        if let Some(folder) = &owner.kept
-            && let Err(error) = fs::remove_file(folder.join(&kept))
-        {
-            tracing::warn!("cannot remove the earlier text of a document: {error}");
-        }
         let document = Ref::<Document>::parse(&editing.file).ok_or_else(changed)?;
+        owner.placed(editing)?;
         Ok(Done::new(vec![document]))
     }
 }
@@ -668,9 +649,6 @@ impl bande_intents::Store for Documents {
     }
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
-        match undo.arguments::<PutBack>() {
-            Some(put_back) if self.kept_bytes(&put_back.kept.0).is_err() => Ok(None),
-            _ => Ok(Some(undo)),
-        }
+        Ok(Some(undo))
     }
 }

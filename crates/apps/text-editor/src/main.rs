@@ -19,7 +19,6 @@ use bande_watch::{Changes, FolderWatch};
 
 const APP_ID: &str = "org.bande.TextEditor";
 const PROGRAM: &str = "/usr/bin/bande-text-editor";
-const KEPT_DOCUMENTS: &str = "text-editor-documents";
 const WINDOW_SIZE: (u32, u32) = (760, 640);
 const STATE: &str = "text-editor";
 const ZOOM_STEP: f32 = 1.0;
@@ -876,9 +875,8 @@ impl Program for TextEditor {
     }
 
     fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
-        let state = bande_xdg::state_home().map(|state| state.join("bande").join(KEPT_DOCUMENTS));
         let desk = Arc::new(OpenWindows(main_loop.clone()));
-        Some(Owner::new(APP_ID, PROGRAM).with(domain(desk, state)))
+        Some(Owner::new(APP_ID, PROGRAM).with(domain(desk)))
     }
 
     fn sources(&self) -> Vec<BorrowedFd<'_>> {

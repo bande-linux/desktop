@@ -319,6 +319,9 @@ msgstr "Textredigeraren stängs. Försök igen."
 msgid "The document is being written in now"
 msgstr "Det skrivs i dokumentet just nu"
 
+msgid "The document is being opened in Text Editor"
+msgstr "Dokumentet öppnas i Textredigeraren"
+
 msgid "{name} has changes in Text Editor that are not saved"
 msgstr "{name} har ändringar i Textredigeraren som inte är sparade"
 

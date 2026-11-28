@@ -2333,6 +2333,7 @@ dependencies = [
  "bande-volumes",
  "bande-watch",
  "bande-xdg",
+ "base64 0.22.1",
  "encoding_rs",
  "jiff",
  "regex",

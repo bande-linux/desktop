@@ -257,7 +257,6 @@ impl Perform<Files> for ComputeUsage {
     }
 }
 
-/// Opens a file that is held, to read it.
 fn not_saved_here() -> Refusal {
     Refusal::new(
         bande_intents::Reason::NotGranted,
@@ -265,6 +264,7 @@ fn not_saved_here() -> Refusal {
     )
 }
 
+/// Opens a file that is held, to read it.
 pub fn opened(at: &Held, flags: OFlags) -> Result<std::fs::File, Refusal> {
     std::fs::OpenOptions::new()
         .read(true)
@@ -375,30 +375,38 @@ impl Files {
         {
             return Err(not_saved_here());
         }
+        if !content.metadata().map_err(failed)?.is_file() {
+            return Err(no_file());
+        }
         let held = target.at.held();
         let temporary = bande_fs::partial_path(held.parent().unwrap_or(Path::new("/")));
-        let written = std::fs::OpenOptions::new()
+        let mut out = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .custom_flags(OFlags::NOFOLLOW.bits() as i32)
             .open(&temporary)
-            .and_then(|mut out| {
-                match std::io::Seek::rewind(&mut &content) {
-                    Err(error) if error.raw_os_error() != Some(Errno::SPIPE.raw_os_error()) => {
-                        return Err(error);
-                    }
-                    _ => {}
-                }
-                std::io::copy(&mut &content, &mut out)?;
-                out.sync_all()?;
-                out.metadata()
+            .map_err(failed)?;
+        let made = match out.metadata() {
+            Ok(made) => Identity::of(&made),
+            Err(error) => {
+                let _ = std::fs::remove_file(&temporary);
+                return Err(failed(error));
+            }
+        };
+        let placed = std::io::Seek::rewind(&mut &content)
+            .and_then(|()| std::io::copy(&mut &content, &mut out))
+            .and_then(|_| out.sync_all())
+            .and_then(|()| out.metadata())
+            .map_err(failed)
+            .and_then(|checked| {
+                self.check_agent(&temporary, &target.at.name, scope)?;
+                self.exchange(&file, &target, &stamp, &temporary, &checked)
             });
-        let placed = written.map_err(failed).and_then(|checked| {
-            self.check_agent(&temporary, &target.at.name, scope)?;
-            self.exchange(&file, &target, &stamp, &temporary, &checked)
-        });
-        if placed.is_err() {
+        let still_ours = temporary
+            .symlink_metadata()
+            .is_ok_and(|now| Identity::of(&now) == made);
+        if placed.is_err() && still_ours {
             let _ = std::fs::remove_file(&temporary);
         }
         placed

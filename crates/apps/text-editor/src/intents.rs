@@ -1,6 +1,9 @@
 use bande_intents::{Intent, Ref, Referent, RichText, Text, Words};
 use bande_l10n::text;
 
+/// The most bytes of a document's earlier content in base64.
+pub const EARLIER: usize = 700 << 20;
+
 /// A folder or file.
 pub struct File;
 
@@ -65,5 +68,6 @@ pub struct Update {
 #[intent(id = "documents.put_back", title = text!("Change Document"), effects = [Change, Send])]
 pub struct PutBack {
     pub document: Ref<Document>,
-    pub kept: Text<64>,
+    /// The earlier content, in base64.
+    pub earlier: Text<EARLIER>,
 }

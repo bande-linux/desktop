@@ -34,6 +34,7 @@ Part of [Bande Intents](../../intents.md). Main nouns `document`, `workbook`, `p
 `body` and `outline` are `rich_text`; a heading starts a section or a slide. `values` are `rows`:
 without `formulas` a value that begins with `=`, `+`, `-` or `@` is text. Text Editor keeps the
 earlier content and has the files owner put the new file in its place, so the undo puts it back; a
-provider that cannot makes a copy. Text Editor refuses a document it would not write back whole
-(`Conflict`). In a window with changes not saved, plain text is changed there as one step to undo and
-nothing is saved; rich text there, or text being composed, is `Conflict`. The person opens one with `documents.open` or `files.reveal`.
+provider that cannot makes a copy. Text Editor changes Markdown in its source, and refuses a
+document it would not write back whole (`Conflict`). In a window with changes not saved, plain text is changed there as one step to undo and
+nothing is saved; rich text there, text being composed, a document still being opened and the undo
+are `Conflict`. The person opens one with `documents.open` or `files.reveal`.

@@ -13,10 +13,11 @@ bande-fs.workspace = true
 bande-intents.workspace = true
 bande-volumes.workspace = true
 accesskit.workspace = true
+base64.workspace = true
 encoding_rs.workspace = true
 regex.workspace = true
 roxmltree.workspace = true
-rustix = { workspace = true, features = ["fs", "rand"] }
+rustix = { workspace = true, features = ["fs"] }
 sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true

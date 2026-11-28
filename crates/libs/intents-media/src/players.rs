@@ -23,6 +23,7 @@ const PERCENT: f64 = 100.0;
 const SETTLING: Duration = Duration::from_secs(1);
 const SETTLING_STEP: Duration = Duration::from_millis(50);
 const LEVEL: &str = "level";
+const TRACK: &str = "track";
 
 /// The players on the session bus.
 pub struct Players {
@@ -262,13 +263,20 @@ impl Players {
 }
 
 impl Store for Players {
-    fn look(&self, reference: &str, _properties: &[String]) -> Result<String, Refusal> {
+    fn look(&self, reference: &str, properties: &[String]) -> Result<String, Refusal> {
         let reference = Ref::<Player>::parse(reference).ok_or_else(not_open)?;
-        let playing = self.found(&reference, &Limits::default())?;
-        Ok(playing
-            .player
-            .volume
-            .map_or_else(String::new, |volume| percent(volume).to_string()))
+        let player = self.found(&reference, &Limits::default())?.player;
+        let looks: Vec<String> = properties
+            .iter()
+            .map(|property| match property.as_str() {
+                LEVEL => player
+                    .volume
+                    .map_or_else(String::new, |volume| percent(volume).to_string()),
+                TRACK => player.track.clone().unwrap_or_else(|| player.title.clone()),
+                _ => String::new(),
+            })
+            .collect();
+        Ok(looks.join("\n"))
     }
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
@@ -495,12 +503,14 @@ impl Perform<Players> for SetPosition {
         *from = player
             .position_at(Instant::now())
             .ok_or_else(|| cannot(order.player.clone()))?;
+        let reference = reference_of(&order.unique);
         let undo = span(*from)
             .map(|earlier| {
                 Undo::by(SetPosition {
-                    player: Some(reference_of(&order.unique)),
+                    player: Some(reference.clone()),
                     position: earlier,
                 })
+                .map(|undo| undo.touching(&reference, &[TRACK]))
             })
             .transpose()?;
         owner.send(&order, undo, job)

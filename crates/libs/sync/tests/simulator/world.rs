@@ -533,6 +533,7 @@ impl World {
         let replaced = status == Some(Status::Removed)
             && by.is_some_and(|by| match (self.known.get(by), self.known.get(content)) {
                 (Some(by), Some(known)) => by.number > known.number,
+                (None, _) => true,
                 _ => false,
             });
         if replaced && !self.exists(content) {

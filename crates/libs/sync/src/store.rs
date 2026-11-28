@@ -25,7 +25,8 @@ CREATE TABLE past(id INTEGER PRIMARY KEY, path TEXT, digest BLOB, UNIQUE(path, d
 CREATE INDEX past_digest ON past(digest);
 CREATE INDEX records_digest ON records(digest);
 CREATE TABLE intended(
-    path TEXT, digest BLOB, at INTEGER NOT NULL, PRIMARY KEY(path, digest)
+    path TEXT, digest BLOB, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(path, digest)
 ) WITHOUT ROWID;
 CREATE TABLE staged(
     name TEXT PRIMARY KEY, path TEXT NOT NULL, fetched BLOB, displaced BLOB
@@ -258,7 +259,7 @@ impl Store {
     /// Both sides are seen to have this: what was under way to get there is over.
     pub fn settle(&self, path: &str, record: &Record) -> Result<()> {
         self.agree(path, record)?;
-        self.intends_no_more(path)?;
+        self.intended_is_done(path)?;
         self.change("DELETE FROM allowed WHERE path = ?1", [path])
     }
 
@@ -270,7 +271,7 @@ impl Store {
                 [from, to],
             )?;
             self.change("DELETE FROM records WHERE path = ?1", [from])?;
-            self.intends_no_more(to)?;
+            self.intended_is_done(to)?;
             self.change("DELETE FROM allowed WHERE path = ?1", [from])
         })
     }
@@ -331,7 +332,7 @@ impl Store {
     pub fn intend(&self, path: &str, digest: &Digest, at: i64) -> Result<()> {
         self.change(
             "INSERT INTO intended(path, digest, at) VALUES(?1, ?2, ?3)
-             ON CONFLICT DO UPDATE SET at = ?3 WHERE at <> ?3",
+             ON CONFLICT DO UPDATE SET at = ?3, done = 0 WHERE at <> ?3 OR done <> 0",
             params![path, digest, at],
         )
     }
@@ -339,9 +340,30 @@ impl Store {
     pub fn intended_before(&self, at: i64) -> Result<BTreeSet<String>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT path FROM intended WHERE at < ?1")?;
+            .prepare_cached("SELECT path FROM intended WHERE done = 0 AND at < ?1")?;
         let rows = statement.query_map([at], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn intended_is_done(&self, path: &str) -> Result<()> {
+        self.change(
+            "UPDATE intended SET done = 1 WHERE path = ?1 AND done = 0",
+            [path],
+        )
+    }
+
+    /// What was sent there before what is agreed on now, within a day: a late write of it is
+    /// no edit.
+    pub fn superseded(&self, path: &str) -> Result<BTreeSet<Digest>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT digest FROM intended WHERE path = ?1 AND done = 1")?;
+        let rows = statement.query_map([path], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn forget_superseded(&self, before: i64) -> Result<()> {
+        self.change("DELETE FROM intended WHERE done = 1 AND at < ?1", [before])
     }
 
     pub fn intends_no_more(&self, path: &str) -> Result<()> {
@@ -351,7 +373,7 @@ impl Store {
     pub fn intended(&self, path: &str) -> Result<BTreeSet<Digest>> {
         let mut statement = self
             .connection
-            .prepare_cached("SELECT digest FROM intended WHERE path = ?1")?;
+            .prepare_cached("SELECT digest FROM intended WHERE path = ?1 AND done = 0")?;
         let rows = statement.query_map([path], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

@@ -148,6 +148,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                         allowed.remove(&path);
                     }
                 }
+                self.store.forget_superseded(self.there_at - LATE)?;
                 for path in self.store.intended_before(self.there_at - LATE)? {
                     if self.here.is_absent(&path) && self.there.is_absent(&path) {
                         self.store.intends_no_more(&path)?;
@@ -1055,7 +1056,10 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn move_here(&mut self, from: &str, to: &str) -> Result<()> {
-        let seen = self.seen(from)?;
+        let seen = match self.seen(from) {
+            Err(Fault::Denied) => return self.take(to, false),
+            seen => seen?,
+        };
         let Some(agreed) = self.file(from).cloned() else {
             return Err(Fault::Changed);
         };
@@ -1590,6 +1594,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
                 let time = self.time_there(path, &version);
                 let doubtful = seen.digest != fetched
                     && (version.size == 0
+                        || self.store.superseded(path)?.contains(&fetched)
                         || time != Some(Ordering::Greater)
                         || self.store.is_old(&fetched)?);
                 self.replace(stage, staged, path, &seen, doubtful)?;

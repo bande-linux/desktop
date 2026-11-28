@@ -1392,6 +1392,7 @@ Recommends: bande-greeter (>= ${source:Version}),
  pipewire-pulse,
  libspa-0.2-bluetooth,
  bande-plymouth-theme (>= ${source:Version})
+Suggests: bande-agent (>= ${source:Version})
 Description: Bande desktop environment
  Bande is a Wayland desktop with its own compositor, shell, session
  services, login window and applications.

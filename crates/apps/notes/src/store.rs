@@ -849,9 +849,10 @@ impl Store {
     /// brought back meanwhile is then to be uploaded again.
     pub fn removed(&self, removal: &Removal, gone: bool) -> Result<()> {
         self.whole(|| {
-            let queued = self
-                .connection
-                .execute("DELETE FROM removals WHERE id = ?1", [removal.id])?;
+            let queued = self.connection.execute(
+                "DELETE FROM removals WHERE id = ?1 OR (?2 AND folder = ?3 AND uid = ?4)",
+                params![removal.id, gone, removal.folder, removal.uid],
+            )?;
             if gone && queued == 0 {
                 self.connection.execute(
                     "UPDATE notes SET uid = NULL, dirty = 1 WHERE folder = ?1 AND uid = ?2",

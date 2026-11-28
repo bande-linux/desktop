@@ -159,11 +159,15 @@ fn sync_folder(
 ) -> Result<bool> {
     let selected = session.select(path)?;
     let known_state = store.folder_state(folder)?;
-    if known_state
-        .uid_validity
-        .is_some_and(|validity| validity != selected.uid_validity)
-    {
-        store.start_over(folder)?;
+    if known_state.uid_validity != Some(selected.uid_validity) {
+        if known_state.uid_validity.is_some() {
+            store.start_over(folder)?;
+        }
+        let state = FolderState {
+            uid_validity: Some(selected.uid_validity),
+            ..FolderState::default()
+        };
+        store.set_folder_state(folder, state)?;
     }
     let removals = store.removals(folder)?;
     let dirty = store.dirty(folder)?;

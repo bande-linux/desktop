@@ -147,6 +147,7 @@ bande-dict = { path = "crates/libs/dict" }
 bande-discovery = { path = "crates/libs/discovery" }
 bande-edid = { path = "crates/libs/edid" }
 bande-files = { path = "crates/apps/files" }
+bande-files-intents = { path = "crates/services/files-intents" }
 bande-fs = { path = "crates/libs/fs" }
 bande-glance = { path = "crates/libs/glance" }
 bande-graphics = { path = "crates/toolkit/graphics" }
@@ -170,6 +171,7 @@ bande-mail-core = { path = "crates/libs/mail-core" }
 bande-media = { path = "crates/libs/media" }
 bande-media-view = { path = "crates/libs/media-view" }
 bande-network = { path = "crates/libs/network" }
+bande-notes = { path = "crates/apps/notes" }
 bande-notifications = { path = "crates/shell/notifications" }
 bande-notify = { path = "crates/services/notify" }
 bande-packages = { path = "crates/libs/packages" }

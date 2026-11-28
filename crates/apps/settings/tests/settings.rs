@@ -370,6 +370,48 @@ fn a_sharing_switch_turns_before_the_helper_answers_and_back_with_the_reason_whe
     assert!(shows(&view, "That change didn’t go through."));
 }
 
+fn bus_clients(bus: &zbus::blocking::Connection) -> usize {
+    let names: Vec<String> = bus
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "ListNames",
+            &(),
+        )
+        .and_then(|reply| reply.body().deserialize())
+        .expect("the bus's names");
+    names.iter().filter(|name| name.starts_with(':')).count()
+}
+
+fn wait_for_clients(bus: &zbus::blocking::Connection, count: usize) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < until {
+        if bus_clients(bus) == count {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn the_spelling_threads_end_and_leave_the_bus_when_the_view_goes_away() {
+    let bus = zbus::blocking::Connection::session().expect("the test bus");
+    let alone = bus_clients(&bus);
+    let (_feed, updates) = bande_settings::feed().expect("an update feed");
+    let spelling = bande_settings::follow_spelling(updates);
+    assert!(
+        wait_for_clients(&bus, alone + 1),
+        "Spelling connects to the bus"
+    );
+    drop(spelling);
+    assert!(
+        wait_for_clients(&bus, alone),
+        "Spelling's connection closes once its view has gone"
+    );
+}
+
 #[test]
 fn two_displays_of_one_model_are_told_apart_and_arranged_from_the_keyboard() {
     let mode = Mode {

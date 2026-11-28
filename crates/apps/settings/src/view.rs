@@ -1016,6 +1016,7 @@ impl SettingsView {
             Update::KeyboardAccess(access) => self.keyboard_access = access,
             Update::Activity(receipts) => self.activity = Some(receipts),
             Update::Spelling(state) => self.spelling = state,
+            Update::SpellingChanged => self.change_spelling(crate::spelling::SpellingCommand::Read),
             Update::Security(status) => self.security = status,
             Update::Printers(printers) => {
                 let opened = match &self.detail {

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use bande_l10n::{text, tr};
 use bande_settings_panes::PaneId;
@@ -215,7 +215,6 @@ fn apply(proxy: &Proxy<'_>, command: SpellingCommand, state: &SpellingState) -> 
 
 pub fn follow_spelling(updates: Updates) -> Sender<SpellingCommand> {
     let (sender, receiver) = mpsc::channel();
-    let changed = sender.clone();
     spawn("spelling", move || {
         let connected = bande_bus::session().and_then(|connection| {
             let proxy = Proxy::new(&connection, BUS_NAME, OBJECT_PATH, BUS_NAME)?;
@@ -224,54 +223,63 @@ pub fn follow_spelling(updates: Updates) -> Sender<SpellingCommand> {
         let Ok((connection, proxy)) = connected else {
             return;
         };
+        let (watched, changed) = (connection.clone(), updates.clone());
         spawn("spelling-changes", move || {
-            let Ok(proxy) = Proxy::new(&connection, BUS_NAME, OBJECT_PATH, BUS_NAME) else {
+            let Ok(proxy) = Proxy::new(&watched, BUS_NAME, OBJECT_PATH, BUS_NAME) else {
                 return;
             };
             let Ok(changes) = proxy.receive_signal("Changed") else {
                 return;
             };
             for _ in changes {
-                if changed.send(SpellingCommand::Read).is_err() {
+                if !changed.send(Update::SpellingChanged) {
                     return;
                 }
             }
         });
-        let mut state = SpellingState::default();
-        let mut offers = BTreeMap::new();
-        while let Ok(first) = receiver.recv() {
-            let mut commands: Vec<SpellingCommand> = std::iter::once(first)
-                .chain(receiver.try_iter())
-                .filter(|command| *command != SpellingCommand::Read)
-                .collect();
-            if commands.is_empty() {
-                commands.push(SpellingCommand::Read);
-            }
-            for command in commands {
-                if let SpellingCommand::GetDictionary(language) = &command {
-                    offers.remove(language);
-                }
-                if let Err(error) = apply(&proxy, command, &state) {
-                    let failed = pane_failed(
-                        PaneId::LanguageTime,
-                        text!("Couldn’t make this change."),
-                        error,
-                    );
-                    if !updates.send(failed) {
-                        return;
-                    }
-                }
-                match read(&proxy, &mut offers) {
-                    Ok(read) => state = read,
-                    Err(error) => tracing::warn!("cannot read the spelling settings: {error}"),
-                }
-            }
-            if !updates.send(Update::Spelling(state.clone())) {
-                return;
-            }
+        follow_commands(&proxy, &receiver, &updates);
+        drop(proxy);
+        if let Err(error) = connection.close() {
+            tracing::debug!("cannot close the spelling connection: {error}");
         }
     });
     sender
+}
+
+fn follow_commands(proxy: &Proxy<'_>, receiver: &Receiver<SpellingCommand>, updates: &Updates) {
+    let mut state = SpellingState::default();
+    let mut offers = BTreeMap::new();
+    while let Ok(first) = receiver.recv() {
+        let mut commands: Vec<SpellingCommand> = std::iter::once(first)
+            .chain(receiver.try_iter())
+            .filter(|command| *command != SpellingCommand::Read)
+            .collect();
+        if commands.is_empty() {
+            commands.push(SpellingCommand::Read);
+        }
+        for command in commands {
+            if let SpellingCommand::GetDictionary(language) = &command {
+                offers.remove(language);
+            }
+            if let Err(error) = apply(proxy, command, &state) {
+                let failed = pane_failed(
+                    PaneId::LanguageTime,
+                    text!("Couldn’t make this change."),
+                    error,
+                );
+                if !updates.send(failed) {
+                    return;
+                }
+            }
+            match read(proxy, &mut offers) {
+                Ok(read) => state = read,
+                Err(error) => tracing::warn!("cannot read the spelling settings: {error}"),
+            }
+        }
+        if !updates.send(Update::Spelling(state.clone())) {
+            return;
+        }
+    }
 }
 
 impl SettingsView {

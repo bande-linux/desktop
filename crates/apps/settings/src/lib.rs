@@ -76,7 +76,7 @@ pub use software::{
     Ending, Need, Notice, Package, Reboot, Refresh, SoftwareCommand, SoftwareState, UPDATE_NOTICE,
     announce_updates, check, follow_software, open_updates, update,
 };
-pub use spelling::{SpellingCommand, SpellingState};
+pub use spelling::{SpellingCommand, SpellingState, follow_spelling};
 pub use state::{Answer, BluetoothState, Display, Joined, Mode, NetworkState, Question, WifiState};
 pub use storage::{Category, Storage, StorageCommand, Tally, categorize, tally};
 pub use time::{

@@ -544,6 +544,7 @@ dependencies = [
  "bande-toolkit",
  "bande-watch",
  "bande-xdg",
+ "tempfile",
  "tracing",
 ]
 

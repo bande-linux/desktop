@@ -107,6 +107,7 @@ pub enum Update {
     KeyboardAccess(Vec<KeyboardAccess>),
     Activity(Vec<Receipt>),
     Spelling(SpellingState),
+    SpellingChanged,
     Security(SecurityStatus),
     Printers(PrintersState),
     Sharing(SharingState),

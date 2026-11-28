@@ -36,7 +36,6 @@ pub struct Playing {
 pub struct Order {
     unique: String,
     command: Command,
-    undo: Option<Undo>,
 }
 
 fn clip(text: &str) -> Text<TEXT_BYTES> {
@@ -79,6 +78,10 @@ fn installed_apps() -> Vec<DesktopEntry> {
     )
 }
 
+fn reference_of(unique: &str) -> Ref<Player> {
+    Ref::new(unique.trim_start_matches(':'))
+}
+
 fn unique_of(reference: &Ref<Player>) -> Option<String> {
     let (connection, serial) = reference.token().split_once('.')?;
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
@@ -101,11 +104,10 @@ impl Playing {
         }
     }
 
-    fn order(&self, command: Command, undo: Option<Undo>) -> Order {
+    fn order(&self, command: Command) -> Order {
         Order {
             unique: self.unique.clone(),
             command,
-            undo,
         }
     }
 
@@ -177,7 +179,7 @@ impl Players {
     fn playing(&self, unique: String, apps: &[DesktopEntry]) -> Option<Playing> {
         let player = mpris::fetch(&self.connection, &unique)?;
         Some(Playing {
-            reference: Ref::new(unique.trim_start_matches(':')),
+            reference: reference_of(&unique),
             app: self.app_of(&unique, apps),
             unique,
             player,
@@ -216,15 +218,24 @@ impl Players {
         all.into_iter().next().ok_or_else(none_open)
     }
 
-    fn send(&self, order: &Order, job: &Job) -> Result<Done<()>, Refusal> {
+    fn now(&self, order: &Order) -> Result<mpris::Player, Refusal> {
+        mpris::fetch(&self.connection, &order.unique).ok_or_else(not_open)
+    }
+
+    fn send(&self, order: &Order, undo: Option<Undo>, job: &Job) -> Result<Done<()>, Refusal> {
         if !self.uniques()?.contains(&order.unique) {
             return Err(not_open());
         }
-        if let Some(undo) = &order.undo {
+        if let Some(undo) = &undo {
             job.keep(undo.clone())?;
         }
-        mpris::send(&self.connection, &order.unique, &order.command)?;
-        Ok(match order.undo.clone() {
+        if let Err(error) = mpris::send(&self.connection, &order.unique, &order.command) {
+            if undo.is_some() {
+                job.not_done()?;
+            }
+            return Err(error.into());
+        }
+        Ok(match undo {
             Some(undo) => Done::undone_by((), undo),
             None => Done::new(()),
         })
@@ -287,19 +298,20 @@ impl Perform<Players> for Start {
         if !playing.player.can_play {
             return Err(cannot(&playing));
         }
-        let undo = match playing.player.playback {
-            Playback::Playing => None,
-            _ => Some(Undo::by(Pause {
-                player: Some(playing.reference.clone()),
-            })?),
-        };
         let summary = tr!("Play in {player}", player = playing.name());
-        let order = playing.order(Command::Play, undo);
+        let order = playing.order(Command::Play);
         Ok(playing.plan(playing.effect(limits), summary, order))
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        owner.send(&order, job)
+        let undo = (owner.now(&order)?.playback != Playback::Playing)
+            .then(|| {
+                Undo::by(Pause {
+                    player: Some(reference_of(&order.unique)),
+                })
+            })
+            .transpose()?;
+        owner.send(&order, undo, job)
     }
 }
 
@@ -315,19 +327,20 @@ impl Perform<Players> for Pause {
         if !playing.player.can_pause {
             return Err(cannot(&playing));
         }
-        let undo = match playing.player.playback {
-            Playback::Playing => Some(Undo::by(Start {
-                player: Some(playing.reference.clone()),
-            })?),
-            _ => None,
-        };
         let summary = tr!("Pause {player}", player = playing.name());
-        let order = playing.order(Command::Pause, undo);
+        let order = playing.order(Command::Pause);
         Ok(playing.plan(Effect::Change, summary, order))
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        owner.send(&order, job)
+        let undo = (owner.now(&order)?.playback == Playback::Playing)
+            .then(|| {
+                Undo::by(Start {
+                    player: Some(reference_of(&order.unique)),
+                })
+            })
+            .transpose()?;
+        owner.send(&order, undo, job)
     }
 }
 
@@ -353,12 +366,12 @@ impl Perform<Players> for SetTrack {
         if !able {
             return Err(cannot(&playing));
         }
-        let order = playing.order(command, None);
+        let order = playing.order(command);
         Ok(playing.plan(playing.effect(limits), summary, order))
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        owner.send(&order, job)
+        owner.send(&order, None, job)
     }
 }
 
@@ -371,27 +384,29 @@ impl Perform<Players> for SetVolume {
         let Some(volume) = playing.player.volume.filter(|_| playing.player.can_control) else {
             return Err(cannot(&playing));
         };
-        let undo = (0.0..=1.0)
-            .contains(&volume)
-            .then(|| {
-                Undo::by(SetVolume {
-                    player: Some(playing.reference.clone()),
-                    level: level(volume),
-                })
-            })
-            .transpose()?;
         let summary = tr!(
             "Volume of {player}: {from} % to {to} %",
             player = playing.name(),
             from = (volume * PERCENT).round() as i64,
             to = self.level.0
         );
-        let order = playing.order(Command::Volume(self.level.0 as f64 / PERCENT), undo);
+        let order = playing.order(Command::Volume(self.level.0 as f64 / PERCENT));
         Ok(playing.plan(playing.effect(limits), summary, order))
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        owner.send(&order, job)
+        let undo = owner
+            .now(&order)?
+            .volume
+            .filter(|volume| (0.0..=1.0).contains(volume))
+            .map(|volume| {
+                Undo::by(SetVolume {
+                    player: Some(reference_of(&order.unique)),
+                    level: level(volume),
+                })
+            })
+            .transpose()?;
+        owner.send(&order, undo, job)
     }
 }
 
@@ -414,14 +429,6 @@ impl Perform<Players> for SetPosition {
                     .is_none_or(|length| *position <= length)
             })
             .ok_or_else(|| Refusal::invalid("position", Vec::new()))?;
-        let undo = span(from)
-            .map(|earlier| {
-                Undo::by(SetPosition {
-                    player: Some(playing.reference.clone()),
-                    position: earlier,
-                })
-            })
-            .transpose()?;
         let summary = tr!(
             "Go to {position} in {player}",
             position = format!("{}:{:02}", position.as_secs() / 60, position.as_secs() % 60),
@@ -432,24 +439,31 @@ impl Perform<Players> for SetPosition {
             position,
             from,
         };
-        let order = playing.order(command, undo);
+        let order = playing.order(command);
         Ok(playing.plan(playing.effect(limits), summary, order))
     }
 
     fn perform(mut order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        if let Command::SetPosition { track, from, .. } = &mut order.command {
-            let player = mpris::fetch(&owner.connection, &order.unique).ok_or_else(not_open)?;
-            if player.track != *track {
-                return Err(Refusal::conflict(tr!(
-                    "{player} has gone on to another track",
-                    player = Name::new(&player.identity).as_str().to_owned()
-                )));
-            }
-            if track.is_none() {
-                *from = player.position_at(Instant::now()).ok_or_else(not_open)?;
-            }
+        let player = owner.now(&order)?;
+        let Command::SetPosition { track, from, .. } = &mut order.command else {
+            return owner.send(&order, None, job);
+        };
+        if player.track != *track {
+            return Err(Refusal::conflict(tr!(
+                "{player} has gone on to another track",
+                player = Name::new(&player.identity).as_str().to_owned()
+            )));
         }
-        owner.send(&order, job)
+        *from = player.position_at(Instant::now()).ok_or_else(not_open)?;
+        let undo = span(*from)
+            .map(|earlier| {
+                Undo::by(SetPosition {
+                    player: Some(reference_of(&order.unique)),
+                    position: earlier,
+                })
+            })
+            .transpose()?;
+        owner.send(&order, undo, job)
     }
 }
 
@@ -467,11 +481,11 @@ impl Perform<Players> for Open {
             other => other,
         };
         let summary = tr!("Show {player}", player = playing.name());
-        let order = playing.order(Command::Raise, None);
+        let order = playing.order(Command::Raise);
         Ok(playing.plan(effect, summary, order))
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
-        owner.send(&order, job)
+        owner.send(&order, None, job)
     }
 }

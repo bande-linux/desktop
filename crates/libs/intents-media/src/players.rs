@@ -40,11 +40,16 @@ pub struct Playing {
 pub struct Order {
     unique: String,
     player: String,
+    track: String,
     command: Command,
 }
 
 fn clip(text: &str) -> Text<TEXT_BYTES> {
     Text::from(&text[..text.floor_char_boundary(TEXT_BYTES)])
+}
+
+fn track_of(player: &mpris::Player) -> String {
+    player.track.clone().unwrap_or_else(|| player.title.clone())
 }
 
 fn span(duration: Duration) -> Option<Span> {
@@ -117,6 +122,7 @@ impl Playing {
         Order {
             unique: self.unique.clone(),
             player: self.name(),
+            track: track_of(&self.player),
             command,
         }
     }
@@ -272,7 +278,7 @@ impl Store for Players {
                 LEVEL => player
                     .volume
                     .map_or_else(String::new, |volume| percent(volume).to_string()),
-                TRACK => player.track.clone().unwrap_or_else(|| player.title.clone()),
+                TRACK => track_of(&player),
                 _ => String::new(),
             })
             .collect();
@@ -491,15 +497,15 @@ impl Perform<Players> for SetPosition {
 
     fn perform(mut order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
         let player = owner.now(&order)?;
-        let Command::SetPosition { track, from, .. } = &mut order.command else {
-            return owner.send(&order, None, job);
-        };
-        if player.track != *track {
+        if track_of(&player) != order.track {
             return Err(Refusal::conflict(tr!(
                 "{player} has gone on to another track",
                 player = order.player.clone()
             )));
         }
+        let Command::SetPosition { from, .. } = &mut order.command else {
+            return owner.send(&order, None, job);
+        };
         *from = player
             .position_at(Instant::now())
             .ok_or_else(|| cannot(order.player.clone()))?;

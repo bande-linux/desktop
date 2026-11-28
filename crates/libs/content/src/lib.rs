@@ -16,14 +16,15 @@ pub use bande_fs::Contents;
 use bande_fs::{Entry, can_extract, is_hidden};
 
 pub use confined::{
-    MISSING_DECODER_EXIT, WorkerFailure, decode_confined, run_worker, serve_worker,
+    MISSING_DECODER_EXIT, Reading, WorkerFailure, decode_confined, read_document, read_photo,
+    run_worker, serve_worker,
 };
 pub use decode::{
     Decoded, Failure, Frame, Kind, Level, MAX_FILE_BYTES, MAX_PIXELS, Pixels, decode, open,
     read_file,
 };
-pub use facts::{Facts, camera_facts, container_facts};
-pub use import::Importer;
+pub use facts::{Facts, PhotoFacts, camera_facts, container_facts};
+pub use import::{DocumentFacts, Importer};
 pub use sandbox::only_compute_from_now_on;
 pub use text::{Block, Code, Tone, highlight, html, is_code, markdown, rtf};
 

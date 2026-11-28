@@ -3,10 +3,11 @@ use std::io::{Cursor, Read};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
+use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
-use crate::pdf::worker::document_text;
-use crate::{Block, html, rtf};
+use crate::pdf::worker::{document_text, pdf_document};
+use crate::{Block, html, markdown, rtf};
 
 const MAX_PART_BYTES: u64 = 64 << 20;
 const MAX_PARTS: usize = 4096;
@@ -34,6 +35,51 @@ const WORD_BREAKS: &[&[u8]] = &[
     b"list-item",
     b"table-cell",
 ];
+
+/// What is known of a document: its text, as much as was asked, and what it says of itself.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DocumentFacts {
+    pub text: String,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub pages: Option<u32>,
+    pub words: u64,
+    /// Its headings, each with its level from 0.
+    pub outline: Vec<(u8, String)>,
+}
+
+impl DocumentFacts {
+    fn of_blocks(blocks: &[Block]) -> Self {
+        Self {
+            text: blocks_text(blocks),
+            outline: blocks
+                .iter()
+                .filter_map(|block| match block {
+                    Block::Heading(level, title) => Some((level.saturating_sub(1), title.clone())),
+                    _ => None,
+                })
+                .collect(),
+            ..Self::default()
+        }
+    }
+
+    /// Reads plain text or Markdown.
+    pub fn of_text(text: &str, is_markdown: bool) -> Self {
+        let mut facts = match is_markdown {
+            true => Self::of_blocks(&markdown(text)),
+            false => Self {
+                text: text.to_owned(),
+                ..Self::default()
+            },
+        };
+        facts.count_words();
+        facts
+    }
+
+    fn count_words(&mut self) {
+        self.words = self.text.split_whitespace().count() as u64;
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Importer {
@@ -92,6 +138,26 @@ impl Importer {
         }
     }
 
+    /// Reads the document `bytes`, with at most about `limit` bytes of its text.
+    pub fn facts(self, bytes: Vec<u8>, limit: usize) -> DocumentFacts {
+        let mut facts = match self {
+            Self::Pdf => pdf_document(bytes, limit),
+            Self::Rtf => DocumentFacts::of_blocks(&rtf(&String::from_utf8_lossy(&bytes))),
+            Self::Html => DocumentFacts::of_blocks(&html(&String::from_utf8_lossy(&bytes))),
+            _ => {
+                let (title, author) = described(&bytes);
+                DocumentFacts {
+                    title,
+                    author,
+                    text: self.import(bytes, limit),
+                    ..DocumentFacts::default()
+                }
+            }
+        };
+        facts.count_words();
+        facts
+    }
+
     pub fn import(self, bytes: Vec<u8>, limit: usize) -> String {
         match self {
             Self::Pdf => document_text(bytes, limit),
@@ -141,6 +207,45 @@ fn blocks_text(blocks: &[Block]) -> String {
         }
     }
     text
+}
+
+fn described(bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
+        return (None, None);
+    };
+    let name = archive
+        .file_names()
+        .flatten()
+        .find(|name| name == "docProps/core.xml" || name == "meta.xml" || name.ends_with(".opf"));
+    let Some(name) = name.map(Cow::into_owned) else {
+        return (None, None);
+    };
+    let mut xml = Vec::new();
+    let read = archive
+        .by_name(&name)
+        .and_then(|part| Ok(part.take(MAX_PART_BYTES).read_to_end(&mut xml)?));
+    if read.is_err() {
+        return (None, None);
+    }
+    let field = |wanted: &[&[u8]]| {
+        let mut reader = Reader::from_reader(xml.as_slice());
+        let mut inside = false;
+        let mut buffer = Vec::new();
+        loop {
+            buffer.clear();
+            match reader.read_event_into(&mut buffer) {
+                Ok(Event::Start(tag)) => inside = wanted.contains(&tag.local_name().as_ref()),
+                Ok(Event::Text(words)) if inside => {
+                    let words = words.decode().ok()?.trim().to_owned();
+                    return (!words.is_empty()).then_some(words);
+                }
+                Ok(Event::End(_)) => inside = false,
+                Ok(Event::Eof) | Err(_) => return None,
+                Ok(_) => {}
+            }
+        }
+    };
+    (field(&[b"title"]), field(&[b"creator", b"initial-creator"]))
 }
 
 fn parts_text(bytes: Vec<u8>, limit: usize, wanted: impl Fn(&str) -> bool) -> String {

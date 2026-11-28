@@ -21,6 +21,7 @@ use hayro::{RenderCache, RenderSettings, render_into};
 
 use crate::confine;
 use crate::decode::read_file;
+use crate::import::DocumentFacts;
 use crate::pdf::outline::{details, outline};
 use crate::pdf::protocol::{self, Ask, Glyph, MAX_RENDER_PIXELS, Opened, Render, Reply, Use};
 
@@ -367,10 +368,34 @@ impl<'a> Device<'a> for TextDevice {
 }
 
 pub fn document_text(bytes: Vec<u8>, limit: usize) -> String {
-    let mut words = String::new();
+    Pdf::new(Arc::new(bytes)).map_or_else(|_| String::new(), |pdf| pdf_text(&pdf, limit))
+}
+
+/// What the PDF `bytes` says of itself, and at most about `limit` bytes of its text.
+pub fn pdf_document(bytes: Vec<u8>, limit: usize) -> DocumentFacts {
     let Ok(pdf) = Pdf::new(Arc::new(bytes)) else {
-        return words;
+        return DocumentFacts::default();
     };
+    let detail = |wanted: &str| {
+        details(&pdf)
+            .into_iter()
+            .find_map(|(key, value)| (key == wanted).then_some(value))
+    };
+    DocumentFacts {
+        text: pdf_text(&pdf, limit),
+        title: detail("title"),
+        author: detail("author"),
+        pages: u32::try_from(pdf.pages().len()).ok(),
+        words: 0,
+        outline: outline(&pdf)
+            .into_iter()
+            .map(|heading| (heading.level, heading.title))
+            .collect(),
+    }
+}
+
+fn pdf_text(pdf: &Pdf, limit: usize) -> String {
+    let mut words = String::new();
     let cache = InterpreterCache::new();
     let settings = InterpreterSettings::default();
     for page in pdf.pages().iter() {

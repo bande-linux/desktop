@@ -298,6 +298,11 @@ impl Perform<Clipboard> for Delete {
             .filter(|entry| before.is_none_or(|before| entry.copied < before))
             .map(|entry| entry.id)
             .collect();
+        if doomed.is_empty() {
+            return Err(Refusal::not_found(tr!(
+                "There is nothing in the clipboard history to forget"
+            )));
+        }
         let count = doomed.len();
         Ok(Plan {
             effects: vec![Effect::Disrupt],

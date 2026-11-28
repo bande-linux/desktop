@@ -31,6 +31,9 @@ msgstr "{agent} kopierade till urklipp"
 msgid "That is no longer in the clipboard history"
 msgstr "Det finns inte längre i urklippshistoriken"
 
+msgid "There is nothing in the clipboard history to forget"
+msgstr "Det finns inget i urklippshistoriken att glömma"
+
 msgid "Forget {count} copied item"
 msgid_plural "Forget {count} copied items"
 msgstr[0] "Glöm {count} kopierat objekt"

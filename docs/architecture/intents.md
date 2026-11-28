@@ -477,10 +477,10 @@ routines.
   and, if it is limited, `within` (`as`). Without `domains` a call is unlimited; a domain missing
   from it is `NotGranted`; an empty `within` contains nothing. They are passed on whole, and each
   owner reads its own entry. `unchanged` (`a(sas)`, at most 10,000 things and their properties) and
-  `program` (`s`) are for one Prepare only, taken only from a program a manifest names and never
-  passed on: Perform is `Conflict` when, once allowed, one of `unchanged` looks different from when
-  it was prepared, and `program` is the requester it is asked for. An unknown key is
-  `InvalidArgument`. `within` lists containers, recursive for folders: folders for files and their
+  `program` (`s`) are for one Prepare only, taken only from a caller whose bus name is in a
+  manifest, never passed on: Perform is `Conflict` when, once allowed, one of `unchanged` looks
+  different from when it was prepared, and `program` is the requester it is asked for. An unknown
+  key is `InvalidArgument`. `within` lists containers, recursive for folders: folders for files and their
   views; mailboxes or accounts for mail; folders, lists, calendars, books or accounts for notes,
   tasks, calendar and contacts; panes for settings.
   Places is an entry `places` with `read`, which no program serves and the owner of `photos` reads

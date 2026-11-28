@@ -10,7 +10,7 @@ use zbus::blocking::Connection;
 use zbus::message::Header;
 use zbus::zvariant::{self, OwnedObjectPath};
 
-use crate::callers::Callers;
+use crate::callers::{Callers, owns_any};
 use crate::domain::{Connect, Entry, FilesOpener, Finds, Gets, Matches, Ready, ThingEntry};
 use crate::files::MOST_OPENED;
 use crate::guard::{self, Question, Requesters};
@@ -394,6 +394,7 @@ impl Drop for Call {
 struct Caller {
     sender: String,
     program: String,
+    forwards: bool,
 }
 
 impl Shared {
@@ -891,15 +892,13 @@ impl Shared {
                 tr!("This cannot be undone: there is no room to keep it"),
             ));
         }
-        let forwarded =
-            (limits.program().is_some() || !limits.unchanged().is_empty()) && is_owner(caller);
         let program = limits
             .program()
-            .filter(|_| forwarded)
+            .filter(|_| caller.forwards)
             .unwrap_or(&caller.program)
             .to_owned();
         let still = match limits.unchanged() {
-            touched if !forwarded || touched.is_empty() => None,
+            touched if !caller.forwards || touched.is_empty() => None,
             touched => Some(Still {
                 touched: touched.to_vec(),
                 looks: self.looks(&of, touched)?,
@@ -1514,12 +1513,6 @@ impl Shared {
     }
 }
 
-fn is_owner(caller: &Caller) -> bool {
-    Manifests::installed()
-        .iter()
-        .any(|manifest| manifest.program.as_os_str() == caller.program.as_str())
-}
-
 fn look(store: &dyn Store, reference: &str, properties: &[String]) -> Result<String, Refusal> {
     match store.look(reference, properties) {
         Ok(look) => Ok(digest(&look)),
@@ -1594,11 +1587,21 @@ impl Intents {
             .to_string();
         let bus = self.0.connection.inner();
         let program = self.0.callers.admit(bus, &sender).await?;
-        if limits.agent().is_some() {
+        let forwarded = limits.program().is_some() || !limits.unchanged().is_empty();
+        let mut forwards = false;
+        if limits.agent().is_some() || forwarded {
             let manifests = blocking::unblock(Manifests::installed).await;
-            self.0.callers.passes_on(bus, &sender, &manifests).await?;
+            if limits.agent().is_some() {
+                self.0.callers.passes_on(bus, &sender, &manifests).await?;
+            }
+            let owners: Vec<&str> = manifests.bus_names().collect();
+            forwards = forwarded && owns_any(bus, &sender, &owners).await?;
         }
-        Ok(Caller { sender, program })
+        Ok(Caller {
+            sender,
+            program,
+            forwards,
+        })
     }
 
     async fn watch(&self, sender: &str) -> Result<(), Refusal> {

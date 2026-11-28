@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use bande_search::{Restored, Stamp};
+use bande_search::{Restored, Stamp, fold};
 use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use crate::background::Offered;
@@ -196,18 +196,16 @@ impl Store {
     ) -> Result<Vec<(u32, Option<i64>)>> {
         let bounded = *query.taken.start() > i64::MIN || *query.taken.end() < i64::MAX;
         let mut statement = self.connection.prepare_cached(
-            "SELECT file, taken, latitude, longitude FROM photos
+            "SELECT file, taken, latitude, longitude, camera, lens FROM photos
              WHERE (?1 = 0 OR taken BETWEEN ?2 AND ?3)
-               AND instr(lower(camera), lower(?4)) > 0 AND instr(lower(lens), lower(?5)) > 0
              ORDER BY taken IS NULL, taken DESC, file",
         )?;
-        let mut rows = statement.query(params![
-            bounded,
-            query.taken.start(),
-            query.taken.end(),
-            query.camera,
-            query.lens
-        ])?;
+        let mut rows = statement.query(params![bounded, query.taken.start(), query.taken.end()])?;
+        let (camera, lens) = (fold(&query.camera), fold(&query.lens));
+        let has_words = |text: String, words: &str| {
+            let text = fold(&text);
+            words.split_whitespace().all(|word| text.contains(word))
+        };
         let mut found = Vec::new();
         while found.len() < limit
             && let Some(row) = rows.next()?
@@ -223,7 +221,7 @@ impl Store {
             let near = query.near.is_none_or(|(latitude, longitude, metres)| {
                 place.is_some_and(|place| distance(place, (latitude, longitude)) <= metres)
             });
-            if allowed && near {
+            if allowed && near && has_words(row.get(4)?, &camera) && has_words(row.get(5)?, &lens) {
                 found.push((file, row.get(1)?));
             }
         }

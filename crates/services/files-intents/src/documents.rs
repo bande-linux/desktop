@@ -8,6 +8,7 @@ use bande_l10n::{text, tr};
 use bande_rich_text::{Builder, ListMarker, ParagraphAttributes, TextAttributes, markdown};
 use rustix::fs::OFlags;
 
+use crate::look::shortened;
 use crate::opening::opened;
 use crate::reach::{Scope, no_file};
 use crate::store::Files;
@@ -72,7 +73,7 @@ impl Describe<Document> for Files {
         let facts = match READ.iter().any(|property| wanted.has(property)) {
             true => {
                 let file = opened(&reached.at, OFlags::NONBLOCK)?;
-                let read = read_document(file, reading, SHOWN_TEXT);
+                let read = read_document(file, reading, SHOWN_TEXT + char::MAX_LEN_UTF8);
                 Some(read.ok_or_else(|| Refusal::failed(tr!("The document cannot be read")))?)
             }
             false => None,
@@ -83,14 +84,14 @@ impl Describe<Document> for Files {
             (None, None, None, None, None);
         if let Some(facts) = facts {
             text = Some(facts.text.into());
-            author = facts.author.map(Text::from);
+            author = facts.author.map(shortened);
             headings = (!facts.outline.is_empty()).then(|| outline(&facts.outline));
             pages = facts.pages.map(i64::from);
             words = Some(number(facts.words));
         }
         Ok(Document {
             reference: document.clone(),
-            title: title.unwrap_or(name).into(),
+            title: shortened(title.unwrap_or(name)),
             text,
             author,
             outline: headings,

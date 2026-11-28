@@ -131,7 +131,16 @@ fn taken(exif: &Exif) -> Option<(String, Option<i16>)> {
     valid.then_some((shown, taken.offset))
 }
 
+const NEW_SUBFILE_TYPE: Tag = Tag(exif::Context::Tiff, 0x00fe);
+
 fn dimensions(bytes: &[u8], exif: Option<&Exif>) -> Option<(u32, u32)> {
+    let preview_first = exif
+        .and_then(|exif| exif.get_field(NEW_SUBFILE_TYPE, In::PRIMARY))
+        .and_then(|field| field.value.get_uint(0))
+        .is_some_and(|kind| kind & 1 != 0);
+    if preview_first {
+        return None;
+    }
     let read = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()
@@ -173,12 +182,9 @@ pub fn photo_facts(bytes: &[u8]) -> PhotoFacts {
         (!parts.is_empty()).then(|| parts.join(" "))
     };
     let (taken, offset) = taken(&exif).unzip();
-    let place = signed(&exif, Tag::GPSLatitude, Tag::GPSLatitudeRef, "S").zip(signed(
-        &exif,
-        Tag::GPSLongitude,
-        Tag::GPSLongitudeRef,
-        "W",
-    ));
+    let place = signed(&exif, Tag::GPSLatitude, Tag::GPSLatitudeRef, "S")
+        .zip(signed(&exif, Tag::GPSLongitude, Tag::GPSLongitudeRef, "W"))
+        .filter(|(latitude, longitude)| latitude.abs() <= 90.0 && longitude.abs() <= 180.0);
     PhotoFacts {
         taken,
         offset: offset.flatten(),

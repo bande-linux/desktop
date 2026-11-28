@@ -11,6 +11,7 @@ use rustix::fs::OFlags;
 
 use crate::find::listed_hidden;
 use crate::intents::File;
+use crate::look::shortened;
 use crate::opening::opened;
 use crate::reach::{Reached, Scope, no_file};
 use crate::store::Files;
@@ -138,10 +139,14 @@ impl bande_intents::Find<Files> for Find {
         let photos = PhotosProxyBlocking::new(&owner.connection)?;
         let mut found: Vec<(PathBuf, i64)> = Vec::new();
         for root in owner.roots(self.within.as_ref(), &scope)? {
-            if !root.starts_with(&owner.home) {
-                return Err(Refusal::unavailable(tr!(
-                    "Only photos in the home folder can be found"
-                )));
+            match (root.starts_with(&owner.home), &self.within) {
+                (true, _) => {}
+                (false, None) => continue,
+                (false, Some(_)) => {
+                    return Err(Refusal::unavailable(tr!(
+                        "Only photos in the home folder can be found"
+                    )));
+                }
             }
             let listed = photos.find(
                 &root.to_string_lossy(),
@@ -206,7 +211,7 @@ impl Describe<Photo> for Files {
             height: facts.height.map(i64::from),
             camera: facts.camera.as_deref().map(Name::new),
             lens: facts.lens.as_deref().map(Name::new),
-            exposure: facts.exposure.map(Text::from),
+            exposure: facts.exposure.map(shortened),
             place: facts
                 .place
                 .filter(|_| places)

@@ -203,6 +203,14 @@ fn serve_facts(reading: Reading, kept: usize) -> ExitCode {
     };
     let read = match read {
         FactsReply::Document(mut facts) => {
+            let texts = [&mut facts.text]
+                .into_iter()
+                .chain(&mut facts.title)
+                .chain(&mut facts.author)
+                .chain(facts.outline.iter_mut().map(|(_, title)| title));
+            for text in texts {
+                text.retain(|character| character != '\0');
+            }
             facts.text.truncate(facts.text.floor_char_boundary(kept));
             FactsReply::Document(facts)
         }
@@ -221,7 +229,9 @@ fn read_confined(file: File, reading: Reading, kept: usize) -> Option<FactsReply
         OsStr::new(reading.keyword()),
         OsStr::new(&kept),
     ];
-    let out = run_worker(&arguments, Stdio::from(file), FACTS_REPLY, FACTS_TIME).ok()?;
+    let out = run_worker(&arguments, Stdio::from(file), FACTS_REPLY, FACTS_TIME)
+        .inspect_err(|failure| tracing::debug!("a file reader gave no facts: {failure:?}"))
+        .ok()?;
     serde_json::from_slice(&out)
         .inspect_err(|error| tracing::warn!("a file reader answered nonsense: {error}"))
         .ok()

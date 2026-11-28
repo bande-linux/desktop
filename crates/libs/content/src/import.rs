@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::io::{Cursor, Read};
 
 use quick_xml::Reader;
-use quick_xml::events::Event;
+use quick_xml::events::{BytesRef, Event};
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
@@ -230,16 +230,24 @@ fn described(bytes: &[u8]) -> (Option<String>, Option<String>) {
     let field = |wanted: &[&[u8]]| {
         let mut reader = Reader::from_reader(xml.as_slice());
         let mut inside = false;
+        let mut words = String::new();
         let mut buffer = Vec::new();
         loop {
             buffer.clear();
             match reader.read_event_into(&mut buffer) {
                 Ok(Event::Start(tag)) => inside = wanted.contains(&tag.local_name().as_ref()),
-                Ok(Event::Text(words)) if inside => {
-                    let words = words.decode().ok()?.trim().to_owned();
-                    return (!words.is_empty()).then_some(words);
+                Ok(Event::Text(text)) if inside => words.push_str(&text.decode().ok()?),
+                Ok(Event::GeneralRef(reference)) if inside => {
+                    push_reference(&reference, &mut words)
                 }
-                Ok(Event::End(_)) => inside = false,
+                Ok(Event::End(_)) => {
+                    let shown = words.trim();
+                    if inside && !shown.is_empty() {
+                        return Some(shown.to_owned());
+                    }
+                    words.clear();
+                    inside = false;
+                }
                 Ok(Event::Eof) | Err(_) => return None,
                 Ok(_) => {}
             }
@@ -293,19 +301,7 @@ fn xml_text(xml: &[u8], limit: usize, text: &mut String) {
             Ok(Event::CData(words)) if skipping == 0 => {
                 text.push_str(&String::from_utf8_lossy(&words));
             }
-            Ok(Event::GeneralRef(reference)) if skipping == 0 => {
-                match reference.resolve_char_ref() {
-                    Ok(Some(character)) => text.push(character),
-                    _ => match &*reference {
-                        b"amp" => text.push('&'),
-                        b"lt" => text.push('<'),
-                        b"gt" => text.push('>'),
-                        b"quot" => text.push('"'),
-                        b"apos" => text.push('\''),
-                        _ => text.push(' '),
-                    },
-                }
-            }
+            Ok(Event::GeneralRef(reference)) if skipping == 0 => push_reference(&reference, text),
             Ok(Event::Start(tag)) => {
                 let name = tag.local_name();
                 if matches!(name.as_ref(), b"script" | b"style") {
@@ -328,6 +324,20 @@ fn xml_text(xml: &[u8], limit: usize, text: &mut String) {
             Ok(Event::Eof) | Err(_) => break,
             Ok(_) => {}
         }
+    }
+}
+
+fn push_reference(reference: &BytesRef<'_>, text: &mut String) {
+    match reference.resolve_char_ref() {
+        Ok(Some(character)) => text.push(character),
+        _ => match &**reference {
+            b"amp" => text.push('&'),
+            b"lt" => text.push('<'),
+            b"gt" => text.push('>'),
+            b"quot" => text.push('"'),
+            b"apos" => text.push('\''),
+            _ => text.push(' '),
+        },
     }
 }
 

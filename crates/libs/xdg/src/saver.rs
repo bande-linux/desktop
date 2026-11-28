@@ -307,6 +307,7 @@ mod tests {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500))
             .expect("read-only folder");
         if std::fs::write(locked.join("probe"), "").is_ok() {
+            eprintln!("skipped: a read-only folder can be written here");
             return;
         }
         let file = locked.join("app.conf");

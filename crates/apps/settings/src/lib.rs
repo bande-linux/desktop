@@ -1,5 +1,6 @@
 mod about;
 mod activity;
+mod agents;
 mod arrangement;
 mod backup;
 mod battery;
@@ -49,6 +50,7 @@ mod wifi;
 
 pub use about::{About, AboutCommand, chip_name, memory_bytes, static_hostname, system_version};
 pub use activity::{ActivityCommand, follow_activity};
+pub use agents::{Agent, AgentsCommand, AgentsState, Logged, Permission as AgentPermission};
 pub use backup::{BackupCommand, BackupUpdate};
 pub use bande_settings_client::{CONFIG_SETTINGS, SettingsClient};
 pub use bande_settings_panes::{PaneId, SettingId, Value};

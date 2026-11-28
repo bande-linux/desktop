@@ -1,5 +1,6 @@
 use bande_l10n::tr;
 
+use crate::agents::AgentsCommand;
 use crate::diagnostics::DiagnosticsCommand;
 use crate::follow::Command;
 use crate::pages::boxed;
@@ -24,6 +25,8 @@ pub(crate) enum Forget {
     Vpn(String),
     Password(String),
     SentReports,
+    Agent(String),
+    Strangers(String, String),
 }
 
 impl SettingsView {
@@ -78,6 +81,8 @@ impl SettingsView {
             Some(Forget::Vpn(path)) => format!("vpn:{path}"),
             Some(Forget::Password(path)) => format!("password:{path}"),
             Some(Forget::SentReports) => crate::diagnostics::SENT_REPORTS.to_owned(),
+            Some(Forget::Agent(_)) => "agent-connect".to_owned(),
+            Some(Forget::Strangers(_, set)) => format!("permission:{set}"),
             None => return,
         };
         self.focus_next = Some(Anchor::Item(if target.is_some() {
@@ -138,6 +143,31 @@ impl SettingsView {
                     app,
                 )))
             }
+            Some(Forget::Agent(name)) => {
+                self.detail = None;
+                self.focus_next = Some(Anchor::Setting(SettingId::Agents, None));
+                Some(Command::Agents(AgentsCommand::Remove(name)))
+            }
+            Some(Forget::Strangers(agent, set)) => self
+                .agents
+                .agents
+                .iter()
+                .find(|shown| shown.name == agent)
+                .and_then(|shown| {
+                    shown
+                        .permissions
+                        .iter()
+                        .find(|permission| permission.set == set)
+                })
+                .map(|permission| {
+                    Command::Agents(AgentsCommand::Permit {
+                        agent: agent.clone(),
+                        set: set.clone(),
+                        level: permission.level.clone(),
+                        ask: permission.ask,
+                        foreign: true,
+                    })
+                }),
             None => None,
         };
         self.commands.extend(command);

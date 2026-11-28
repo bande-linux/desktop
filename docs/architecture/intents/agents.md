@@ -1,6 +1,7 @@
 # Agents and the MCP server
 
-Part of [Bande Intents](../intents.md). Not implemented. Bande contains no model and prefers no
+Part of [Bande Intents](../intents.md). The broker and Settings ▸ Agents are built; `bande-agent run`
+and `bande-mcp` are not. Bande contains no model and prefers no
 agent: any program that speaks MCP, or that can run a command, can use the same intents.
 
 ## Intents-only
@@ -43,6 +44,16 @@ questions and cancels plans that wait. It holds no credentials. Each entry has t
 which the owner logs too. **Stop** ends the agent's whole systemd scope and cancels its jobs.
 Settings ▸ Agents lists agents, permissions, mandates and the log, and a status item shows while one
 is connected and what it does.
+
+Its interface `org.bande.Agents` at `/org/bande/Agents` serves Settings and `bande agent`, and is
+refused to a caller in a sandbox: `Agents` and `Log` (JSON), `Add`, `Remove`, `Permit` (a set, `off`,
+`read` or `change`, Ask, and foreign text), `AddFolder` and `RemoveFolder` (a path, which the broker
+turns into the files owner's reference itself), `Connect`, `OpenInTerminal`, `Stop`, and the signal
+`Changed`. `Run(name)` is for `bande-agent` only: it makes the socket of one run and gives it with
+the command, the host and the folders' paths; when that caller leaves the bus or the agent is
+stopped, the run ends and the caller's scope is stopped if it is an agent's own (`bande-agent-…`,
+which `bande-agent` makes). Stop This Agent in the prompt, and a third
+question that is not allowed, stop the agent until the person connects it again.
 
 ## Permissions
 
@@ -131,7 +142,9 @@ properties, intent, arguments, pictures}; `intents` {words, domain, id}; `run` a
 arguments, again}, `ask` also {receipt}; `job` {job}; `undo` {receipt, job}. The socket carries one
 JSON object a line, `{id, tool, arguments}` and `{id, answer}` or `{id, error}`: in the sandbox it
 is mounted at `/run/bande-agent`, outside it is `/run/user/<uid>/bande/agents` and the first line
-names the agent.
+names the agent, `{"agent": "<name>"}`, with `"remote": true` over SSH or a tunnel; the answer is
+the same object, or an error and the end of the connection. `intents` without arguments gives the
+permitted domains with their intents and the permitted folders as references.
 
 ### Parameters and answers
 

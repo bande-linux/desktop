@@ -8,8 +8,8 @@ This page is the specification. [Agents and the MCP server](intents/agents.md), 
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
 and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
 (`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
-approval prompt and what the domains' pages mark `done`; providers, agents, events, times and
-routines are not.
+approval prompt, the broker with Settings ▸ Agents, and what the domains' pages mark `done`;
+providers, the sandbox, the MCP server, events, times and routines are not.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -39,9 +39,10 @@ The interface has eight words for all this: **Agent**, **Permission**, **Allow**
 Swedish Activity is Historik, since the Taskbar is Aktivitetsfältet.)
 
 - **Adding an agent.** Settings ▸ Agents ▸ Add Agent…: a name; the program or command; *Run in a
-  sandbox* (on), and then the host its model is on, or none; permissions; Connect, which starts it
-  once and says whether it answered. Open in Terminal starts it again; Bande has no chat window of
-  its own. Until then there are no agents, and nothing in Bande mentions one.
+  sandbox* (on, and offered only where this computer has the sandbox), and then the host its model
+  is on, or none; permissions; Connect, which starts it once and says whether it answered. Open in
+  Terminal starts it again; Bande has no chat window of its own. Until then there are no agents,
+  and nothing in Bande mentions one.
 - **Permissions** are the [sets](intents/agents.md#permissions), each Off, Read, or Read and Change,
   with one sentence and an Ask switch: it may ask for what is asked each time. A folder's sentence
   says that whatever copies the folder elsewhere copies what the agent writes. Where a program

@@ -9,7 +9,8 @@ by itself.
 | Part | State |
 | :--- | :--- |
 | `bande-intents`, its harness, the settings owner, command line, rows in Search, Activity | built |
-| Broker, sandbox, MCP server, routines | not built |
+| Broker, Settings ▸ Agents, the agents' log in Activity | built; not yet: Stop and `undo` with a job cancelling the owners' jobs (`Client` gives no job to cancel), the status item, a choice of how long the log is kept, stems and synonyms in `intents`, pictures in `get`, `today` and `tomorrow`; Stop This Agent is told from a Deny by the prompt's sentence until `bande-intents` names the answer |
+| Sandbox, MCP server, routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
 | Owners | files, archives, photo and document facts, notes, calendar, contacts, clock, calculator, dictionary, session and processes |
 | Apps that serve without a window | Notes, Calendar, Contacts and Clock as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |

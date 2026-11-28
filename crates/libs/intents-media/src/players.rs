@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use bande_intents::{
     Between, Describe, Done, Effect, Find, Found, Job, Level, Limits, Name, Perform, Plan, Ref,
-    Refusal, Row, RowKind, Store, Text, Undo, Wanted, Words,
+    Refusal, Row, RowKind, Store, Text, Undo, Wanted,
 };
 use bande_l10n::tr;
 use bande_xdg::{DesktopEntry, Locale, applications, current_desktops, data_dirs};
@@ -20,6 +20,9 @@ use crate::mpris::{self, Command, PLAYER_PREFIX, Playback};
 const DOMAIN: &str = "media";
 const OWN_PLAYER: &str = "org.bande.Player";
 const PERCENT: f64 = 100.0;
+const SETTLING: Duration = Duration::from_secs(1);
+const SETTLING_STEP: Duration = Duration::from_millis(50);
+const LEVEL: &str = "level";
 
 /// The players on the session bus.
 pub struct Players {
@@ -35,6 +38,7 @@ pub struct Playing {
 
 pub struct Order {
     unique: String,
+    player: String,
     command: Command,
 }
 
@@ -66,8 +70,8 @@ fn not_open() -> Refusal {
     Refusal::not_found(tr!("That player is not open"))
 }
 
-fn cannot(playing: &Playing) -> Refusal {
-    Refusal::unavailable(tr!("{player} cannot do that now", player = playing.name()))
+fn cannot(player: String) -> Refusal {
+    Refusal::unavailable(tr!("{player} cannot do that now", player = player))
 }
 
 fn installed_apps() -> Vec<DesktopEntry> {
@@ -107,6 +111,7 @@ impl Playing {
     fn order(&self, command: Command) -> Order {
         Order {
             unique: self.unique.clone(),
+            player: self.name(),
             command,
         }
     }
@@ -155,9 +160,9 @@ impl Players {
             .map(|entry| entry.app_id().to_owned())
     }
 
-    fn uniques(&self) -> Result<Vec<String>, Refusal> {
+    fn owners(&self) -> Result<Vec<(String, String)>, Refusal> {
         let bus = DBusProxy::new(&self.connection)?;
-        let mut uniques: Vec<String> = Vec::new();
+        let mut owners: Vec<(String, String)> = Vec::new();
         for name in bus.list_names().map_err(zbus::Error::from)? {
             if !name.as_str().starts_with(PLAYER_PREFIX) {
                 continue;
@@ -169,15 +174,23 @@ impl Players {
                     continue;
                 }
             };
-            if !uniques.contains(&owner) {
-                uniques.push(owner);
+            if owners.iter().all(|(known, _)| *known != owner) {
+                owners.push((owner, name.to_string()));
             }
         }
-        Ok(uniques)
+        Ok(owners)
     }
 
-    fn playing(&self, unique: String, apps: &[DesktopEntry]) -> Option<Playing> {
-        let player = mpris::fetch(&self.connection, &unique)?;
+    fn owned_name(&self, unique: &str) -> Result<Option<String>, Refusal> {
+        Ok(self
+            .owners()?
+            .into_iter()
+            .find(|(owner, _)| owner == unique)
+            .map(|(_, name)| name))
+    }
+
+    fn playing(&self, unique: String, name: &str, apps: &[DesktopEntry]) -> Option<Playing> {
+        let player = mpris::fetch(&self.connection, name)?;
         Some(Playing {
             reference: reference_of(&unique),
             app: self.app_of(&unique, apps),
@@ -189,19 +202,21 @@ impl Players {
     fn all(&self, limits: &Limits) -> Result<Vec<Playing>, Refusal> {
         let apps = installed_apps();
         Ok(self
-            .uniques()?
+            .owners()?
             .into_iter()
-            .filter_map(|unique| self.playing(unique, &apps))
+            .filter_map(|(unique, name)| self.playing(unique, &name, &apps))
             .filter(|playing| limits.covers(DOMAIN, playing.reference.as_str()))
             .collect())
     }
 
     fn found(&self, reference: &Ref<Player>, limits: &Limits) -> Result<Playing, Refusal> {
         let unique = unique_of(reference).ok_or_else(not_open)?;
-        if !limits.covers(DOMAIN, reference.as_str()) || !self.uniques()?.contains(&unique) {
+        if !limits.covers(DOMAIN, reference.as_str()) {
             return Err(not_open());
         }
-        self.playing(unique, &installed_apps()).ok_or_else(not_open)
+        let name = self.owned_name(&unique)?.ok_or_else(not_open)?;
+        self.playing(unique, &name, &installed_apps())
+            .ok_or_else(not_open)
     }
 
     fn chosen(&self, player: Option<&Ref<Player>>, limits: &Limits) -> Result<Playing, Refusal> {
@@ -223,7 +238,7 @@ impl Players {
     }
 
     fn send(&self, order: &Order, undo: Option<Undo>, job: &Job) -> Result<Done<()>, Refusal> {
-        if !self.uniques()?.contains(&order.unique) {
+        if self.owned_name(&order.unique)?.is_none() {
             return Err(not_open());
         }
         if let Some(undo) = &undo {
@@ -247,7 +262,10 @@ impl Store for Players {
         let reference = Ref::<Player>::parse(reference)
             .ok_or_else(|| Refusal::not_found(reference.to_owned()))?;
         let playing = self.found(&reference, &Limits::default())?;
-        Ok(state(playing.player.playback).word().to_owned())
+        Ok(playing
+            .player
+            .volume
+            .map_or_else(String::new, |volume| level(volume).0.to_string()))
     }
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
@@ -296,7 +314,7 @@ impl Perform<Players> for Start {
     fn prepare(self, owner: &Players, limits: &Limits) -> Result<Plan<Order>, Refusal> {
         let playing = owner.chosen(self.player.as_ref(), limits)?;
         if !playing.player.can_play {
-            return Err(cannot(&playing));
+            return Err(cannot(playing.name()));
         }
         let summary = tr!("Play in {player}", player = playing.name());
         let order = playing.order(Command::Play);
@@ -325,7 +343,7 @@ impl Perform<Players> for Pause {
             return Err(Refusal::not_found(tr!("Nothing is playing")));
         }
         if !playing.player.can_pause {
-            return Err(cannot(&playing));
+            return Err(cannot(playing.name()));
         }
         let summary = tr!("Pause {player}", player = playing.name());
         let order = playing.order(Command::Pause);
@@ -364,7 +382,7 @@ impl Perform<Players> for SetTrack {
             ),
         };
         if !able {
-            return Err(cannot(&playing));
+            return Err(cannot(playing.name()));
         }
         let order = playing.order(command);
         Ok(playing.plan(playing.effect(limits), summary, order))
@@ -382,7 +400,7 @@ impl Perform<Players> for SetVolume {
     fn prepare(self, owner: &Players, limits: &Limits) -> Result<Plan<Order>, Refusal> {
         let playing = owner.chosen(self.player.as_ref(), limits)?;
         let Some(volume) = playing.player.volume.filter(|_| playing.player.can_control) else {
-            return Err(cannot(&playing));
+            return Err(cannot(playing.name()));
         };
         let summary = tr!(
             "Volume of {player}: {from} % to {to} %",
@@ -395,18 +413,35 @@ impl Perform<Players> for SetVolume {
     }
 
     fn perform(order: Order, owner: &Players, job: &Job) -> Result<Done<()>, Refusal> {
+        let reference = reference_of(&order.unique);
         let undo = owner
             .now(&order)?
             .volume
-            .filter(|volume| (0.0..=1.0).contains(volume))
+            .filter(|volume| (volume * PERCENT).round() <= PERCENT)
             .map(|volume| {
                 Undo::by(SetVolume {
-                    player: Some(reference_of(&order.unique)),
+                    player: Some(reference.clone()),
                     level: level(volume),
                 })
+                .map(|undo| undo.touching(&reference, &[LEVEL]))
             })
             .transpose()?;
-        owner.send(&order, undo, job)
+        let &Command::Volume(wanted) = &order.command else {
+            return Err(cannot(order.player.clone()));
+        };
+        let done = owner.send(&order, undo, job)?;
+        let until = Instant::now() + SETTLING;
+        while Instant::now() < until
+            && owner
+                .now(&order)
+                .ok()
+                .and_then(|player| player.volume)
+                .map(level)
+                != Some(level(wanted))
+        {
+            std::thread::sleep(SETTLING_STEP);
+        }
+        Ok(done)
     }
 }
 
@@ -418,7 +453,7 @@ impl Perform<Players> for SetPosition {
         let playing = owner.chosen(self.player.as_ref(), limits)?;
         let from = playing.player.position_at(Instant::now());
         let (true, Some(from)) = (playing.player.can_seek, from) else {
-            return Err(cannot(&playing));
+            return Err(cannot(playing.name()));
         };
         let position = Duration::try_from(self.position)
             .ok()
@@ -451,10 +486,12 @@ impl Perform<Players> for SetPosition {
         if player.track != *track {
             return Err(Refusal::conflict(tr!(
                 "{player} has gone on to another track",
-                player = Name::new(&player.identity).as_str().to_owned()
+                player = order.player.clone()
             )));
         }
-        *from = player.position_at(Instant::now()).ok_or_else(not_open)?;
+        *from = player
+            .position_at(Instant::now())
+            .ok_or_else(|| cannot(order.player.clone()))?;
         let undo = span(*from)
             .map(|earlier| {
                 Undo::by(SetPosition {
@@ -474,7 +511,7 @@ impl Perform<Players> for Open {
     fn prepare(self, owner: &Players, limits: &Limits) -> Result<Plan<Order>, Refusal> {
         let playing = owner.found(&self.player, limits)?;
         if !playing.player.can_raise {
-            return Err(cannot(&playing));
+            return Err(cannot(playing.name()));
         }
         let effect = match playing.effect(limits) {
             Effect::Change => Effect::Show,

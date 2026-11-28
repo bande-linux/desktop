@@ -336,10 +336,18 @@ pub fn state_file() -> PathBuf {
 
 impl Clock {
     pub fn load(file: &Path) -> Self {
-        let saved: Saved = std::fs::read(file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        Self::read(file).unwrap_or_else(|error| {
+            tracing::warn!("cannot read {}: {error}", file.display());
+            Self::default()
+        })
+    }
+
+    pub fn read(file: &Path) -> std::io::Result<Self> {
+        let saved: Saved = match std::fs::read(file) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved::default(),
+            Err(error) => return Err(error),
+        };
         let (now, boot) = (Timestamp::now(), boot_now());
         let timers = saved
             .timers
@@ -361,14 +369,14 @@ impl Clock {
                 },
             })
             .collect();
-        Self {
+        Ok(Self {
             alarms: saved.alarms,
             timers,
             cities: saved.cities,
             stopwatch: Stopwatch::default(),
             checked: saved.checked,
             trashed: saved.trashed,
-        }
+        })
     }
 
     pub fn save(&self, file: &Path) -> std::io::Result<()> {

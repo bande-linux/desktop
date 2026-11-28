@@ -149,7 +149,11 @@ impl Id {
     }
 
     fn of(reference: &Ref<Process>, boot: &str) -> Option<Self> {
-        let mut parts = reference.token().strip_prefix(boot)?.split('-').skip(1);
+        let mut parts = reference
+            .token()
+            .strip_prefix(boot)?
+            .strip_prefix('-')?
+            .split('-');
         let id = Self {
             pid: u32::from_str_radix(parts.next()?, 16).ok()?,
             start_ticks: u64::from_str_radix(parts.next()?, 16).ok()?,
@@ -376,7 +380,13 @@ fn is_the_sessions(id: Id) -> Result<bool, Refusal> {
     if id.pid == INIT || id.pid == std::process::id() {
         return Ok(true);
     }
-    let group = fs::read_to_string(format!("/proc/{}/cgroup", id.pid)).map_err(|_| gone())?;
+    let group =
+        fs::read_to_string(format!("/proc/{}/cgroup", id.pid)).map_err(|error| {
+            match error.kind() {
+                std::io::ErrorKind::NotFound => gone(),
+                _ => unread(&error),
+            }
+        })?;
     Ok(group.trim().rsplit('/').any(|part| {
         part == SESSION_SLICE
             || part == INIT_SCOPE

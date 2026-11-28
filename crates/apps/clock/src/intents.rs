@@ -119,7 +119,12 @@ impl Clocks {
         work: impl FnOnce(&mut State) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         let file = state_file();
-        let before = Clock::load(&file);
+        let before = Clock::read(&file).map_err(|error| {
+            Refusal::unavailable(tr!(
+                "Clock's alarms cannot be read: {error}",
+                error = error.to_string()
+            ))
+        })?;
         let mut state = State {
             clock: before.clone(),
             zone: bande_datetime::local_zone(),

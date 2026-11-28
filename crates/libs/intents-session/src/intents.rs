@@ -197,7 +197,7 @@ impl Describe<Session> for Sessions {
                 .ok()
                 .and_then(|seconds| span(Duration::from_secs(seconds))),
             awake: match wanted.has(AWAKE) {
-                true => Some(is_awake(&self.connection)?),
+                true => known("staying awake", is_awake(&self.connection)),
                 false => None,
             },
             version: Some(about.system.into()),
@@ -256,6 +256,9 @@ fn turn(owner: &Sessions, job: &Job, (from, on): (bool, bool)) -> Result<Done<()
         ));
     }
     if from == on {
+        if on {
+            awake::renew(&owner.connection)?;
+        }
         return Ok(Done::new(()));
     }
     let undo = match on {

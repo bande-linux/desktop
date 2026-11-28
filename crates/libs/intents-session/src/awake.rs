@@ -1,3 +1,4 @@
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use bande_bus::systemd::{self, ServiceManagerProxyBlocking};
@@ -41,6 +42,11 @@ pub fn start(connection: &Connection) -> Result<(), Refusal> {
         tracing::warn!("cannot end the first hold: {error}");
     }
     Ok(started?)
+}
+
+pub fn renew(connection: &Connection) -> Result<(), Refusal> {
+    ServiceManagerProxyBlocking::new(connection)?.restart_unit(UNIT, REPLACE)?;
+    Ok(turn(connection, true)?)
 }
 
 pub fn stop(connection: &Connection) -> Result<(), Refusal> {
@@ -90,11 +96,17 @@ fn keep_holding(connection: &Connection) -> zbus::Result<()> {
 /// Keeps the computer from sleeping by itself, for at most four hours; the screen still locks.
 pub fn stay_awake() -> zbus::Result<()> {
     let connection = bande_bus::session()?;
-    let (ended, end) = std::sync::mpsc::channel();
+    let (ended, end) = mpsc::channel();
     std::thread::Builder::new()
         .name("awake".to_owned())
         .spawn(move || {
             let _ = ended.send(keep_holding(&connection));
         })?;
-    end.recv_timeout(LONGEST).unwrap_or(Ok(()))
+    match end.recv_timeout(LONGEST) {
+        Ok(held) => held,
+        Err(RecvTimeoutError::Timeout) => Ok(()),
+        Err(RecvTimeoutError::Disconnected) => {
+            Err(zbus::Error::Failure("the hold ended".to_owned()))
+        }
+    }
 }

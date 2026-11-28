@@ -126,9 +126,9 @@ fn thing(timer: &model::Timer) -> Timer {
         left: Some(span(timer.left(boot_now()))),
         state: Some(going(timer)),
         label: Some(timer.label.clone().into()),
-        foreign: match timer.agent {
-            Some(_) => vec![LABEL],
-            None => Vec::new(),
+        foreign: match timer.agent.is_some() && !timer.label.is_empty() {
+            true => vec![LABEL],
+            false => Vec::new(),
         },
     }
 }

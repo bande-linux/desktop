@@ -142,6 +142,9 @@ msgstr "Stoppa timer: {length}"
 msgid "Clock could not be saved: {error}"
 msgstr "Klocka kunde inte sparas: {error}"
 
+msgid "Clock's alarms cannot be read: {error}"
+msgstr "Klockas alarm kan inte läsas: {error}"
+
 msgid "Nothing new may be made here"
 msgstr "Inget nytt får skapas här"
 

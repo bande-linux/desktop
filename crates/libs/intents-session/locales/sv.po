@@ -7,11 +7,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "The service did not answer"
-msgstr "Tjänsten svarade inte"
-
 msgid "Bande's power service is not installed"
 msgstr "Bandes strömtjänst är inte installerad"
+
+msgid "The service did not answer"
+msgstr "Tjänsten svarade inte"
 
 msgid "The computer was asked to stay awake"
 msgstr "Datorn har ombetts att hålla sig vaken"

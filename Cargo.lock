@@ -548,6 +548,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-approval"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-compositor",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-test-bus",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-archive"
 version = "0.2.0"
 dependencies = [
@@ -802,6 +823,7 @@ dependencies = [
  "bande-edid",
  "bande-graphics",
  "bande-inbox",
+ "bande-intents",
  "bande-keyboard",
  "bande-l10n",
  "bande-log",
@@ -1262,6 +1284,7 @@ dependencies = [
  "bande-intents-macros",
  "bande-l10n",
  "bande-notify",
+ "bande-protocols",
  "bande-xdg",
  "blocking",
  "futures-lite",
@@ -1273,6 +1296,7 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "tracing",
+ "wayland-client",
  "zbus",
 ]
 

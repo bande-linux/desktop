@@ -86,7 +86,7 @@ impl State {
 
 impl InputMethodHandler for State {
     fn new_popup(&mut self, surface: PopupSurface) {
-        if self.is_locked() {
+        if self.guards_input() {
             return;
         }
         self.place_candidates(&surface);
@@ -131,7 +131,7 @@ impl State {
     }
 
     pub(crate) fn input_method_must_not_see_keys(&self) -> bool {
-        if self.is_locked() {
+        if self.guards_input() {
             return true;
         }
         let mut in_text_field = false;
@@ -185,7 +185,7 @@ impl Dispatch<ZwpInputMethodV2, InputMethodUserData<State>> for State {
                 | zwp_input_method_v2::Request::SetPreeditString { .. }
                 | zwp_input_method_v2::Request::DeleteSurroundingText { .. }
         );
-        if writes_text && state.is_locked() {
+        if writes_text && state.guards_input() {
             return;
         }
         <InputMethodManagerState as Dispatch<_, _, Self>>::request(
@@ -300,7 +300,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData<State>> for State {
             zwp_virtual_keyboard_v1::Request::Key { .. }
                 | zwp_virtual_keyboard_v1::Request::Modifiers { .. }
         );
-        if reaches_focus && state.is_locked() {
+        if reaches_focus && state.guards_input() {
             return;
         }
         <VirtualKeyboardManagerState as Dispatch<_, _, Self>>::request(

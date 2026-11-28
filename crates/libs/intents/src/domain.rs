@@ -29,6 +29,7 @@ pub(crate) struct Ready {
     pub(crate) summary: String,
     pub(crate) rows: Vec<Row>,
     pub(crate) references: Vec<String>,
+    pub(crate) asked_elsewhere: bool,
     pub(crate) run: Box<Run>,
 }
 
@@ -270,6 +271,7 @@ impl<O: Store> Domain<O> {
                 summary: plan.summary,
                 rows: plan.rows,
                 references: plan.references,
+                asked_elsewhere: false,
                 run: Box::new(move |job, limits| {
                     let done = I::perform(prepared, &owner, job)?;
                     Ok((done.output.into_result(limits)?, done.undo))

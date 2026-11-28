@@ -476,6 +476,9 @@ impl State {
     }
 
     fn open_menu(&mut self, index: usize, menu: Menu, anchored: Anchored, from_keyboard: bool) {
+        if self.guards_input() {
+            return;
+        }
         let window = self.windows[index].surface().clone();
         let screen = self.screen_of(&self.windows[index]);
         let area = self.usable_area(screen);

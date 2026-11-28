@@ -12,16 +12,18 @@ bande-bus.workspace = true
 bande-intents-macros.workspace = true
 bande-l10n.workspace = true
 bande-notify.workspace = true
+bande-protocols = { workspace = true, features = ["client"] }
 bande-xdg.workspace = true
 blocking.workspace = true
 futures-lite.workspace = true
 jiff.workspace = true
-rustix = { workspace = true, features = ["fs", "rand"] }
+rustix = { workspace = true, features = ["event", "fs", "rand"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 signal-hook.workspace = true
 tracing.workspace = true
+wayland-client.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]

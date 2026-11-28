@@ -133,7 +133,7 @@ impl RowKind {
         (Self::Copy, "copy"),
     ];
 
-    fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         Self::ALL
             .iter()
             .find(|(kind, _)| *kind == self)
@@ -289,13 +289,39 @@ impl Undo {
         let Some((name, references)) = listed else {
             return vec![(self.clone(), Vec::new())];
         };
+        let all: HashSet<&str> = references.iter().filter_map(|it| it.as_str()).collect();
         references
             .chunks(LISTED)
-            .map(|some| {
-                let mut call = self.clone();
-                call.arguments[name.as_str()] = some.into();
-                let references = some.iter().filter_map(|it| it.as_str().map(str::to_owned));
-                (call, references.collect())
+            .enumerate()
+            .map(|(chunk, some)| {
+                let mut arguments = self.arguments.clone();
+                arguments[name.as_str()] = some.into();
+                let references: Vec<String> = some
+                    .iter()
+                    .filter_map(|it| it.as_str().map(str::to_owned))
+                    .collect();
+                let touched = {
+                    let these: HashSet<&str> = references.iter().map(String::as_str).collect();
+                    let mut seen = HashSet::new();
+                    self.touched
+                        .iter()
+                        .filter(|touch| {
+                            let thing = touch.0.as_str();
+                            let here = match all.contains(thing) {
+                                true => these.contains(thing),
+                                false => chunk == 0,
+                            };
+                            here && seen.insert(*touch)
+                        })
+                        .cloned()
+                        .collect()
+                };
+                let call = Self {
+                    intent: self.intent.clone(),
+                    arguments,
+                    touched,
+                };
+                (call, references)
             })
             .collect()
     }
@@ -616,6 +642,12 @@ impl Job {
                 "This would now do more than what was prepared"
             ))),
         }
+    }
+
+    /// Whether the backend may ask the system's own question, such as polkit's: only in a
+    /// critical plan, which the person has allowed. Every other plan calls it without interaction.
+    pub fn interactive(&self) -> bool {
+        self.effects.contains(&Effect::Critical)
     }
 
     /// How much there is to do.

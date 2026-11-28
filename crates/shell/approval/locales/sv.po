@@ -13,6 +13,9 @@ msgstr "Tillåt går att välja."
 msgid "Allow is available once you have read to the end."
 msgstr "Tillåt går att välja när du har läst till slutet."
 
+msgid "Take a moment, then press Allow again."
+msgstr "Vänta ett ögonblick och tryck sedan på Tillåt igen."
+
 msgid "The agent “{agent}” asks for this."
 msgstr "Agenten ”{agent}” ber om det här."
 
@@ -24,9 +27,6 @@ msgstr "{program} gör det."
 
 msgid "This agent can read what other people wrote, and they may have led it to ask."
 msgstr "Den här agenten kan läsa vad andra har skrivit, och de kan ha fått den att fråga."
-
-msgid "Take a moment, then press Allow again."
-msgstr "Vänta ett ögonblick och tryck sedan på Tillåt igen."
 
 msgid "What it does"
 msgstr "Vad det gör"

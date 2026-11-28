@@ -82,17 +82,17 @@ msgstr "För mycket väntar. Försök igen om 10 minuter."
 msgid "This was changed again since: {change}"
 msgstr "Det här har ändrats igen sedan dess: {change}"
 
-msgid "This was changed while it waited to be allowed"
-msgstr "Det här ändrades medan det väntade på att tillåtas"
-
-msgid "This is already being undone"
-msgstr "Det här håller redan på att ångras"
-
 msgid "The program that can undo this is not installed"
 msgstr "Programmet som kan ångra det här är inte installerat"
 
 msgid "This was prepared by another program"
 msgstr "Det här förbereddes av ett annat program"
+
+msgid "This is already being undone"
+msgstr "Det här håller redan på att ångras"
+
+msgid "This was changed while it waited to be allowed"
+msgstr "Det här ändrades medan det väntade på att tillåtas"
 
 msgid "Too much is being done. Try again when some of it has ended."
 msgstr "För mycket görs just nu. Försök igen när något av det är klart."

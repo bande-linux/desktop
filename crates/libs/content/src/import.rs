@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::io::{Cursor, Read};
 
 use quick_xml::Reader;
-use quick_xml::events::{BytesRef, Event};
+use quick_xml::events::{BytesRef, BytesStart, Event};
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
@@ -277,7 +277,7 @@ fn parts_text(bytes: Vec<u8>, limit: usize, wanted: impl Fn(&str) -> bool) -> St
         .take(MAX_PARTS)
         .map(Cow::into_owned)
         .collect();
-    names.sort();
+    names.sort_by(|first, second| reading_order(first).cmp(&reading_order(second)));
     let mut text = String::new();
     for name in names {
         if text.len() >= limit {
@@ -295,10 +295,21 @@ fn parts_text(bytes: Vec<u8>, limit: usize, wanted: impl Fn(&str) -> bool) -> St
     text
 }
 
+fn reading_order(name: &str) -> (&str, u64, &str) {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let prefix = stem.trim_end_matches(|character: char| character.is_ascii_digit());
+    (prefix, stem[prefix.len()..].parse().unwrap_or(0), name)
+}
+
+fn is_shared_string(cell: &BytesStart<'_>) -> bool {
+    matches!(cell.try_get_attribute("t"), Ok(Some(kind)) if &*kind.value == b"s")
+}
+
 fn xml_text(xml: &[u8], limit: usize, text: &mut String) {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().check_end_names = false;
     let mut skipping = 0usize;
+    let mut shared_cell = false;
     let mut buffer = Vec::new();
     while text.len() < limit {
         buffer.clear();
@@ -312,20 +323,22 @@ fn xml_text(xml: &[u8], limit: usize, text: &mut String) {
                 text.push_str(&String::from_utf8_lossy(&words));
             }
             Ok(Event::GeneralRef(reference)) if skipping == 0 => push_reference(&reference, text),
-            Ok(Event::Start(tag)) => {
-                let name = tag.local_name();
-                if matches!(name.as_ref(), b"script" | b"style") {
-                    skipping += 1;
+            Ok(Event::Start(tag)) => match tag.local_name().as_ref() {
+                b"script" | b"style" => skipping += 1,
+                b"c" => shared_cell = is_shared_string(&tag),
+                b"v" if shared_cell => skipping += 1,
+                _ => {}
+            },
+            Ok(Event::End(tag)) => match tag.local_name().as_ref() {
+                b"script" | b"style" => skipping = skipping.saturating_sub(1),
+                b"v" if shared_cell => skipping = skipping.saturating_sub(1),
+                name => {
+                    shared_cell &= name != b"c";
+                    if WORD_BREAKS.contains(&name) {
+                        text.push(' ');
+                    }
                 }
-            }
-            Ok(Event::End(tag)) => {
-                let name = tag.local_name();
-                if matches!(name.as_ref(), b"script" | b"style") {
-                    skipping = skipping.saturating_sub(1);
-                } else if WORD_BREAKS.contains(&name.as_ref()) {
-                    text.push(' ');
-                }
-            }
+            },
             Ok(Event::Empty(tag)) => {
                 if WORD_BREAKS.contains(&tag.local_name().as_ref()) {
                     text.push(' ');
@@ -364,5 +377,16 @@ mod tests {
             &mut text,
         );
         assert_eq!(text, "Quarterly a & b ");
+    }
+
+    #[test]
+    fn a_cell_gives_its_value_but_not_the_number_of_its_shared_string() {
+        let mut text = String::new();
+        xml_text(
+            b"<row><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\"><v>42</v></c></row>",
+            1000,
+            &mut text,
+        );
+        assert_eq!(text, " 42 ");
     }
 }

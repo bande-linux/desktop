@@ -214,6 +214,8 @@ fn serve_facts(reading: Reading, kept: usize) -> ExitCode {
             for text in texts {
                 text.retain(|character| character != '\0');
             }
+            facts.title = facts.title.filter(|title| !title.trim().is_empty());
+            facts.author = facts.author.filter(|author| !author.trim().is_empty());
             facts.text.truncate(facts.text.floor_char_boundary(kept));
             FactsReply::Document(facts)
         }

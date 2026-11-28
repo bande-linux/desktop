@@ -36,8 +36,6 @@ pub(crate) enum Item {
     Special,
 }
 
-/// A name in a folder that is held open, so that what the folder's path leads to can change
-/// meanwhile without anything outside it being reached.
 pub(crate) struct Spot {
     folder: Rc<File>,
     name: OsString,
@@ -83,7 +81,6 @@ impl Spot {
         &self.path
     }
 
-    /// Opens what is there now, without following a link.
     pub(crate) fn open(&self) -> io::Result<(Metadata, Item)> {
         let status = statat(&self.folder, &self.name, AtFlags::SYMLINK_NOFOLLOW)?;
         let open = |flags: OFlags| -> io::Result<File> {

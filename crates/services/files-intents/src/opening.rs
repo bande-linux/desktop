@@ -300,7 +300,7 @@ impl Files {
         }
         self.check_agent(&temporary, std::ffi::OsStr::new(&written.name), scope)?;
         match &written.replaces {
-            Some(replaced) => self.replace(folder, written, replaced, &temporary, scope),
+            Some(replaced) => self.replace(folder, written, replaced, &temporary, &metadata, scope),
             None => self
                 .make(
                     Task::MoveTo {
@@ -326,6 +326,7 @@ impl Files {
         written: &Written,
         replaced: &str,
         temporary: &Path,
+        checked: &std::fs::Metadata,
         scope: &Scope,
     ) -> Result<Ref<File>, Refusal> {
         let file =
@@ -340,12 +341,19 @@ impl Files {
         if !is_one {
             return Err(changed());
         }
-        let new = temporary.symlink_metadata().map_err(failed)?;
-        std::fs::set_permissions(
-            temporary,
-            std::fs::Permissions::from_mode(target.at.metadata.mode() & 0o7777),
-        )
-        .map_err(failed)?;
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let opened = std::fs::File::from(
+            rustix::fs::open(temporary, flags, rustix::fs::Mode::empty()).map_err(failed)?,
+        );
+        let new = opened.metadata().map_err(failed)?;
+        if Identity::of(&new) != Identity::of(checked) {
+            return Err(changed());
+        }
+        opened
+            .set_permissions(std::fs::Permissions::from_mode(
+                target.at.metadata.mode() & 0o7777,
+            ))
+            .map_err(failed)?;
         let held = target.at.held();
         let exchange = || renameat_with(CWD, temporary, CWD, &held, RenameFlags::EXCHANGE);
         match exchange() {
@@ -354,6 +362,13 @@ impl Files {
                 return self.replace_apart(&target, &stamp, temporary, &new);
             }
             Err(error) => return Err(failed(error)),
+        }
+        let placed = held
+            .symlink_metadata()
+            .is_ok_and(|now| Identity::of(&now) == Identity::of(&new));
+        if !placed {
+            exchange().map_err(failed)?;
+            return Err(changed());
         }
         let old = temporary.symlink_metadata().map_err(failed)?;
         let was = Identity::of(&old);

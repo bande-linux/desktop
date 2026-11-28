@@ -137,7 +137,7 @@ pub fn archive_contents(path: &Path, most: u64) -> Option<Contents> {
 }
 
 /// Counts what is in the archive `file`, with `each` told the name and size of at most `most` items.
-/// Nothing is counted of a tar archive with more than `scanned` bytes before its last item read.
+/// Nothing is counted of a tar archive with `scanned` bytes or more before its last item read.
 pub fn list_archive(
     file: File,
     format: Format,
@@ -175,6 +175,9 @@ pub fn list_archive(
                 contents.items += 1;
                 contents.bytes += size;
                 each(&entry.path().ok()?.to_string_lossy(), size);
+            }
+            if tar.into_inner().limit() == 0 {
+                return None;
             }
         }
     }
@@ -475,8 +478,6 @@ impl Worker {
         })
     }
 
-    /// Adds what `sources` hold, each item opened in the folder that was read, so that a link put
-    /// there meanwhile is not followed.
     fn each_source(
         &mut self,
         sources: &[PathBuf],

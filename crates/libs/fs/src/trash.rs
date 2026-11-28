@@ -471,13 +471,18 @@ impl Trash {
         std::path::absolute(path).is_ok_and(|path| self.dir_for(&path).is_ok())
     }
 
-    pub fn put(&self, path: &Path) -> io::Result<TrashItem> {
-        if self.contains(path) {
-            return Err(io::Error::new(
+    fn outside(&self, path: &Path) -> io::Result<()> {
+        match self.contains(path) {
+            true => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "the item is already in the trash",
-            ));
+            )),
+            false => Ok(()),
         }
+    }
+
+    pub fn put(&self, path: &Path) -> io::Result<TrashItem> {
+        self.outside(path)?;
         let path = std::path::absolute(path)?;
         self.dir_for(&path)?
             .put(&path, bande_datetime::now().datetime())
@@ -491,6 +496,7 @@ impl Trash {
         original: &Path,
         landing: impl FnMut(&Path) -> io::Result<()>,
     ) -> io::Result<TrashItem> {
+        self.outside(original)?;
         self.dir_for(original)?
             .put_from(item, original, bande_datetime::now().datetime(), landing)
     }

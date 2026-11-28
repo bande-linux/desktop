@@ -140,10 +140,11 @@ impl Files {
         let Some(item) = &subject.trashed else {
             return Ok(());
         };
-        let folder = self.folder_at(item.original.parent().unwrap_or(&self.home), scope)?;
-        if scope.limits.agent().is_some() && !bande_fs::suits_folder(&folder.path) {
+        let parent = item.original.parent().unwrap_or(&self.home);
+        if scope.limits.agent().is_some() && !bande_fs::suits_folder(parent) {
             return Err(crate::reach::not_for_agents().into());
         }
+        let folder = self.folder_at(parent, scope)?;
         job.still(&[audience::of(&folder.path)])?;
         let name = name_of(&item.original)?;
         let doing = Doing {

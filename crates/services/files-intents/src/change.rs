@@ -344,7 +344,10 @@ impl Transfer {
         if to.at.path.starts_with(&subject.at.path) {
             return Err(changed().into());
         }
-        let name = PathBuf::from(&subject.at.name);
+        let name = match &subject.trashed {
+            Some(item) => name_of(&item.original)?,
+            None => PathBuf::from(&subject.at.name),
+        };
         let doing = Doing {
             scope: &self.scope,
             job: Some(job),

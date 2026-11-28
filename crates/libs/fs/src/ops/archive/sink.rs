@@ -25,11 +25,9 @@ const LAUNCHER: &str = "desktop";
 const BOMB_RATIO: u64 = 1000;
 const BOMB_FLOOR: u64 = 64 << 20;
 
-/// What becomes of what is in an archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Unpacking {
     Whole,
-    /// Hidden items and launchers are left out, and nothing can be run.
     Plain,
 }
 

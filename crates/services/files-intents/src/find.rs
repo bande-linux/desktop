@@ -154,6 +154,15 @@ fn walk(folder: &Path, recursive: bool, collected: &mut Collected<'_>) {
     }
 }
 
+fn listed_hidden(path: &Path, root: &Path) -> bool {
+    path.ancestors()
+        .take_while(|ancestor| *ancestor != root)
+        .any(|ancestor| match (ancestor.parent(), ancestor.file_name()) {
+            (Some(folder), Some(name)) => hidden_names(folder).contains(&*name.to_string_lossy()),
+            _ => false,
+        })
+}
+
 fn only_duplicates(found: Vec<Candidate>) -> Vec<Candidate> {
     let mut sizes: HashMap<u64, usize> = HashMap::new();
     for candidate in &found {
@@ -262,6 +271,7 @@ impl Files {
             for path in self.indexed(&text.0, &root)? {
                 let direct = path.parent() == Some(&root);
                 if (recursive || direct)
+                    && !listed_hidden(&path, &root)
                     && let Ok(metadata) = std::fs::symlink_metadata(&path)
                 {
                     collected.add(Candidate {

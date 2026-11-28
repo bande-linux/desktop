@@ -38,9 +38,11 @@ impl Files {
         let nowhere = || Refusal::unavailable(tr!("There is no home folder"));
         let state = bande_xdg::state_home().ok_or_else(nowhere)?;
         let home = std::env::home_dir().ok_or_else(nowhere)?;
+        let data = bande_xdg::data_home().ok_or_else(nowhere)?;
+        let data = std::fs::canonicalize(&data).unwrap_or(data);
         Ok(Self {
             tokens: Tokens::open(&state.join(REFERENCES))?,
-            trash: Trash::for_user().ok_or_else(nowhere)?,
+            trash: Trash::new(data.join("Trash"), rustix::process::getuid().as_raw()),
             home: std::fs::canonicalize(&home).unwrap_or(home),
             connection: connection.clone(),
         })

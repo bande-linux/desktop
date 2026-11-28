@@ -18,6 +18,7 @@ use zbus::zvariant::{OwnedValue, Value};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_bande-clock");
 const NAME: &str = "org.bande.Clock";
 const PATIENCE: Duration = Duration::from_secs(20);
+const IDLE: Duration = Duration::from_secs(60);
 const SAVED: &str = r#"{"alarms": [{"id": 7, "hour": 7, "minute": 30, "days": 0, "label": "",
     "sound": "mallet", "snooze": true, "enabled": false, "snoozed": null, "date": null,
     "agent": null, "label_by_agent": false}], "timers": [], "cities": []}"#;
@@ -153,5 +154,42 @@ fn the_owner_stands_what_every_owner_must() {
             intent: "clock.trash_alarm",
             words: &["0000000000000007"],
         },
+    );
+}
+
+#[test]
+fn the_program_started_for_an_intent_leaves_a_minute_after_it_is_idle() {
+    let folder = tempfile::tempdir().unwrap();
+    saved(folder.path());
+    let bus = SessionBus::start().unwrap();
+    let socket = compositor(folder.path());
+    let mut clock = Command::new(PROGRAM)
+        .arg("--intents")
+        .env("DBUS_SESSION_BUS_ADDRESS", bus.address())
+        .env("XDG_DATA_HOME", folder.path())
+        .env("XDG_STATE_HOME", folder.path().join("state"))
+        .env("WAYLAND_DISPLAY", &socket)
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + PATIENCE;
+    {
+        let client = Client::new(&bus.connect().unwrap());
+        while let Err(refusal) = client.find(NAME, "clock.find_alarm", &Dict::new(), "", 1) {
+            assert!(Instant::now() < until, "{refusal}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let asked = Instant::now();
+    let left = loop {
+        if let Some(status) = clock.try_wait().unwrap() {
+            break status;
+        }
+        assert!(asked.elapsed() < IDLE + PATIENCE, "Clock never left");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(left.success());
+    assert!(
+        asked.elapsed() >= IDLE,
+        "Clock left while it could still be asked"
     );
 }

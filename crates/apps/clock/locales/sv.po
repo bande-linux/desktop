@@ -148,8 +148,8 @@ msgstr "Klockas alarm kan inte läsas: {error}"
 msgid "Clock could not be saved: {error}"
 msgstr "Klocka kunde inte sparas: {error}"
 
-msgid "Clock is quitting. Try again in a moment."
-msgstr "Klocka avslutas. Försök igen om en stund."
+msgid "Clock could not start or is quitting. Try again in a moment."
+msgstr "Klocka kunde inte starta eller avslutas. Försök igen om en stund."
 
 msgid "Nothing new may be made here"
 msgstr "Inget nytt får skapas här"

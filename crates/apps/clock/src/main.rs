@@ -29,7 +29,6 @@ const SHOW_CLOCK: &str = "show-clock";
 const FLAGS: [(&str, &str); 2] = [("--new-alarm", "new-alarm"), ("--new-timer", "new-timer")];
 const RING_EVERY: Duration = Duration::from_secs(3);
 const RING_FOR: Duration = Duration::from_secs(5 * 60);
-const IDLE: Duration = Duration::from_secs(60);
 
 static INFO: Info = Info {
     id: APP_ID,
@@ -64,8 +63,6 @@ struct ClockApp {
     waker: Waker,
     ringing: Vec<Ringing>,
     next_ring: Option<Instant>,
-    stays: bool,
-    leave_at: Option<Instant>,
 }
 
 fn follow_zone(zones: Outbox<String>) {
@@ -143,8 +140,14 @@ impl ClockApp {
             }
             return;
         }
-        if let Change::EnableAlarm(id, false) | Change::DeleteAlarm(id) = change {
-            self.silence(Subject::Alarm(id));
+        match change {
+            Change::EnableAlarm(id, false) | Change::DeleteAlarm(id) => {
+                self.silence(Subject::Alarm(id));
+            }
+            Change::StartPause(id) | Change::ResetTimer(id) | Change::DeleteTimer(id) => {
+                self.silence(Subject::Timer(id));
+            }
+            _ => {}
         }
         let (now, boot) = (Timestamp::now(), boot_now());
         let clock = &mut self.clock;
@@ -251,9 +254,8 @@ impl ClockApp {
         for subject in state.silenced {
             self.silence(subject);
         }
-        match changed || silenced {
-            true => self.settle(cx),
-            false => self.plan_leaving(),
+        if changed || silenced {
+            self.settle(cx);
         }
         Ok(given)
     }
@@ -354,7 +356,6 @@ impl ClockApp {
             bus.publish(summary);
             bus.keep_awake(!self.ringing.is_empty());
         }
-        self.plan_leaving();
         let (clock, unreadable) = (self.clock.clone(), self.unreadable.clone());
         if let Some((window, view)) = self.main.and_then(|main| cx.window(main)) {
             view.show(&clock, unreadable.as_deref());
@@ -363,13 +364,6 @@ impl ClockApp {
             view.show(&clock, unreadable.as_deref());
         }
         cx.refresh_menus();
-    }
-
-    fn plan_leaving(&mut self) {
-        self.leave_at = match self.stays || !self.ringing.is_empty() || self.clock.keeps_running() {
-            true => None,
-            false => Some(Instant::now() + IDLE),
-        };
     }
 
     fn take_changes(&mut self, cx: &mut Cx<Self>) {
@@ -467,8 +461,6 @@ impl Program for ClockApp {
             waker: Waker::start()?,
             ringing: Vec::new(),
             next_ring: None,
-            stays: !cx.launched_in_background(),
-            leave_at: None,
         };
         tracing::debug!(
             "alarms wake the computer: {}, timers: {}",
@@ -507,11 +499,13 @@ impl Program for ClockApp {
             true => text!("Lap"),
             false => text!("Reset"),
         };
+        let readable = self.unreadable.is_none();
         let view_menu = pages
             .chain([
                 Entry::separator(),
-                entry(toggle, "stopwatch-toggle"),
-                entry(lap, "stopwatch-lap").enabled(running || !stopwatch.banked.is_zero()),
+                entry(toggle, "stopwatch-toggle").enabled(readable),
+                entry(lap, "stopwatch-lap")
+                    .enabled(readable && (running || !stopwatch.banked.is_zero())),
             ])
             .collect();
         Menus {
@@ -524,9 +518,12 @@ impl Program for ClockApp {
                         (text!("Add City…"), "add-city", Page::World),
                     ]
                     .into_iter()
-                    .map(|(message, command, creates)| match creates == page {
-                        true => entry(message, command).shortcut("Ctrl+N"),
-                        false => entry(message, command),
+                    .map(|(message, command, creates)| {
+                        let item = entry(message, command).enabled(readable);
+                        match creates == page {
+                            true => item.shortcut("Ctrl+N"),
+                            false => item,
+                        }
                     })
                     .collect(),
                 ),
@@ -575,11 +572,7 @@ impl Program for ClockApp {
             return;
         };
         match show(cx, view) {
-            Ok(main) => {
-                self.main = Some(main);
-                self.stays = true;
-                self.leave_at = None;
-            }
+            Ok(main) => self.main = Some(main),
             Err(error) => tracing::warn!("cannot open Clock: {error}"),
         }
     }
@@ -644,18 +637,11 @@ impl Program for ClockApp {
     }
 
     fn deadline(&self) -> Option<Instant> {
-        self.next_ring.into_iter().chain(self.leave_at).min()
+        self.next_ring
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>, now: Instant) {
-        if self.leave_at.is_some_and(|at| at <= now) {
-            cx.quit();
-        }
-        let rang = !self.ringing.is_empty();
         self.ringing.retain(|ringing| ringing.until > now);
-        if rang && self.ringing.is_empty() {
-            self.plan_leaving();
-        }
         match (self.ringing.last(), cx.session()) {
             (Some(ringing), Some(session)) => {
                 bande_sound::play(session, &sound_name(&ringing.sound));

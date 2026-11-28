@@ -30,6 +30,7 @@ enum Message<P: Program> {
 pub struct MainLoop<P: Program> {
     messages: Outbox<Message<P>>,
     running: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
 }
 
 impl<P: Program> Clone for MainLoop<P> {
@@ -37,6 +38,7 @@ impl<P: Program> Clone for MainLoop<P> {
         Self {
             messages: self.messages.clone(),
             running: Arc::clone(&self.running),
+            ended: Arc::clone(&self.ended),
         }
     }
 }
@@ -68,6 +70,9 @@ impl<P: Program> MainLoop<P> {
     ) -> Result<Option<T>, Refusal> {
         if self.running.load(Ordering::Acquire) {
             return self.send(errand, ANSWERED);
+        }
+        if self.ended.load(Ordering::Acquire) {
+            return Ok(None);
         }
         if !self
             .messages
@@ -120,6 +125,7 @@ pub(crate) struct Intents<P: Program> {
     messages: Inbox<Message<P>>,
     held: Vec<Errand<P>>,
     ended: Inbox<()>,
+    watching: Arc<AtomicBool>,
     main_loop: MainLoop<P>,
 }
 
@@ -129,12 +135,14 @@ impl<P: Program> Intents<P> {
         let main_loop = MainLoop {
             messages: messages.outbox(),
             running: Arc::default(),
+            ended: Arc::default(),
         };
         Ok(Self {
             serving: OnceLock::new(),
             messages,
             held: Vec::new(),
             ended: Inbox::new()?,
+            watching: Arc::default(),
             main_loop,
         })
     }
@@ -239,6 +247,40 @@ impl<P: Program> Intents<P> {
         }
     }
 
+    /// Tells `idle_fd` once nothing has been asked for a minute and nothing waits.
+    pub(crate) fn watch_idle(&self) {
+        let Some(serving) = self.serving.get().map(Arc::clone) else {
+            return;
+        };
+        if self.watching.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (watching, ended) = (Arc::clone(&self.watching), self.ended.outbox());
+        let spawned = std::thread::Builder::new()
+            .name("idle".to_owned())
+            .spawn(move || {
+                serving.wait_until_idle(IDLE);
+                watching.store(false, Ordering::Release);
+                ended.send(());
+            });
+        if let Err(error) = spawned {
+            self.watching.store(false, Ordering::Release);
+            tracing::warn!("cannot tell when the intents are idle: {error}");
+        }
+    }
+
+    pub(crate) fn idle_fd(&self) -> BorrowedFd<'_> {
+        self.ended.fd()
+    }
+
+    pub(crate) fn take_idle(&mut self) -> bool {
+        !self.ended.drain().is_empty()
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        self.serving.get().is_some_and(|serving| serving.is_busy())
+    }
+
     pub(crate) fn is_working(&self) -> bool {
         self.serving
             .get()
@@ -247,6 +289,7 @@ impl<P: Program> Intents<P> {
 
     /// Waits for the jobs, for which nothing is open any more.
     pub(crate) fn finish(&mut self, session_ending: bool) {
+        self.main_loop.ended.store(true, Ordering::Release);
         self.main_loop.running.store(false, Ordering::Release);
         self.messages.drain();
         if let Some(serving) = self.serving.get() {

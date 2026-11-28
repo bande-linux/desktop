@@ -71,7 +71,7 @@ impl Clocks {
         match answer {
             Some(answer) => answer,
             None => Err(Refusal::unavailable(tr!(
-                "Clock is quitting. Try again in a moment."
+                "Clock could not start or is quitting. Try again in a moment."
             ))),
         }
     }

@@ -30,6 +30,7 @@ enum Source {
     Instance,
     Installs,
     Intents,
+    Idle,
     Program(usize),
     View(WindowId, usize),
 }
@@ -41,6 +42,7 @@ struct Runner<P: Program> {
     instance: Option<Instance>,
     intents: Option<Intents<P>>,
     sources: RefCell<Vec<Source>>,
+    leaves_when_idle: bool,
 }
 
 pub(crate) const BACKGROUND_FLAG: &str = "--background";
@@ -184,6 +186,7 @@ pub(crate) fn run<P: Program>(
         instance,
         intents,
         sources: RefCell::new(Vec::new()),
+        leaves_when_idle: serves_only && background,
     };
     runner.run_errands();
     let ran = runner.run();
@@ -379,6 +382,31 @@ impl<P: Program> Runner<P> {
         };
         for request in launches {
             self.activated(request);
+        }
+        self.watch_idle();
+    }
+
+    fn watch_idle(&self) {
+        if let Some(intents) = &self.intents
+            && self.leaves_when_idle
+            && !self.cx.has_opened_a_window()
+        {
+            intents.watch_idle();
+        }
+    }
+
+    fn leave_if_idle(&mut self) {
+        let Some(intents) = &mut self.intents else {
+            return;
+        };
+        if intents.take_idle()
+            && self.leaves_when_idle
+            && !self.cx.has_opened_a_window()
+            && !intents.is_busy()
+            && self.program.deadline().is_none()
+            && !P::runs_in_background()
+        {
+            self.cx.quit();
         }
     }
 
@@ -800,6 +828,8 @@ impl<P: Program> Surfaces for Runner<P> {
         if let Some(intents) = &self.intents {
             fds.push(intents.fd());
             sources.push(Source::Intents);
+            fds.push(intents.idle_fd());
+            sources.push(Source::Idle);
         }
         if let Some(Some(installs)) = self.cx.installs.get() {
             fds.push(installs.fd());
@@ -846,6 +876,7 @@ impl<P: Program> Surfaces for Runner<P> {
                 }
             }
             Some(Source::Intents) => self.run_errands(),
+            Some(Source::Idle) => self.leave_if_idle(),
             Some(Source::Installs) => {
                 if self
                     .cx
@@ -901,6 +932,7 @@ impl<P: Program> Surfaces for Runner<P> {
             .is_some_and(|deadline| deadline <= now)
         {
             self.program.tick(&mut self.cx, now);
+            self.watch_idle();
         }
         let due: Vec<WindowId> = self
             .cx

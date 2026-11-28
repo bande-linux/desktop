@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -42,11 +43,20 @@ impl Owned {
     pub fn start(program: impl Into<PathBuf>) -> Self {
         let program = program.into();
         let folder = tempfile::tempdir().expect("a folder");
-        let written = Command::new(&program)
-            .arg("--write-intents")
-            .arg(folder.path())
-            .status()
-            .expect("the owner");
+        let mut tries = 0;
+        let written = loop {
+            let status = Command::new(&program)
+                .arg("--write-intents")
+                .arg(folder.path())
+                .status();
+            match status {
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy && tries < 100 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                status => break status.expect("the owner"),
+            }
+        };
         assert!(written.success(), "the manifest is written");
         let manifests = Manifests::read(folder.path());
         let name = manifests.iter().next().expect("a manifest").bus.clone();

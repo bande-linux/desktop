@@ -236,8 +236,10 @@ fn contact_from(text: &str) -> Contact {
         Some((name, email)) => (name.trim().trim_matches('"'), email.trim_end_matches('>')),
         None => ("", text),
     };
-    let mut contact = Contact::default();
-    contact.name = name_parts(name);
+    let mut contact = Contact {
+        name: name_parts(name),
+        ..Contact::default()
+    };
     if !email.trim().is_empty() {
         contact.emails.push(Labelled {
             label: Label::Other,

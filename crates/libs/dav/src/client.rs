@@ -29,7 +29,7 @@ pub struct RemoteCalendar {
 pub(crate) struct Collection {
     pub ctag: Option<String>,
     pub sync_token: Option<String>,
-    pub shared: bool,
+    pub shared: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -413,7 +413,7 @@ impl Client {
         Ok(Collection {
             ctag: text(CALSERVER, "getctag"),
             sync_token: text(DAV, "sync-token"),
-            shared: entry.is_some_and(|entry| entry.shared(&url)),
+            shared: entry.map(|entry| entry.shared(&url)),
         })
     }
 

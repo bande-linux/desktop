@@ -142,6 +142,30 @@ fn events_are_made_changed_removed_and_undone_while_no_window_is_open() {
     bande(&owned, &["calendar", "restore", &references(&gone)[0]]).unwrap();
     assert_eq!(find("standup").len(), 4);
 
+    let weekly = [
+        "calendar",
+        "create",
+        "Choir",
+        &at(1),
+        "--repeats",
+        "FREQ=WEEKLY;COUNT=3",
+    ];
+    bande(&owned, &weekly).unwrap();
+    let weeks = find("choir");
+    bande(&owned, &["calendar", "trash", &weeks[0]]).unwrap();
+    let later = ["calendar", "update", &weeks[1], "--starts", &at(14)];
+    bande(&owned, &later).unwrap();
+    assert_eq!(find("choir").len(), 2);
+    let rest = [
+        "calendar",
+        "trash",
+        &weeks[1],
+        "--span",
+        "this-and-following",
+    ];
+    bande(&owned, &rest).unwrap();
+    assert_eq!(home.titles(), ["Standup"]);
+
     let shared = bande(
         &owned,
         &["calendar", "create", "Secret", &at(1), "--calendar", WORK],
@@ -244,9 +268,11 @@ fn a_change_shows_in_the_open_window_and_waits_for_what_is_being_typed() {
     renamed.events[0].summary = "Dinner".to_owned();
     view.scene(1000, 700);
     let rename = renamed.clone();
-    assert!(view.change_for_program(&[held.clone()], move |library| {
-        library.put_object(0, rename);
-    }));
+    assert!(
+        view.change_for_program(std::slice::from_ref(&held), move |library| {
+            library.put_object(0, rename);
+        })
+    );
     view.scene(1000, 700);
     let shows = |view: &CalendarView, text: &str| {
         view.accessibility().nodes.iter().any(|(_, node)| {
@@ -280,7 +306,10 @@ fn a_change_shows_in_the_open_window_and_waits_for_what_is_being_typed() {
         key: Key::Character('!'),
         modifiers: Modifiers::default(),
     });
-    assert!(!view.change_for_program(&[held.clone()], |library| library.remove_object(0, 0)));
+    assert!(
+        !view.change_for_program(std::slice::from_ref(&held), |library| library
+            .remove_object(0, 0))
+    );
     assert_eq!(view.library().calendars[0].objects.len(), 1);
     view.change_library(|library| library.remove_object(0, 0));
     assert_eq!(

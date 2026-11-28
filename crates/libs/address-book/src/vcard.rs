@@ -291,13 +291,16 @@ pub fn parse_cards(text: &str) -> Parsed {
 
 fn is_link(property: &Property) -> bool {
     let value = property.value.trim();
-    property
-        .param("VALUE")
-        .is_some_and(|kind| kind.eq_ignore_ascii_case("uri"))
-        || ["urn:", "mailto:", "tel:", "data:"]
-            .iter()
-            .any(|scheme| value.starts_with(scheme))
-        || value.contains("://")
+    match property.param("VALUE") {
+        Some(kind) if kind.eq_ignore_ascii_case("text") => false,
+        Some(kind) if kind.eq_ignore_ascii_case("uri") => true,
+        _ => {
+            ["urn:", "mailto:", "tel:", "data:"]
+                .iter()
+                .any(|scheme| value.starts_with(scheme))
+                || value.contains("://")
+        }
+    }
 }
 
 fn related_of(property: &Property) -> Option<String> {

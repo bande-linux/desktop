@@ -174,7 +174,7 @@ fn found(
             }
         }
     }
-    matched.sort_by(|a, b| a.0.cmp(&b.0));
+    matched.sort_by_key(|(start, _)| *start);
     Ok(Found {
         references: matched
             .into_iter()

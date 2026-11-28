@@ -65,6 +65,13 @@ fn start_text(formats: &DateFormats, found: &Occurrence) -> String {
     }
 }
 
+fn end_text(formats: &DateFormats, found: &Occurrence) -> String {
+    match found.all_day {
+        true => formats.long_date(&found.end.saturating_sub(Span::new().days(1))),
+        false => formats.date_time(&found.end, true),
+    }
+}
+
 /// The event's title as far as the caller may read it.
 fn titled(library: &Library, seen: &Seen<'_>, limits: &Limits) -> String {
     let title = seen
@@ -89,11 +96,16 @@ fn rows(title: String, calendar: &CalendarInfo, found: &Occurrence) -> Vec<Row> 
             tr!("Starts"),
             start_text(&DateFormats::from_env(), found),
         ),
+        Row::new(
+            RowKind::Text,
+            tr!("Ends"),
+            end_text(&DateFormats::from_env(), found),
+        ),
         Row::new(RowKind::Thing, tr!("Calendar"), calendar.name.clone()),
     ]
 }
 
-fn guest_rows(object: &CalendarObject) -> Vec<Row> {
+fn guests(object: &CalendarObject) -> Vec<String> {
     let mut addresses: Vec<String> = object
         .events
         .iter()
@@ -103,8 +115,21 @@ fn guest_rows(object: &CalendarObject) -> Vec<Row> {
     addresses.sort();
     addresses.dedup();
     addresses
+}
+
+fn guest_rows(object: &CalendarObject) -> Vec<Row> {
+    guests(object)
         .into_iter()
         .map(|address| Row::new(RowKind::Address, tr!("Guest"), address))
+        .collect()
+}
+
+fn removed_guest_rows(before: &CalendarObject, after: &CalendarObject) -> Vec<Row> {
+    let stay = guests(after);
+    guests(before)
+        .into_iter()
+        .filter(|address| !stay.contains(address))
+        .map(|address| Row::new(RowKind::Address, tr!("No longer a guest"), address))
         .collect()
 }
 
@@ -366,20 +391,17 @@ impl Edit {
             None => None,
         };
         if let Some(added) = &self.added {
-            library.put_object(calendar, added.clone());
+            library
+                .put_object(calendar, added.clone())
+                .ok_or_else(conflict)?;
         }
-        match to {
-            None => {
-                library.put_object(calendar, self.edited.clone());
-            }
-            Some(to) => {
-                library
-                    .put_object(to, self.edited.clone())
-                    .ok_or_else(conflict)?;
-                if let Some(object) = library.calendars[calendar].find(&self.known.held.uid) {
-                    library.remove_object(calendar, object);
-                }
-            }
+        library
+            .put_object(to.unwrap_or(calendar), self.edited.clone())
+            .ok_or_else(conflict)?;
+        if to.is_some()
+            && let Some(object) = library.calendars[calendar].find(&self.known.held.uid)
+        {
+            library.remove_object(calendar, object);
         }
         Ok(())
     }
@@ -521,6 +543,7 @@ impl Perform<Calendars> for Create {
                 (tr!("Link"), self.url.map(|it| it.0)),
                 (tr!("Repeats"), self.repeats.map(|it| it.0)),
                 (tr!("Notes"), self.notes.map(|it| it.0)),
+                (tr!("Alerts"), self.alerts.map(|it| alert_text(&it.0))),
             ] {
                 rows.extend(text.map(|text| Row::new(RowKind::Text, label, text)));
             }
@@ -652,9 +675,15 @@ impl Update {
             }
         };
         let changes = self.changes(&found, local)?;
+        let to = match &self.calendar {
+            Some(calendar) => Some(target(library, Some(calendar), limits)?)
+                .filter(|calendar| *calendar != subject.calendar),
+            None => None,
+        };
+        let home = to.unwrap_or(subject.calendar);
         let me = match changes.guests.as_deref() {
-            Some([_, ..]) => organizer(library, subject.calendar)?,
-            _ => library.me(subject.calendar).unwrap_or_default(),
+            Some([_, ..]) => organizer(library, home)?,
+            _ => library.me(home).unwrap_or_default(),
         };
         let id = subject.info(library).id.as_str();
         if which == Which::This && changes.rule.is_some() {
@@ -702,25 +731,18 @@ impl Update {
                 subject.edit(library, edited, None, shown, limits)
             }
         };
-        if let Some(calendar) = &self.calendar {
-            let to = target(library, Some(calendar), limits)?;
-            if to != subject.calendar {
-                if recurring && which != Which::All {
-                    return Err(Refusal::invalid("span", vec!["all".to_owned()]));
-                }
-                let to = library.calendars[to].info.id.as_str();
-                if library.calendar_index(to).is_some_and(|index| {
-                    library.calendars[index]
-                        .find(subject.object.uid())
-                        .is_some()
-                }) {
-                    return Err(Refusal::failed(tr!(
-                        "The event is in that calendar already"
-                    )));
-                }
-                made.shown = names.whole(to, subject.object.uid());
-                made.to = Some(to.to_owned());
+        if let Some(to) = to {
+            if recurring && which != Which::All {
+                return Err(Refusal::invalid("span", vec!["all".to_owned()]));
             }
+            let to = &library.calendars[to];
+            if to.find(subject.object.uid()).is_some() {
+                return Err(Refusal::failed(tr!(
+                    "The event is in that calendar already"
+                )));
+            }
+            made.shown = names.whole(&to.info.id, subject.object.uid());
+            made.to = Some(to.info.id.clone());
         }
         Ok(made)
     }
@@ -736,10 +758,33 @@ impl Update {
             (tr!("Link"), self.url.as_ref().map(|it| it.0.clone())),
             (tr!("Repeats"), self.repeats.as_ref().map(|it| it.0.clone())),
             (tr!("Notes"), self.notes.as_ref().map(|it| it.0.clone())),
+            (
+                tr!("Alerts"),
+                self.alerts.as_ref().map(|it| alert_text(&it.0)),
+            ),
+            (tr!("Whole days"), self.all_day.map(yes_no)),
         ]
         .into_iter()
         .filter_map(|(label, text)| Some(Row::new(RowKind::Text, label, text?)))
         .collect()
+    }
+}
+
+fn alert_text(alerts: &[Span]) -> String {
+    match alerts.is_empty() {
+        true => tr!("None"),
+        false => alerts
+            .iter()
+            .map(|span| tr!("{length} before", length = span.to_string()))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+fn yes_no(on: bool) -> String {
+    match on {
+        true => tr!("Yes"),
+        false => tr!("No"),
     }
 }
 
@@ -774,7 +819,9 @@ impl Perform<Calendars> for Update {
                 let name = library.calendars[index].info.name.clone();
                 rows.push(Row::new(RowKind::Thing, tr!("New calendar"), name));
             }
-            rows.extend(guest_rows(edit.added.as_ref().unwrap_or(&edit.edited)));
+            let after = edit.added.as_ref().unwrap_or(&edit.edited);
+            rows.extend(guest_rows(after));
+            rows.extend(removed_guest_rows(&subject.object, after));
             Ok(Plan {
                 effects: edit.effects(library)?,
                 summary: tr!("Change “{title}”", title = title),
@@ -794,7 +841,7 @@ impl Perform<Calendars> for Update {
 /// What Trash removes.
 pub enum Removal {
     Whole(Known),
-    Part(Edit),
+    Part(Box<Edit>),
 }
 
 impl Perform<Calendars> for Trash {
@@ -821,10 +868,11 @@ impl Perform<Calendars> for Trash {
             let mut rows = rows(title.clone(), seen.info, &seen.found);
             rows.extend(which_row(&subject, self.span));
             rows.extend(guest_rows(&subject.object));
+            let rest = rest.filter(|rest| rest.first_key(&local).is_some());
             let removal = match rest {
                 Some(rest) => {
                     let whole = names.whole(&seen.info.id, subject.object.uid());
-                    Removal::Part(subject.edit(library, rest, None, whole, &limits))
+                    Removal::Part(Box::new(subject.edit(library, rest, None, whole, &limits)))
                 }
                 None => Removal::Whole(Known::of(seen.info, &subject.object)),
             };
@@ -843,7 +891,7 @@ impl Perform<Calendars> for Trash {
             Removal::Whole(known) => known.remove(owner, job),
             Removal::Part(edit) => {
                 let event = edit.shown.clone();
-                edit.perform(owner, job, shown(event))
+                (*edit).perform(owner, job, shown(event))
             }
         }
     }

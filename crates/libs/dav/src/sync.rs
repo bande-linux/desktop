@@ -335,7 +335,7 @@ fn pull(
         sync_token: token,
         shared,
     } = client.collection(url)?;
-    outcome.shared = Some(shared);
+    outcome.shared = shared;
     let has_pending = items.iter().any(|local| local.pending.is_some());
     if token.is_some() && token != outcome.sync_token {
         let delta = match client.sync_collection(url, outcome.sync_token.as_deref()) {

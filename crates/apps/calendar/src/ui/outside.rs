@@ -1,6 +1,6 @@
 use super::{CalendarView, Confirm, Drag, Found, Request, Selection, Snapshot, keep};
 use crate::intents::{Held, Names};
-use crate::store::Library;
+use crate::store::{BIRTHDAYS_CALENDAR, Library};
 
 struct Anchors {
     inspector: Option<Anchor>,
@@ -244,7 +244,10 @@ impl CalendarView {
 
     /// The reference of the selected event.
     pub fn selected_reference(&self, names: &Names) -> Option<String> {
-        let selected = self.selected.as_ref()?;
+        let selected = self
+            .selected
+            .as_ref()
+            .filter(|selected| selected.calendar != BIRTHDAYS_CALENDAR)?;
         let calendar = self.library.calendar_index(&selected.calendar)?;
         let stored = &self.library.calendars[calendar];
         let object = stored.objects[stored.find(&selected.uid)?]

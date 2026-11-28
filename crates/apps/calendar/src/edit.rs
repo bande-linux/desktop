@@ -576,7 +576,7 @@ pub fn apply_details(
 }
 
 /// Divides a series in what is before the occurrence at `key` and what begins with it, under a UID
-/// of its own; `None` when it is the first.
+/// of its own; `None` when nothing is before it.
 pub fn split(
     object: &CalendarObject,
     key: InstanceKey,
@@ -613,6 +613,7 @@ pub fn split(
             Moment::Zoned { .. } => Moment::utc(instant.checked_sub(SECOND).ok()?),
         });
     }
+    earlier.first_key(local)?;
     later.events.retain(|event| {
         event
             .recurrence_id

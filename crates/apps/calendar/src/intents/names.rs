@@ -13,7 +13,7 @@ use crate::ical::{CalendarObject, InstanceKey, Moment, Occurrence};
 use crate::store::{BIRTHDAYS_CALENDAR, Library, data_dir};
 
 const REMEMBERED: usize = 20_000;
-const DAY: SignedDuration = SignedDuration::from_hours(48);
+const AROUND: SignedDuration = SignedDuration::from_hours(48);
 const DATE: &str = "%Y%m%d";
 const FLOATING: &str = "%Y%m%dT%H%M%S";
 const INSTANT: &str = "%Y%m%dT%H%M%SZ";
@@ -63,8 +63,8 @@ fn around(
     local: &TimeZone,
 ) -> Vec<Occurrence> {
     object.occurrences(
-        start.saturating_sub(DAY).unwrap_or(Timestamp::MIN),
-        end.saturating_add(DAY).unwrap_or(Timestamp::MAX),
+        start.saturating_sub(AROUND).unwrap_or(Timestamp::MIN),
+        end.saturating_add(AROUND).unwrap_or(Timestamp::MAX),
         local,
     )
 }
@@ -82,26 +82,25 @@ pub fn occurrence(
     key: Option<InstanceKey>,
     local: &TimeZone,
 ) -> Option<Occurrence> {
-    let Some(key) = key else {
-        let first = object.master().or(object.events.first())?;
-        let (start, end) = (first.start.timestamp(local), first.end.timestamp(local));
-        return around(object, start, end, local).into_iter().next();
+    let key = match key {
+        Some(key) => key,
+        None => object.first_key(local)?,
+    };
+    let at = match key {
+        InstanceKey::Date(day) => Moment::Date(day).timestamp(local),
+        InstanceKey::Floating(at) => Moment::Floating(at).timestamp(local),
+        InstanceKey::Instant(at) => at,
     };
     let moved = object
         .events
         .iter()
-        .find(|event| event.recurrence_id.as_ref().unwrap_or(&event.start).key() == key);
-    let (start, end) = match moved {
-        Some(event) => (event.start.timestamp(local), event.end.timestamp(local)),
-        None => {
-            let at = match key {
-                InstanceKey::Date(day) => Moment::Date(day).timestamp(local),
-                InstanceKey::Floating(at) => Moment::Floating(at).timestamp(local),
-                InstanceKey::Instant(at) => at,
-            };
-            (at, at)
-        }
-    };
+        .find(|event| event.recurrence_id.as_ref().map(Moment::key) == Some(key));
+    let (start, end) = moved.map_or((at, at), |event| {
+        (
+            event.start.timestamp(local).min(at),
+            event.end.timestamp(local).max(at),
+        )
+    });
     around(object, start, end, local)
         .into_iter()
         .find(|found| found.key == key)

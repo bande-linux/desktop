@@ -106,6 +106,9 @@ fn mom_is_found_changed_removed_and_undone_while_no_window_is_open() {
     bande(&owned, &["contacts", "create", "Bo Ek"]).unwrap();
     let both = find(&["ek"]);
     assert_eq!(both.len(), 2);
+    bande(&owned, &["contacts", "trash", &both[0], &both[0]]).unwrap();
+    assert_eq!(home.names(), ["Bo Ek"]);
+    bande(&owned, &["undo"]).unwrap();
     bande(&owned, &["contacts", "trash", &both[0], &both[1]]).unwrap();
     assert_eq!(home.names(), Vec::<String>::new());
     assert_eq!(find(&["mom", "--trash", "on"]), [anna.as_str()]);

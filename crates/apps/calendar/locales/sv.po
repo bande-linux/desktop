@@ -58,8 +58,14 @@ msgstr "händelse"
 msgid "Starts"
 msgstr "Börjar"
 
+msgid "Ends"
+msgstr "Slutar"
+
 msgid "Guest"
 msgstr "Gäst"
+
+msgid "No longer a guest"
+msgstr "Inte längre gäst"
 
 msgid "after it starts"
 msgstr "efter att den börjar"
@@ -79,6 +85,9 @@ msgstr "Upprepas"
 msgid "Notes"
 msgstr "Anteckningar"
 
+msgid "Alerts"
+msgstr "Påminnelser"
+
 msgid "New event: {title}, {start}"
 msgstr "Ny händelse: {title}, {start}"
 
@@ -93,6 +102,21 @@ msgstr "Ny början"
 
 msgid "New end"
 msgstr "Nytt slut"
+
+msgid "Whole days"
+msgstr "Hela dagar"
+
+msgid "None"
+msgstr "Ingen"
+
+msgid "{length} before"
+msgstr "{length} före"
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid "No"
+msgstr "Nej"
 
 msgid "Only this event"
 msgstr "Bara den här händelsen"
@@ -575,9 +599,6 @@ msgstr "Varje år"
 msgid "Custom…"
 msgstr "Anpassa…"
 
-msgid "None"
-msgstr "Ingen"
-
 msgid "Custom"
 msgstr "Anpassad"
 
@@ -921,9 +942,6 @@ msgstr "Kalender fungerar med CalDAV-servrar och med publicerade kalendrar (webc
 
 msgid "As in Settings"
 msgstr "Som i Inställningar"
-
-msgid "Alerts"
-msgstr "Påminnelser"
 
 msgid "Calendar could not reach the server. Check the address, and that this computer is online."
 msgstr "Kalender kunde inte nå servern. Kontrollera adressen, och att datorn är ansluten till internet."

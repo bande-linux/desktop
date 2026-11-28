@@ -541,7 +541,10 @@ impl Library {
 
     /// Removes the cards at `found` and keeps them in the trash, each book written once.
     pub fn trash_cards(&mut self, found: &[Found]) -> std::io::Result<()> {
-        let removed: Vec<(&str, &str, &str)> = found
+        let mut last_first = found.to_vec();
+        last_first.sort_by_key(|found| (found.book, std::cmp::Reverse(found.card)));
+        last_first.dedup();
+        let removed: Vec<(&str, &str, &str)> = last_first
             .iter()
             .filter_map(|found| {
                 let book = self.books.get(found.book)?;
@@ -554,8 +557,6 @@ impl Library {
             })
             .collect();
         self.trash.keep(&removed)?;
-        let mut last_first = found.to_vec();
-        last_first.sort_by_key(|found| std::cmp::Reverse(found.card));
         self.hold();
         for found in &last_first {
             self.remove_card(found);

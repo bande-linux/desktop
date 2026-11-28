@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use bande_address_book::store::{BookInfo, Found, LOCAL_ACCOUNT, Library};
@@ -185,7 +185,10 @@ impl Given {
             text(tr!("Job title"), &self.job_title),
             text(
                 tr!("Birthday"),
-                &self.birthday.map(|day| day.strftime("%m-%d").to_string()),
+                &self.birthday.map(|day| match day.year() {
+                    0 => day.strftime("%m-%d").to_string(),
+                    _ => day.to_string(),
+                }),
             ),
             text(tr!("Note"), &self.note),
         ]
@@ -568,6 +571,13 @@ impl Perform<Contacts> for PutBack {
     }
 }
 
+fn each_once(contacts: &[Ref<Contact>]) -> impl Iterator<Item = &Ref<Contact>> {
+    let mut seen = HashSet::new();
+    contacts
+        .iter()
+        .filter(move |contact| seen.insert(contact.as_str()))
+}
+
 fn count_rows(names: &[String], count: usize) -> Vec<Row> {
     let mut rows: Vec<Row> = names
         .iter()
@@ -610,7 +620,7 @@ impl Perform<Contacts> for Trash {
             let mut books = BTreeSet::new();
             let mut labels = Vec::new();
             let mut held: Vec<(Held, String)> = Vec::new();
-            for reference in &self.contacts.0 {
+            for reference in each_once(&self.contacts.0) {
                 let found = contact(library, &names, reference, &limits)?;
                 let info = &library.books[found.book].info;
                 if info.read_only {
@@ -682,6 +692,8 @@ fn remove(
     Ok(removed)
 }
 
+type Change<T> = fn(&mut Library, &Names, &[T]) -> Result<Vec<Contact>, Refusal>;
+
 /// Changes many contacts, some at a time and, when one of those cannot be, one at a time.
 fn in_steps<T, I>(
     things: &[T],
@@ -689,7 +701,7 @@ fn in_steps<T, I>(
     job: &Job,
     held: fn(&T) -> &Held,
     undo: fn(Refs<Contact>) -> I,
-    change: fn(&mut Library, &Names, &[T]) -> Result<Vec<Contact>, Refusal>,
+    change: Change<T>,
 ) -> Result<Done<Vec<Contact>>, Refusal>
 where
     T: Clone + Send + 'static,
@@ -772,7 +784,7 @@ impl Perform<Contacts> for Restore {
             let mut books = BTreeSet::new();
             let mut labels = Vec::new();
             let mut held = Vec::new();
-            for reference in &self.contacts.0 {
+            for reference in each_once(&self.contacts.0) {
                 let found = all
                     .iter()
                     .find(|kept| names.contact(&kept.held) == *reference)

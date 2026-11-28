@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use jiff::civil::Date;
+use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
@@ -370,6 +370,36 @@ impl CalendarObject {
     /// Whether the person wrote it in Calendar.
     pub fn made_here(&self) -> bool {
         self.calendar.value(PRODUCT_PROPERTY).map(str::trim) == Some(PRODUCT)
+    }
+
+    /// Its first occurrence that was not taken out.
+    pub fn first_key(&self, local: &TimeZone) -> Option<InstanceKey> {
+        let Some(master) = self.master() else {
+            return self.events.first().map(|event| event.start.key());
+        };
+        let is_out = |moment: &Moment| master.exdates.iter().any(|out| out.key() == moment.key());
+        let mut first = None;
+        match &master.rule {
+            Some(rule) => rule.expand(&master.start, local, DateTime::MAX, |moment| {
+                let goes_on = is_out(moment);
+                if !goes_on {
+                    first = Some(moment.clone());
+                }
+                goes_on
+            }),
+            None => first = Some(master.start.clone()).filter(|start| !is_out(start)),
+        }
+        let added = master.rdates.iter().filter(|moment| !is_out(moment));
+        let changed = self
+            .events
+            .iter()
+            .filter_map(|it| it.recurrence_id.as_ref());
+        first
+            .iter()
+            .chain(added)
+            .chain(changed)
+            .min_by_key(|moment| moment.timestamp(local))
+            .map(Moment::key)
     }
 
     /// Marks it as written by someone else.

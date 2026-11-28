@@ -41,6 +41,13 @@ pub(crate) fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
+fn was_stopped(agent: &str) -> String {
+    tr!(
+        "{agent} was stopped. Start it again in Settings.",
+        agent = agent
+    )
+}
+
 /// A connection of an agent, closed when it is stopped.
 struct Link {
     agent: String,
@@ -60,7 +67,6 @@ struct Links {
     next: u64,
     connections: HashMap<u64, Link>,
     runs: HashMap<String, Run>,
-    stopped: HashSet<String>,
     answered: HashSet<String>,
     started: HashMap<String, String>,
     busy: usize,
@@ -111,13 +117,10 @@ impl Broker {
     /// The agent and the limits its calls are passed with, read again for every call so a change
     /// in Settings counts at once.
     pub fn limits(&self, caller: &Caller) -> Result<(Agent, Dict), String> {
-        if locked(&self.links).stopped.contains(&caller.agent) {
-            return Err(tr!(
-                "{agent} was stopped. Start it again in Settings.",
-                agent = caller.agent.clone()
-            ));
-        }
         let agent = self.agent(&caller.agent)?;
+        if agent.stopped {
+            return Err(was_stopped(&agent.name));
+        }
         if agent.sandboxed != caller.sandboxed {
             return Err(tr!(
                 "{agent} is not connected the way it was added.",
@@ -147,11 +150,11 @@ impl Broker {
             .try_clone()
             .map_err(|error| tr!("The connection cannot be kept: {error}", error = error))?;
         let mut links = locked(&self.links);
-        if links.stopped.contains(agent) {
-            return Err(tr!(
-                "{agent} was stopped. Start it again in Settings.",
-                agent = agent
-            ));
+        if locked(&self.agents)
+            .get(agent)
+            .is_ok_and(|found| found.stopped)
+        {
+            return Err(was_stopped(agent));
         }
         links.next += 1;
         let id = links.next;
@@ -182,15 +185,12 @@ impl Broker {
 
     /// Lets a stopped agent connect again.
     pub fn restart(&self, agent: &str) {
-        {
-            let mut links = locked(&self.links);
-            links.stopped.remove(agent);
-            links.answered.remove(agent);
-        }
+        locked(&self.links).answered.remove(agent);
         let mut agents = locked(&self.agents);
         if let Ok(found) = agents.get_mut(agent)
-            && found.numbers.denials > 0
+            && (found.stopped || found.numbers.denials > 0)
         {
+            found.stopped = false;
             found.numbers.denials = 0;
             if let Err(error) = agents.save() {
                 tracing::warn!("{error}");
@@ -204,9 +204,19 @@ impl Broker {
 
     /// Ends everything the agent has open: its connections, its runs and what was started for it.
     pub fn stop(&self, agent: &str) {
+        {
+            let mut agents = locked(&self.agents);
+            if let Ok(found) = agents.get_mut(agent)
+                && !found.stopped
+            {
+                found.stopped = true;
+                if let Err(error) = agents.save() {
+                    tracing::warn!("{error}");
+                }
+            }
+        }
         let (streams, runs, started) = {
             let mut links = locked(&self.links);
-            links.stopped.insert(agent.to_owned());
             let streams: Vec<UnixStream> = links
                 .connections
                 .values()
@@ -358,10 +368,10 @@ fn serve() -> Result<(), String> {
         })
         .map_err(|error| error.to_string())?;
     broker.wait_until_idle();
+    socket::close(&listening);
     if let Err(error) = session.release_name(BUS) {
         tracing::warn!("cannot let go of {BUS}: {error}");
     }
-    socket::close(&listening);
     Ok(())
 }
 

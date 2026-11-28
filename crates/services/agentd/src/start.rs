@@ -12,6 +12,7 @@ const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
 pub(crate) const SANDBOX: &str = "/usr/bin/bande-agent";
 const TERMINAL: &str = "/usr/bin/bande-terminal";
 const SHELL: &str = "/bin/sh";
+const SCOPE_PREFIX: &str = "bande-agent-";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
 
@@ -32,7 +33,8 @@ pub fn stop_unit(session: &Connection, unit: &str) {
     }
 }
 
-/// The scope a process runs in, if it is one; a service is never stopped for an agent.
+/// The scope a process runs in, if it is an agent's own; a service, a terminal or an app is never
+/// stopped for an agent.
 fn scope_of(process: u32) -> Option<String> {
     let groups = std::fs::read_to_string(format!("/proc/{process}/cgroup")).ok()?;
     let unit = groups
@@ -40,7 +42,7 @@ fn scope_of(process: u32) -> Option<String> {
         .find_map(|line| line.strip_prefix("0::"))?
         .rsplit('/')
         .next()?;
-    unit.ends_with(".scope").then(|| unit.to_owned())
+    (unit.starts_with(SCOPE_PREFIX) && unit.ends_with(".scope")).then(|| unit.to_owned())
 }
 
 /// Ends a sandboxed run: its socket, and the scope of the program that asked for it.
@@ -78,7 +80,7 @@ fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
 pub fn connect(broker: &Broker, agent: &Agent) -> Result<String, String> {
     let command = command_of(agent)?;
     broker.restart(&agent.name);
-    let unit = format!("bande-agent-{}-{}.scope", agent.token, handle()?);
+    let unit = format!("{SCOPE_PREFIX}{}-{}.scope", agent.token, handle()?);
     let started = Command::new(SYSTEMD_RUN)
         .args([
             "--user",

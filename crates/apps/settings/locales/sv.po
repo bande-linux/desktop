@@ -109,6 +109,9 @@ msgstr "Det som kopierar de här mapparna någon annanstans kopierar också det 
 msgid "{permission}, not text from strangers"
 msgstr "{permission}, inte text från främlingar"
 
+msgid "{permission}, with text from strangers"
+msgstr "{permission}, med text från främlingar"
+
 msgid "Let {agent} read text from strangers in {permission}?"
 msgstr "Låta {agent} läsa text från främlingar i {permission}?"
 
@@ -120,6 +123,9 @@ msgstr "Slå på"
 
 msgid "Turn On…"
 msgstr "Slå på…"
+
+msgid "Turn Off"
+msgstr "Stäng av"
 
 msgid "Remove"
 msgstr "Ta bort"
@@ -1168,9 +1174,6 @@ msgstr "Av: nätverket ber inte den här datorn att logga in"
 
 msgid "Set Up…"
 msgstr "Konfigurera…"
-
-msgid "Turn Off"
-msgstr "Stäng av"
 
 msgid "Disconnect"
 msgstr "Koppla från"

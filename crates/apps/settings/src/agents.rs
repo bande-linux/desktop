@@ -457,7 +457,10 @@ impl SettingsView {
     }
 
     /// Opens the page of an agent once it is listed, after it was added.
-    pub(crate) fn take_agents(&mut self, state: AgentsState) {
+    pub(crate) fn take_agents(&mut self, mut state: AgentsState) {
+        if state.said.is_none() {
+            state.said = self.agents.said.take();
+        }
         if let Some(name) = self.agent_wanted.clone()
             && state.agents.iter().any(|agent| agent.name == name)
         {
@@ -558,12 +561,17 @@ impl SettingsView {
                 tr!("Whatever copies these folders elsewhere also copies what the agent writes.")
             );
         }
-        let title = match (on, agent.sandboxed || permission.foreign) {
+        let strangers = on && !agent.sandboxed && permission.set != "places";
+        let title = match (strangers, permission.foreign) {
             (true, false) => tr!(
                 "{permission}, not text from strangers",
                 permission = permission.title.clone()
             ),
-            _ => permission.title.clone(),
+            (true, true) => tr!(
+                "{permission}, with text from strangers",
+                permission = permission.title.clone()
+            ),
+            (false, _) => permission.title.clone(),
         };
         let target = Forget::Strangers(agent.name.clone(), permission.set.clone());
         if self.forgetting.as_ref() == Some(&target) {
@@ -578,11 +586,28 @@ impl SettingsView {
                 ),
                 &tr!("Turn On"),
             ));
-        } else if on && !agent.sandboxed && !permission.foreign && permission.set != "places" {
+        } else if strangers && !permission.foreign {
             let mut ask = intent(&self.intents, move |()| {
                 Intent::AskForget(Some(target.clone()))
             });
             controls.push(boxed(Button::new(&tr!("Turn On…"), move || ask(()))));
+        } else if strangers {
+            let (name, set, level, ask) = (
+                agent.name.clone(),
+                permission.set.clone(),
+                permission.level.clone(),
+                permission.ask,
+            );
+            let mut turn_off = intent(&self.intents, move |()| {
+                Intent::Agent(AgentsCommand::Permit {
+                    agent: name.clone(),
+                    set: set.clone(),
+                    level: level.clone(),
+                    ask,
+                    foreign: false,
+                })
+            });
+            controls.push(boxed(Button::new(&tr!("Turn Off"), move || turn_off(()))));
         }
         let row = Row::new(
             Text::new(&title, Tone::Primary),

@@ -236,8 +236,9 @@ fn longest_text(value: &mut Json) -> Option<&mut String> {
             .filter_map(longest_text)
             .max_by_key(|text| text.len()),
         Json::Object(fields) => fields
-            .values_mut()
-            .filter_map(longest_text)
+            .iter_mut()
+            .filter(|(name, _)| !matches!(name.as_str(), "reference" | "source" | "more"))
+            .filter_map(|(_, value)| longest_text(value))
             .max_by_key(|text| text.len()),
         _ => None,
     }
@@ -755,7 +756,7 @@ impl Tools<'_> {
 
     fn key(&self, what: &str, id: &str, arguments: &Map<String, Json>) -> String {
         let written = Json::Object(arguments.clone()).to_string();
-        let digest = Sha256::digest(format!("{}\0{what}\0{id}\0{written}", self.agent.name));
+        let digest = Sha256::digest(format!("{}\0{what}\0{id}\0{written}", self.agent.token));
         digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
@@ -900,9 +901,9 @@ impl Tools<'_> {
         };
         let folder = locked(&self.broker.agents).folder().to_path_buf();
         log::write(&folder, &self.agent.token, &entry).map_err(Refusal::unavailable)?;
-        self.broker.changed();
         let call = Call::new(&self.agent.name, key, effects, asked, references);
         self.broker.calls.keep(&handle, &call);
+        self.broker.changed();
         let performer = Client::new(&self.broker.session).limited(self.limits.clone());
         let broker = Arc::clone(self.broker);
         let token = self.agent.token.clone();
@@ -1041,6 +1042,9 @@ impl Tools<'_> {
         };
         self.client
             .receipts(&manifest.bus, u32::MAX)
+            .inspect_err(|refusal| {
+                tracing::warn!("{} does not tell its receipts: {refusal}", manifest.bus);
+            })
             .map(|receipts| receipts.iter().any(|kept| kept.receipt == receipt))
             .unwrap_or(true)
     }

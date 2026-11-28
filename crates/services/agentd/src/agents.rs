@@ -57,6 +57,8 @@ pub struct Agent {
     pub permissions: Vec<Permission>,
     #[serde(default)]
     pub numbers: Numbers,
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 impl Agent {
@@ -161,10 +163,8 @@ impl Agents {
     pub fn open(folder: PathBuf) -> io::Result<Self> {
         private_folder(&folder)?;
         let list = match fs::read(folder.join(FILE)) {
-            Ok(contents) => serde_json::from_slice(&contents).unwrap_or_else(|error| {
-                tracing::warn!("cannot read the agents: {error}");
-                Vec::new()
-            }),
+            Ok(contents) => serde_json::from_slice(&contents)
+                .map_err(|error| io::Error::other(format!("cannot read the agents: {error}")))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error),
         };
@@ -238,6 +238,7 @@ impl Agents {
             host: host.to_owned(),
             permissions: Vec::new(),
             numbers: Numbers::default(),
+            stopped: false,
         });
         self.save()
     }

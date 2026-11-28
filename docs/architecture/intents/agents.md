@@ -50,8 +50,9 @@ refused to a caller in a sandbox: `Agents` and `Log` (JSON), `Add`, `Remove`, `P
 `read` or `change`, Ask, and foreign text), `AddFolder` and `RemoveFolder` (a path, which the broker
 turns into the files owner's reference itself), `Connect`, `OpenInTerminal`, `Stop`, and the signal
 `Changed`. `Run(name)` is for `bande-agent` only: it makes the socket of one run and gives it with
-the command, the host and the folders' paths; the run ends, and the scope of its caller is stopped,
-when that caller leaves the bus or the agent is stopped. Stop This Agent in the prompt, and a third
+the command, the host and the folders' paths; when that caller leaves the bus or the agent is
+stopped, the run ends and the caller's scope is stopped if it is an agent's own (`bande-agent-…`,
+which `bande-agent` makes). Stop This Agent in the prompt, and a third
 question that is not allowed, stop the agent until the person connects it again.
 
 ## Permissions

@@ -258,6 +258,13 @@ impl Perform<Files> for ComputeUsage {
 }
 
 /// Opens a file that is held, to read it.
+fn not_saved_here() -> Refusal {
+    Refusal::new(
+        bande_intents::Reason::NotGranted,
+        tr!("Saving here is not permitted"),
+    )
+}
+
 pub fn opened(at: &Held, flags: OFlags) -> Result<std::fs::File, Refusal> {
     std::fs::OpenOptions::new()
         .read(true)
@@ -329,18 +336,82 @@ impl Files {
         checked: &std::fs::Metadata,
         scope: &Scope,
     ) -> Result<Ref<File>, Refusal> {
+        let (file, target, stamp) = self.opened_target(replaced, scope)?;
+        if target.at.parent() != folder.path || target.at.name != written.name.as_str() {
+            return Err(changed());
+        }
+        self.exchange(&file, &target, &stamp, temporary, checked)
+    }
+
+    fn opened_target(
+        &self,
+        replaced: &str,
+        scope: &Scope,
+    ) -> Result<(Ref<File>, Reached, String), Refusal> {
         let file =
             Ref::<File>::parse(replaced).ok_or_else(|| Refusal::invalid("files", Vec::new()))?;
         let target = self.subject(&file, scope)?;
-        let identity = target.at.identity();
-        let stamp = identity.stamp(&target.at.metadata);
+        let stamp = target.at.identity().stamp(&target.at.metadata);
         let is_one = target.at.metadata.is_file()
-            && target.at.parent() == folder.path
-            && target.at.name == written.name.as_str()
+            && target.trashed.is_none()
             && target.known.opened.as_deref() == Some(&stamp);
-        if !is_one {
-            return Err(changed());
+        match is_one {
+            true => Ok((file, target, stamp)),
+            false => Err(changed()),
         }
+    }
+
+    /// Writes `content` beside the file `replaced`, which Open gave, and puts it in its place.
+    fn replace_with(
+        &self,
+        content: std::fs::File,
+        replaced: &str,
+        scope: &Scope,
+    ) -> Result<Ref<File>, Refusal> {
+        let (file, target, stamp) = self.opened_target(replaced, scope)?;
+        if !scope
+            .limits
+            .allows(DOMAIN, audience::of(target.at.parent()))
+        {
+            return Err(not_saved_here());
+        }
+        let held = target.at.held();
+        let temporary = bande_fs::partial_path(held.parent().unwrap_or(Path::new("/")));
+        let written = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(OFlags::NOFOLLOW.bits() as i32)
+            .open(&temporary)
+            .and_then(|mut out| {
+                match std::io::Seek::rewind(&mut &content) {
+                    Err(error) if error.raw_os_error() != Some(Errno::SPIPE.raw_os_error()) => {
+                        return Err(error);
+                    }
+                    _ => {}
+                }
+                std::io::copy(&mut &content, &mut out)?;
+                out.sync_all()?;
+                out.metadata()
+            });
+        let placed = written.map_err(failed).and_then(|checked| {
+            self.check_agent(&temporary, &target.at.name, scope)?;
+            self.exchange(&file, &target, &stamp, &temporary, &checked)
+        });
+        if placed.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        placed
+    }
+
+    fn exchange(
+        &self,
+        file: &Ref<File>,
+        target: &Reached,
+        stamp: &str,
+        temporary: &Path,
+        checked: &std::fs::Metadata,
+    ) -> Result<Ref<File>, Refusal> {
         let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         let opened = std::fs::File::from(
             rustix::fs::open(temporary, flags, rustix::fs::Mode::empty()).map_err(failed)?,
@@ -359,7 +430,7 @@ impl Files {
         match exchange() {
             Ok(()) => {}
             Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {
-                return self.replace_apart(&target, &stamp, temporary, &new);
+                return self.replace_apart(target, stamp, temporary, &new);
             }
             Err(error) => return Err(failed(error)),
         }
@@ -385,7 +456,7 @@ impl Files {
             return Err(refusal);
         }
         self.tokens.follow(file.token(), &new)?;
-        Ok(file)
+        Ok(file.clone())
     }
 
     /// Replaces `target` where two files cannot change places at once.
@@ -478,6 +549,14 @@ impl bande_intents::Files for Files {
     ) -> Result<Vec<String>, Refusal> {
         let scope = Scope::new(limits, DOMAIN);
         let given = std::fs::File::from(folder);
+        if let [only] = written.as_slice()
+            && only.temporary.is_empty()
+            && let Some(replaced) = &only.replaces
+        {
+            return Ok(vec![
+                self.replace_with(given, replaced, &scope)?.to_string(),
+            ]);
+        }
         let path =
             std::fs::read_link(format!("/proc/self/fd/{}", given.as_raw_fd())).map_err(failed)?;
         let metadata = given.metadata().map_err(failed)?;
@@ -491,10 +570,7 @@ impl bande_intents::Files for Files {
         }
         let effect = audience::of(&folder.at.path);
         if !limits.allows(DOMAIN, effect) {
-            return Err(Refusal::new(
-                bande_intents::Reason::NotGranted,
-                tr!("Saving here is not permitted"),
-            ));
+            return Err(not_saved_here());
         }
         let mut references = Vec::new();
         for written in &written {

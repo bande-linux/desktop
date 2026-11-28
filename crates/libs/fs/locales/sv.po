@@ -165,6 +165,9 @@ msgstr "Arkivet använder en komprimeringsmetod eller funktion som inte stöds."
 msgid "Archive"
 msgstr "Arkiv"
 
+msgid "The work stopped before it was finished."
+msgstr "Arbetet avbröts innan det var klart."
+
 msgid "This disk can’t store links."
 msgstr "Den här skivan kan inte lagra länkar."
 
@@ -177,11 +180,8 @@ msgstr "Ett objekt kan inte ersätta mappen som innehåller det."
 msgid "A folder can’t be copied into itself."
 msgstr "En mapp kan inte kopieras till sig själv."
 
-msgid "A folder can’t be moved into itself."
-msgstr "En mapp kan inte flyttas till sig själv."
-
 msgid "It changed while it was moved, so it was kept here."
 msgstr "Den ändrades medan den flyttades och fick därför ligga kvar här."
 
-msgid "The work stopped before it was finished."
-msgstr "Arbetet avbröts innan det var klart."
+msgid "A folder can’t be moved into itself."
+msgstr "En mapp kan inte flyttas till sig själv."

@@ -465,7 +465,9 @@ interface org.bande.Intents.Files      (on the files owner)
 `access` is `read` or `folder`, for at most 253 references, as many descriptors as a message holds.
 Each file opened is its descriptor, its reference, and `name`, `media_type` and `size`, if the limits
 allow the effects of opening it; each registered is its temporary name, its wanted name, and the reference
-it replaces, or nothing. Mail serves `Open` for its attachments. `Subscribe` and `Event` come with
+it replaces, or nothing. With one file whose temporary name is empty, `folder` is the new content
+instead, and it takes the place of the file it replaces, which is all that is reached. Mail serves
+`Open` for its attachments. `Subscribe` and `Event` come with
 routines.
 
 - **Find** and **Get** serve the rows with those verbs whose effects are only `read` and

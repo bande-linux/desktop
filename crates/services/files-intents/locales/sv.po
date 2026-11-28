@@ -96,6 +96,18 @@ msgstr "Byt namn på {things}"
 msgid "Put back {things}"
 msgstr "Lägg tillbaka {things}"
 
+msgid "Document"
+msgstr "Dokument"
+
+msgid "Get Document"
+msgstr "Hämta dokument"
+
+msgid "This is not a document"
+msgstr "Detta är inget dokument"
+
+msgid "The document cannot be read"
+msgstr "Dokumentet kan inte läsas"
+
 msgid "This is not a folder"
 msgstr "Detta är ingen mapp"
 
@@ -168,17 +180,35 @@ msgstr "Programmet är inte installerat"
 msgid "Compute what takes space in “{name}”"
 msgstr "Beräkna vad som tar utrymme i ”{name}”"
 
+msgid "Saving here is not permitted"
+msgstr "Det är inte tillåtet att spara här"
+
 msgid "This is not a file"
 msgstr "Detta är ingen fil"
+
+msgid "Photo"
+msgstr "Foto"
+
+msgid "Find Photos"
+msgstr "Hitta foton"
+
+msgid "Get Photos"
+msgstr "Hämta foton"
+
+msgid "This is not a photo"
+msgstr "Detta är inget foto"
+
+msgid "Places are not permitted"
+msgstr "Platser är inte tillåtna"
+
+msgid "Only photos in the home folder can be found"
+msgstr "Bara foton i hemmappen kan hittas"
 
 msgid "There is no such file"
 msgstr "Det finns ingen sådan fil"
 
 msgid "An agent may not make or change this"
 msgstr "En agent får inte skapa eller ändra detta"
-
-msgid "Saving here is not permitted"
-msgstr "Det är inte tillåtet att spara här"
 
 msgid "There is no home folder"
 msgstr "Det finns ingen hemmapp"
@@ -229,33 +259,3 @@ msgid "Delete {count} item in the Trash for good"
 msgid_plural "Delete {count} items in the Trash for good"
 msgstr[0] "Radera {count} objekt i papperskorgen för gott"
 msgstr[1] "Radera {count} objekt i papperskorgen för gott"
-
-msgid "Photo"
-msgstr "Foto"
-
-msgid "Find Photos"
-msgstr "Hitta foton"
-
-msgid "Get Photos"
-msgstr "Hämta foton"
-
-msgid "This is not a photo"
-msgstr "Detta är inget foto"
-
-msgid "Places are not permitted"
-msgstr "Platser är inte tillåtna"
-
-msgid "Only photos in the home folder can be found"
-msgstr "Bara foton i hemmappen kan hittas"
-
-msgid "Document"
-msgstr "Dokument"
-
-msgid "Get Document"
-msgstr "Hämta dokument"
-
-msgid "This is not a document"
-msgstr "Detta är inget dokument"
-
-msgid "The document cannot be read"
-msgstr "Dokumentet kan inte läsas"

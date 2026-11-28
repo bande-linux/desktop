@@ -321,6 +321,20 @@ impl Client {
             .register(folder.into(), &files, &self.limits)?)
     }
 
+    /// Puts what `content` holds in place of the file `reference`, which `open_files` gave, and
+    /// gives its reference.
+    pub fn replace_file(
+        &self,
+        manifests: &Manifests,
+        content: BorrowedFd<'_>,
+        reference: &str,
+    ) -> Result<String, Refusal> {
+        self.files(manifests, "files.file")?
+            .register(content.into(), &[("", "", reference)], &self.limits)?
+            .pop()
+            .ok_or_else(|| Refusal::failed(bande_l10n::tr!("The file was not replaced")))
+    }
+
     pub fn prepare(&self, bus: &str, intent: &str, arguments: &Dict) -> Result<Prepared, Refusal> {
         let (plan, description) = self.owner(bus)?.prepare(intent, arguments, &self.limits)?;
         Ok(Self::prepared(bus, plan, description))

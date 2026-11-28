@@ -142,9 +142,6 @@ msgstr "Stoppa timer: {length}"
 msgid "Clock's alarms cannot be read: {error}"
 msgstr "Klockas alarm kan inte läsas: {error}"
 
-msgid "An alarm has a time that does not exist"
-msgstr "Ett alarm har en tid som inte finns"
-
 msgid "Clock could not be saved: {error}"
 msgstr "Klocka kunde inte sparas: {error}"
 
@@ -189,6 +186,9 @@ msgstr "Lägg till stad…"
 
 msgid "View"
 msgstr "Visa"
+
+msgid "An alarm has a time that does not exist"
+msgstr "Ett alarm har en tid som inte finns"
 
 msgid "Snooze"
 msgstr "Snooza"

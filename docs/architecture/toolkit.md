@@ -14,8 +14,8 @@ How it grows to full desktop depth is decided in
 - `bande-graphics` (`crates/toolkit/graphics`): scene, Vello CPU and GPU renderers, Parley
   text, the shared window header (`title_bar.rs`) and the input event types; it re-exports the
   tokens. No Wayland.
-- `bande-widgets` (`crates/toolkit/widgets`): the widget tree and widgets, on graphics only,
-  so widget tests need no compositor.
+- `bande-widgets` (`crates/toolkit/widgets`): the widget tree and widgets, on graphics and
+  the rich text model of `bande-rich-text` only, so widget tests need no compositor.
 - **Text checking.** `TextField` and `TextView` ask `bande-spell` (`org.bande.Spell`) through the platform's client thread; nothing runs until text is visible or typed, and an absent service changes nothing. Each language's dictionary variant follows the user's language list, then their region (`en_GB` for a British region when installed, otherwise the language's default from its data file); Settings offers to install the matching one, and autocorrect never changes a word another installed variant of the same language accepts. Red underlines, autocorrect, smart quotes and the other text features live in `editor`; `without_text_checking()` opts a field out, and a monospace `TextView` is out. Language rules are data in `usr/share/bande/text/<tag>`, English as fallback, and Swedish emoji names in `usr/share/bande/emoji/<tag>.tsv`. The service lists dictionaries and reads language data once, and again only when their folders change; an answer redraws windows only when an underline or the text can change.
 - `bande-toolkit-platform` (`crates/toolkit/platform`): Wayland windows and roles, seat input,
   clipboard, text input, capture, the run loop, accessibility publication and appearance.
@@ -86,9 +86,8 @@ writes a hex value, a corner radius or a font name of its own.
 
 - **Tokens.** See [Design tokens](#design-tokens).
 - **Scene.** A `Scene` of fills, strokes, linear, radial and conic gradients, rounded
-  rectangles, clips, opacity and blend layers (`Item::Blend`, the CSS `mix-blend-mode` set),
-  2D transforms (`Item::Transform`), shadows, text, images (`Image::from_rgba` or
-  `from_premultiplied`, uploaded once per renderer and freed when the last `Image` drops;
+  rectangles, clips, opacity layers, 2D transforms (`Item::Transform`), shadows, text, images
+  (`Image::from_rgba` or `from_premultiplied`, uploaded once per renderer and freed when the last `Image` drops;
   `Image::shared` wraps an app's premultiplied `Arc<[u8]>` and copies it only while a renderer
   needs a CPU pixmap, so the GPU path keeps no second copy; `Item::Tiles` repeats one), and glyph runs laid out elsewhere (`Item::Glyphs`, e.g. a web page's, drawn
   from their own `FontData` without reshaping), which `CpuRenderer` (`vello_cpu`) and
@@ -101,7 +100,10 @@ writes a hex value, a corner radius or a font name of its own.
     within 1/255 of their exact area coverage. Glyph outlines come from `skrifa`, unhinted and in
     font units (no 26.6 rounding), are cached per glyph and size, and are drawn at fractional
     pen positions with grayscale antialiasing. Colour glyphs (COLR,
-    CBDT, sbix, SVG) go through Vello's glyph renderer.
+    CBDT, sbix) are drawn once per size, and layered ones once per text colour too, as images on
+    whole pixels; one that cannot be drawn is set as a plain glyph.
+  - What no window can show (absurd sizes and places) is left out, and so is what is over the
+    renderer's room in a frame for coverage, paints, gradients and images.
   - Shadows are Gaussian with σ = blur radius / 2, as CSS `box-shadow`. Vello's blurred rounded
     rectangle falls off as if its `std_dev` were σ/√2 (8 px outside an edge it gives 0.157 of the
     colour where a Gaussian with σ = 12 gives 0.252), so the toolkit passes σ·√2; edges then

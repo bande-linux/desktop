@@ -1,9 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError, Weak, mpsc};
 
 use ash::{ext, khr, vk};
-use vello_cpu::Glyph;
 
+use vello_common::image_cache::ImageCache;
 use vello_gpu::kurbo::{self, Affine, BezPath};
 use vello_gpu::peniko::BlendMode;
 use vello_gpu::{
@@ -17,7 +17,6 @@ use crate::dmabuf::{SHARED_FORMAT, SharedImage, Sharing};
 use crate::draw::{self, Caches, Canvas, Frame, Recording};
 use crate::render::{DrawError, Snapshot};
 use crate::scene::{Image, Scene};
-use crate::text::GlyphRun;
 
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const OFFSCREEN_ATLAS: (u32, u32) = (1024, 1024);
@@ -229,6 +228,8 @@ pub struct GpuRenderer {
     atlas: (u16, u16),
     renderer: Renderer,
     resources: Resources,
+    room: ImageCache,
+    atlas_pixels: u64,
     caches: Caches,
     scene: vello_gpu::Scene,
     depth: Option<(RenderSize, wgpu::TextureView)>,
@@ -290,9 +291,17 @@ fn atlas_size(needed: (u32, u32), limit: u32) -> Option<(u16, u16)> {
     Some((side(needed.0)?, side(needed.1)?))
 }
 
-fn atlas_settings(atlas: (u16, u16)) -> RenderSettings {
+fn room_as_the_renderer_places_images(atlas: (u16, u16), atlas_pixels: u64) -> ImageCache {
+    ImageCache::new_with_config(
+        atlas_settings(atlas, atlas_pixels)
+            .memory_settings
+            .image_atlas_config,
+    )
+}
+
+fn atlas_settings(atlas: (u16, u16), atlas_pixels: u64) -> RenderSettings {
     let pixels = u64::from(atlas.0) * u64::from(atlas.1);
-    let max_atlases = usize::try_from(ATLAS_BUDGET_PIXELS / pixels.max(1))
+    let max_atlases = usize::try_from(atlas_pixels / pixels.max(1))
         .unwrap_or(usize::MAX)
         .max(1);
     RenderSettings {
@@ -312,6 +321,7 @@ fn renderer(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     atlas: (u16, u16),
+    atlas_pixels: u64,
 ) -> (Renderer, Resources) {
     Renderer::new_with(
         device,
@@ -320,7 +330,7 @@ fn renderer(
             width: 1,
             height: 1,
         },
-        atlas_settings(atlas),
+        atlas_settings(atlas, atlas_pixels),
     )
 }
 
@@ -330,24 +340,32 @@ impl GpuRenderer {
             Arc::new(GpuDevice::offscreen()?),
             OFFSCREEN_FORMAT,
             OFFSCREEN_ATLAS,
+            ATLAS_BUDGET_PIXELS,
         ))
     }
 
     pub fn with_device(gpu: Arc<GpuDevice>, atlas_hint: (u32, u32)) -> Self {
-        Self::create(gpu, SHARED_FORMAT, atlas_hint)
+        Self::create(gpu, SHARED_FORMAT, atlas_hint, ATLAS_BUDGET_PIXELS)
     }
 
-    fn create(gpu: Arc<GpuDevice>, format: wgpu::TextureFormat, atlas_hint: (u32, u32)) -> Self {
+    fn create(
+        gpu: Arc<GpuDevice>,
+        format: wgpu::TextureFormat,
+        atlas_hint: (u32, u32),
+        atlas_pixels: u64,
+    ) -> Self {
         let limit = gpu.device.limits().max_texture_dimension_2d;
         let clamped = (atlas_hint.0.min(limit), atlas_hint.1.min(limit));
         let atlas = atlas_size(clamped, limit).unwrap_or(FALLBACK_ATLAS);
-        let (renderer, resources) = renderer(&gpu.device, format, atlas);
+        let (renderer, resources) = renderer(&gpu.device, format, atlas, atlas_pixels);
         Self {
             gpu,
             format,
             atlas,
             renderer,
             resources,
+            room: room_as_the_renderer_places_images(atlas, atlas_pixels),
+            atlas_pixels,
             caches: Caches::default(),
             scene: vello_gpu::Scene::new(1, 1),
             depth: None,
@@ -433,7 +451,6 @@ impl GpuRenderer {
         self.upload_images(recording.images(&self.caches));
         let mut canvas = GpuCanvas {
             scene: &mut self.scene,
-            resources: &mut self.resources,
         };
         recording.replay(&mut canvas, &mut self.caches);
         let cleared: Vec<RectU16> = damage
@@ -504,9 +521,7 @@ impl GpuRenderer {
         }
         let atlas = self.atlas;
         images.retain(|image| {
-            self.caches.images.get(image.id()).is_none()
-                && image.width() <= u32::from(atlas.0)
-                && image.height() <= u32::from(atlas.1)
+            image.width() <= u32::from(atlas.0) && image.height() <= u32::from(atlas.1)
         });
         let dropped = self.caches.images.take_dropped();
         if !dropped.is_empty() {
@@ -515,34 +530,75 @@ impl GpuRenderer {
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
             for id in dropped {
+                self.room.deallocate(id);
                 self.renderer
                     .destroy_image(&mut self.resources, &mut clearing, id);
             }
             self.gpu.queue.submit([clearing.finish()]);
         }
-        if images.is_empty() {
+        let held = images
+            .iter()
+            .filter(|image| self.caches.images.get(image.id()).is_some())
+            .count();
+        if held == images.len() {
             return;
         }
+        let holds_others = self.caches.images.len() > held;
         let mut encoder = self
             .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        if !self.upload(&images, &mut encoder) {
+            let fitted = holds_others && {
+                self.empty_atlas();
+                self.upload(&images, &mut encoder)
+            };
+            if !fitted {
+                static TOLD: Once = Once::new();
+                TOLD.call_once(|| {
+                    tracing::warn!("leaving out images, the GPU has no room for a frame's");
+                });
+            }
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        self.uploaded = true;
+    }
+
+    fn upload(&mut self, images: &[Image], encoder: &mut wgpu::CommandEncoder) -> bool {
+        let mut fitted = true;
         for image in images {
+            if self.caches.images.get(image.id()).is_some() {
+                continue;
+            }
             let Some(pixmap) = image.pixmap() else {
                 continue;
             };
+            if self
+                .room
+                .allocate(pixmap.width(), pixmap.height(), 0)
+                .is_err()
+            {
+                fitted = false;
+                continue;
+            }
             let id = self.renderer.upload_image(
                 &mut self.resources,
                 &self.gpu.device,
                 &self.gpu.queue,
-                &mut encoder,
+                encoder,
                 &pixmap,
             );
             self.caches.images.insert(image.id(), id, image.liveness());
             image.release_pixels();
         }
-        self.gpu.queue.submit([encoder.finish()]);
-        self.uploaded = true;
+        fitted
+    }
+
+    fn empty_atlas(&mut self) {
+        (self.renderer, self.resources) =
+            renderer(&self.gpu.device, self.format, self.atlas, self.atlas_pixels);
+        self.room = room_as_the_renderer_places_images(self.atlas, self.atlas_pixels);
+        self.caches.images = Default::default();
     }
 
     fn grow_atlas(&mut self, needed: (u32, u32)) {
@@ -557,9 +613,8 @@ impl GpuRenderer {
         if atlas == self.atlas {
             return;
         }
-        (self.renderer, self.resources) = renderer(&self.gpu.device, self.format, atlas);
         self.atlas = atlas;
-        self.caches.images = Default::default();
+        self.empty_atlas();
     }
 
     fn read_back(
@@ -615,7 +670,6 @@ impl GpuRenderer {
 
 struct GpuCanvas<'a> {
     scene: &'a mut vello_gpu::Scene,
-    resources: &'a mut Resources,
 }
 
 impl Canvas for GpuCanvas<'_> {
@@ -669,19 +723,6 @@ impl Canvas for GpuCanvas<'_> {
         self.scene
             .push_layer(Some(path), Some(draw::CLEAR), None, None, None);
         self.scene.pop_layer();
-    }
-
-    fn fill_glyphs(&mut self, run: &GlyphRun, glyphs: &[Glyph]) {
-        if let Err(error) = self
-            .scene
-            .glyph_run(self.resources, &run.font)
-            .font_size(run.size)
-            .hint(false)
-            .normalized_coords(&run.coords)
-            .fill_glyphs(glyphs.iter().copied())
-        {
-            tracing::warn!("cannot draw glyphs: {error}");
-        }
     }
 }
 
@@ -903,13 +944,6 @@ mod tests {
         }]
     }
 
-    fn blended(items: Vec<Item>) -> Item {
-        Item::Blend {
-            mode: crate::scene::Blend::Multiply,
-            items,
-        }
-    }
-
     fn scene_of(items: &[Item]) -> Scene {
         Scene {
             width: SIDE,
@@ -1020,11 +1054,6 @@ mod tests {
                 },
             ),
             Change::between(
-                "blend",
-                vec![blended(vec![dot(20.0, 20.0, 20.0, 0xd02020)])],
-                vec![blended(vec![dot(23.0, 20.0, 20.0, 0xd02020)])],
-            ),
-            Change::between(
                 "shadows",
                 vec![],
                 vec![
@@ -1041,17 +1070,6 @@ mod tests {
                         color: Color::hex(0x01f0b1).with_opacity(0.4),
                     },
                 ],
-            ),
-            Change::within(
-                "blend in a clip",
-                spot,
-                Item::Clip {
-                    shape: Shape::rect(Rect::new(-8.0, -8.0, 80.0, 80.0)),
-                    items: vec![
-                        dot(10.0, 10.0, 20.0, 0x20d020),
-                        blended(vec![dot(20.0, 20.0, 20.0, 0xd02020)]),
-                    ],
-                },
             ),
         ];
         let mut wrong = Vec::new();
@@ -1135,6 +1153,109 @@ mod tests {
                 differs.is_some_and(|differs| differs <= SAMPLING_ROUNDING),
                 "{size} at {scale}: a channel differs by {differs:?}"
             );
+        }
+    }
+
+    #[test]
+    fn images_the_atlases_have_no_room_for_give_way_to_those_a_frame_shows() {
+        const ATLASES: u64 = 2;
+        const TILE: u32 = ATLAS_STEP;
+        let _turn = device_turn();
+        let linear = [vec![LINEAR]];
+        let Some(gpu) = GpuDevice::shared(false, None)
+            .ok()
+            .filter(|gpu| gpu.shares_images(&linear))
+        else {
+            eprintln!("skipped, no GPU to share images from");
+            return;
+        };
+        let mut renderer = GpuRenderer::create(
+            Arc::clone(&gpu),
+            SHARED_FORMAT,
+            (TILE, TILE),
+            ATLASES * u64::from(TILE) * u64::from(TILE),
+        );
+        let images: Vec<Image> = [0xff0000, 0x00ff00, 0x0000ff, 0xffff00]
+            .map(|rgb| {
+                let color = Color::hex(rgb);
+                let pixels = [color.r, color.g, color.b, 255].repeat((TILE * TILE) as usize);
+                Image::from_rgba(TILE, TILE, pixels).expect("an image")
+            })
+            .to_vec();
+        let shown = gpu
+            .shared_image((SIDE, SIDE), &linear)
+            .expect("a shared image");
+        let item = |image: &Image| Item::Image {
+            rect: Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32),
+            image: image.clone(),
+        };
+        let shows = |image: &Image| {
+            let drawn = image.premultiplied_rgba();
+            pixels(&shown, &[(32, 32)]) == [[drawn[2], drawn[1], drawn[0], 255]]
+        };
+        for image in images.iter().chain(&images).chain(&images[..2]) {
+            renderer
+                .present(&scene_of(&[item(image)]), 1.0, &shown, None)
+                .expect("a frame with an image");
+            assert!(shows(image));
+        }
+        let (last, others) = images.split_last().expect("images");
+        let mut scattered: Vec<Item> = others
+            .iter()
+            .map(|image| Item::Image {
+                rect: Rect::new(2.0 * SIDE as f32, 0.0, SIDE as f32, SIDE as f32),
+                image: image.clone(),
+            })
+            .collect();
+        scattered.push(item(last));
+        renderer
+            .present(&scene_of(&scattered), 1.0, &shown, None)
+            .expect("a frame with images off screen");
+        assert!(shows(last));
+        let all: Vec<Item> = images.iter().map(item).collect();
+        renderer
+            .present(&scene_of(&all), 1.0, &shown, None)
+            .expect("a frame with more images than there is room for");
+    }
+
+    #[test]
+    fn layered_colour_glyphs_show_the_same_on_the_gpu_and_the_cpu() {
+        let _turn = device_turn();
+        let linear = [vec![LINEAR]];
+        let Some(gpu) = GpuDevice::shared(false, None)
+            .ok()
+            .filter(|gpu| gpu.shares_images(&linear))
+        else {
+            eprintln!("skipped, no GPU to share images from");
+            return;
+        };
+        let font = crate::colr::tests::font();
+        let mut renderer = GpuRenderer::with_device(Arc::clone(&gpu), (SIDE, SIDE));
+        for scale in [1.0, 1.5] {
+            for glyph in crate::colr::tests::GLYPHS {
+                let run = crate::colr::tests::run(&font, glyph, 30.0);
+                let scene = scene_of(&[Item::Glyphs(run)]);
+                let side = crate::render::pixels(SIDE, scale);
+                let image = gpu
+                    .shared_image((side, side), &linear)
+                    .expect("a shared image");
+                renderer
+                    .present(&scene, scale, &image, None)
+                    .expect("a frame with a colour glyph");
+                let mut drawn = vec![0; (side * side * 4) as usize];
+                crate::cpu::CpuRenderer::new()
+                    .render_into(&scene, scale, &mut drawn)
+                    .expect("the same frame on the CPU");
+                for pixel in drawn.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+                let differs =
+                    furthest(&pixels(&image, &everywhere(side)), drawn.as_chunks::<4>().0);
+                assert!(
+                    differs.is_some_and(|differs| differs <= SAMPLING_ROUNDING),
+                    "glyph {glyph} at {scale}: a channel differs by {differs:?}"
+                );
+            }
         }
     }
 

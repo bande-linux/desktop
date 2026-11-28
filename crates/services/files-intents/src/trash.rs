@@ -14,7 +14,7 @@ use jiff::civil::DateTime;
 use crate::audience;
 use crate::change::{left_out, outermost, rows, trashing, what};
 use crate::intents::{self, DeleteTrash, File, Restore};
-use crate::reach::{Reached, Scope, no_file};
+use crate::reach::{Reached, Scope};
 use crate::store::{DOMAIN, Files, PLACE};
 use crate::tokens::{Identity, Seen};
 use crate::transfer::{Doing, Frozen, Stop, Taken, changed, name_of};
@@ -290,6 +290,11 @@ impl Perform<Files> for DeleteTrash {
             tr!("Trash"),
             tr!("This cannot be undone"),
         ));
+        let seen: Vec<Seen> = items
+            .iter()
+            .map(|(item, metadata)| Seen::new(item.path(), metadata.clone()))
+            .collect();
+        let files = owner.references(&seen)?;
         Ok(Plan {
             effects: vec![Effect::Critical],
             summary: trn!(
@@ -302,15 +307,9 @@ impl Perform<Files> for DeleteTrash {
             prepared: Erasing {
                 items: items
                     .into_iter()
-                    .map(|(item, metadata)| {
-                        let path = item.path();
-                        let identity = Identity::of(&metadata);
-                        let file = owner
-                            .references(&[Seen::new(path.clone(), metadata)])?
-                            .pop();
-                        Ok((path, identity, file.ok_or_else(no_file)?))
-                    })
-                    .collect::<Result<_, Refusal>>()?,
+                    .zip(files)
+                    .map(|((item, metadata), file)| (item.path(), Identity::of(&metadata), file))
+                    .collect(),
                 scope,
             },
         })

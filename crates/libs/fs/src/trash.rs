@@ -391,7 +391,8 @@ fn remove_tree(
         return Err(crossing_mounts());
     }
     let status = fstat(&directory)?;
-    if status.st_mode & 0o300 != 0o300 {
+    let opened_up = status.st_mode & 0o300 != 0o300;
+    if opened_up {
         let _ = fchmod(&directory, Mode::RWXU);
     }
     for entry in Dir::read_from(&directory)? {
@@ -411,7 +412,17 @@ fn remove_tree(
             pruning.removed = true;
         }
     }
-    match unlinkat(parent, name, AtFlags::REMOVEDIR) {
+    let removed = unlinkat(parent, name, AtFlags::REMOVEDIR);
+    if opened_up
+        && removed.is_err()
+        && let Err(error) = fchmod(&directory, Mode::from_raw_mode(status.st_mode & 0o7777))
+    {
+        tracing::warn!(
+            "cannot give {} its permissions back: {error}",
+            path.display()
+        );
+    }
+    match removed {
         Err(Errno::NOTEMPTY) if pruning.kept.iter().any(|kept| kept.starts_with(path)) => Ok(()),
         Err(Errno::NOTEMPTY) if (pruning.keeps)(path, Stamp::of_status(&status)) => {
             pruning.kept.push(path.to_path_buf());

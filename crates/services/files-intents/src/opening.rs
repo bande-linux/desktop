@@ -415,8 +415,9 @@ impl Files {
             .symlink_metadata()
             .is_ok_and(|now| Identity::of(&now) == Identity::of(new));
         if !placed {
-            rename_new(&held, temporary).map_err(failed)?;
+            let moved_back = rename_new(&held, temporary);
             restore_to(&item, &target.at.path).map_err(failed)?;
+            moved_back.map_err(failed)?;
             return Err(changed());
         }
         self.tokens.follow(target.file.token(), new)?;

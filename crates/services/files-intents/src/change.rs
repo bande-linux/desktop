@@ -398,6 +398,10 @@ impl Transfer {
         })?;
         if moved
             && let Some(item) = &subject.trashed
+            && item
+                .path()
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
             && let Err(error) = bande_fs::forget(item)
         {
             tracing::warn!("cannot remove the record of what was in the Trash: {error}");

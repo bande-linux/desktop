@@ -248,7 +248,7 @@ fn short_weekday(formats: &DateFormats, day: Weekday) -> String {
     formats.short_weekday(weekday_date(day))
 }
 
-fn repeat_text(formats: &DateFormats, days: Days) -> String {
+pub fn repeat_text(formats: &DateFormats, days: Days) -> String {
     match days {
         Days::ONCE => String::new(),
         Days::WEEKDAYS => tr!("Weekdays"),
@@ -260,6 +260,20 @@ fn repeat_text(formats: &DateFormats, days: Days) -> String {
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+pub fn day_text(formats: &DateFormats, day: Date) -> String {
+    day.to_zoned(TimeZone::UTC)
+        .map(|at| formats.date(&at, true))
+        .unwrap_or_default()
+}
+
+pub fn alarm_time(formats: &DateFormats, alarm: &Alarm) -> String {
+    MONDAY
+        .at(alarm.hour, alarm.minute, 0, 0)
+        .to_zoned(TimeZone::UTC)
+        .map(|at| clock_time(formats, &at))
+        .unwrap_or_default()
 }
 
 fn weekdays() -> impl Iterator<Item = Weekday> {
@@ -458,7 +472,10 @@ impl ClockView {
             (Some(Sheet::Alarm(alarm)), Field::Minute(value)) => {
                 alarm.minute = clamp(value, 59) as i8
             }
-            (Some(Sheet::Alarm(alarm)), Field::Day(day)) => alarm.days = alarm.days.toggled(day),
+            (Some(Sheet::Alarm(alarm)), Field::Day(day)) => {
+                alarm.days = alarm.days.toggled(day);
+                alarm.date = None;
+            }
             (Some(Sheet::Alarm(alarm)), Field::Label(text)) => alarm.label = text,
             (Some(Sheet::Alarm(alarm)), Field::Sound(index)) => {
                 alarm.sound = Sound::ALL
@@ -492,13 +509,8 @@ impl ClockView {
                 let length =
                     Duration::from_secs(draft.hours * 3600 + draft.minutes * 60 + draft.seconds);
                 if !length.is_zero() {
-                    self.changes.push(Change::NewTimer(Timer {
-                        id: 0,
-                        label: draft.label.trim().to_owned(),
-                        length,
-                        sound: draft.sound,
-                        state: TimerState::Idle,
-                    }));
+                    let timer = Timer::new(length, &draft.label, &draft.sound);
+                    self.changes.push(Change::NewTimer(timer));
                 }
             }
             (Sheet::City { chosen, .. }, "add") => {
@@ -622,7 +634,7 @@ impl ClockView {
                     .collect();
                 let later_days = days.split_off(4);
                 let send = sender(&self.intents);
-                let lines = vec![
+                let mut lines = vec![
                     FormLine::Row(
                         tr!("Time"),
                         boxed(Stack::new(
@@ -654,6 +666,10 @@ impl ClockView {
                         })),
                     ),
                 ];
+                if let Some(day) = alarm.date {
+                    let shown = boxed(Label::new(&day_text(&self.formats, day)));
+                    lines.insert(1, FormLine::Row(tr!("Date"), shown));
+                }
                 let title = match alarm.id {
                     0 => tr!("New Alarm"),
                     _ => tr!("Edit Alarm"),
@@ -769,13 +785,11 @@ impl ClockView {
         let lines = alarms
             .iter()
             .map(|alarm| {
-                let at = MONDAY
-                    .at(alarm.hour, alarm.minute, 0, 0)
-                    .to_zoned(TimeZone::UTC);
-                let time = at
-                    .map(|at| clock_time(&self.formats, &at))
-                    .unwrap_or_default();
-                let repeat = repeat_text(&self.formats, alarm.days);
+                let time = alarm_time(&self.formats, alarm);
+                let repeat = match alarm.date {
+                    Some(day) => day_text(&self.formats, day),
+                    None => repeat_text(&self.formats, alarm.days),
+                };
                 let snoozed = alarm.snoozed.map(|until| {
                     tr!(
                         "snoozed until {time}",
@@ -817,13 +831,8 @@ impl ClockView {
                 let send = sender(&self.intents);
                 let length = Duration::from_secs(*seconds);
                 boxed(Button::new(&length_name(length), move || {
-                    send(Intent::Change(Change::NewTimer(Timer {
-                        id: 0,
-                        label: String::new(),
-                        length,
-                        sound: DEFAULT_SOUND.to_owned(),
-                        state: TimerState::Idle,
-                    })))
+                    let timer = Timer::new(length, "", DEFAULT_SOUND);
+                    send(Intent::Change(Change::NewTimer(timer)))
                 }))
             })
             .collect();

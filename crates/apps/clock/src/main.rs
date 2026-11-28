@@ -1,19 +1,22 @@
+mod intents;
+
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, WindowId};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, WindowId};
 use bande_app_menu::Entry;
 use bande_clock::bus::{Bus, Summary, Waker};
 use bande_clock::deadline::{Deadline, Timeline};
-use bande_clock::model::{Clock, SNOOZE, TimerState, boot_now, state_file};
+use bande_clock::model::{Clock, TimerState, boot_now, new_id, state_file};
 use bande_clock::notice::{
     Notice, Notices, OPEN, REPEAT, Ring, SNOOZE as SNOOZE_ACTION, Subject, sound_name,
 };
 use bande_clock::ui::{Change, ClockView, Page, alarm_name, clock_time, timer_name};
 use bande_datetime::DateFormats;
 use bande_inbox::{Inbox, Outbox};
+use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::Appearance;
 use jiff::Timestamp;
@@ -134,30 +137,28 @@ impl ClockApp {
         let clock = &mut self.clock;
         match change {
             Change::SaveAlarm(mut alarm) => {
-                alarm.enabled = true;
-                alarm.snoozed = None;
+                alarm.turn(true, now, &self.zone);
                 if alarm.id == 0 {
-                    alarm.id = clock.new_id();
-                    clock.alarms.push(alarm);
+                    alarm.id = new_id();
+                    clock.add_alarm(alarm, now);
                 } else if let Some(saved) =
                     clock.alarms.iter_mut().find(|saved| saved.id == alarm.id)
                 {
+                    alarm.label_by_agent &= alarm.label == saved.label;
                     *saved = alarm;
+                    clock.checked = Some(now);
                 }
-                clock.checked = Some(now);
             }
             Change::DeleteAlarm(id) => clock.alarms.retain(|alarm| alarm.id != id),
             Change::EnableAlarm(id, on) => {
                 if let Some(alarm) = clock.alarms.iter_mut().find(|alarm| alarm.id == id) {
-                    alarm.enabled = on;
-                    alarm.snoozed = None;
+                    alarm.turn(on, now, &self.zone);
                 }
                 clock.checked = Some(now);
             }
             Change::NewTimer(mut timer) => {
-                timer.id = clock.new_id();
-                timer.start(boot);
-                clock.timers.insert(0, timer);
+                timer.id = new_id();
+                clock.start_timer(timer, boot);
             }
             Change::StartPause(id) => {
                 if let Some(timer) = clock.timers.iter_mut().find(|timer| timer.id == id) {
@@ -186,11 +187,60 @@ impl ClockApp {
         self.dirty = true;
     }
 
+    fn edit<T>(
+        &mut self,
+        cx: &mut Cx<Self>,
+        work: impl FnOnce(&mut intents::State) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        self.take_changes(cx);
+        if self.dirty {
+            self.settle(cx);
+        }
+        let mut state = intents::State {
+            clock: self.clock.clone(),
+            zone: self.zone.clone(),
+            sounding: self.ringing.iter().map(|ringing| ringing.subject).collect(),
+            silenced: Vec::new(),
+        };
+        let given = work(&mut state)?;
+        let changed = state.clock != self.clock;
+        if changed {
+            state
+                .clock
+                .save(&self.file)
+                .map_err(|error| intents::unsaved(&error))?;
+            self.clock = state.clock;
+        }
+        let silenced = !state.silenced.is_empty();
+        for subject in state.silenced {
+            self.silence(subject);
+        }
+        if changed || silenced {
+            self.settle(cx);
+        }
+        Ok(given)
+    }
+
+    fn silence(&mut self, subject: Subject) {
+        for ringing in self
+            .ringing
+            .extract_if(.., |ringing| ringing.subject == subject)
+        {
+            if let Some(id) = ringing.id {
+                self.notices.withdraw(id);
+            }
+        }
+        if self.ringing.is_empty() {
+            self.next_ring = None;
+        }
+    }
+
     fn check(&mut self) {
         let (now, boot) = (Timestamp::now(), boot_now());
+        self.dirty |= self.clock.keeps_running();
         let alarms = self.clock.take_due_alarms(now, &self.zone);
         let timers = self.clock.take_due_timers(boot);
-        self.dirty |= !alarms.is_empty() || !timers.is_empty() || self.clock.keeps_running();
+        self.dirty |= !alarms.is_empty() || !timers.is_empty();
         let time = clock_time(&self.formats, &now.to_zoned(self.zone.clone()));
         let rings = alarms
             .into_iter()
@@ -303,13 +353,8 @@ impl ClockApp {
                 let subject = self.ringing.remove(at).subject;
                 match (subject, action.as_str()) {
                     (Subject::Alarm(alarm), SNOOZE_ACTION) => {
-                        let until = Timestamp::now().checked_add(SNOOZE).ok();
-                        if let Some(alarm) =
-                            self.clock.alarms.iter_mut().find(|shown| shown.id == alarm)
-                        {
-                            alarm.snoozed = until;
-                            self.dirty = true;
-                        }
+                        self.clock.snooze(alarm, Timestamp::now());
+                        self.dirty = true;
                     }
                     (Subject::Timer(timer), REPEAT) => self.apply(Change::StartPause(timer)),
                     (subject, OPEN) => {
@@ -335,7 +380,7 @@ impl Program for ClockApp {
 
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let file = state_file();
-        let clock = Clock::load(&file);
+        let clock = intents::load_for_program(&file);
         let zones = Inbox::new()?;
         follow_zone(zones.outbox());
         let bus = cx
@@ -554,6 +599,10 @@ impl Program for ClockApp {
 
     fn runs_in_background() -> bool {
         Clock::load(&state_file()).keeps_running()
+    }
+
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        Some(intents::owner(main_loop))
     }
 }
 

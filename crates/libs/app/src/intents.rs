@@ -11,6 +11,7 @@ use rustix::event::{PollFd, PollFlags, poll};
 use zbus::blocking::Connection;
 
 use crate::instance::{Instance, Request};
+use crate::runner::BACKGROUND_FLAG;
 use crate::{Cx, Error, Program};
 
 const IDLE: Duration = Duration::from_secs(60);
@@ -83,6 +84,15 @@ impl<P: Program> MainLoop<P> {
             true => Ok(()),
             false => Err(busy()),
         }
+    }
+
+    /// Starts the program without a window when the process only serves intents, for one that now
+    /// has something to run in the background for.
+    pub fn run_in_background(&self) -> Result<(), Refusal> {
+        if self.running.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.launch(vec![BACKGROUND_FLAG.to_owned()])
     }
 }
 

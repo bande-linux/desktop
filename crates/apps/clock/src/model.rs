@@ -1,3 +1,5 @@
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -11,7 +13,15 @@ pub const PROGRAM: &str = "bande-clock";
 const STATE_FILE: &str = "clock.json";
 pub const LATE_LIMIT: SignedDuration = SignedDuration::from_hours(1);
 pub const SNOOZE: SignedDuration = SignedDuration::from_mins(9);
+const TRASH_KEPT: SignedDuration = SignedDuration::from_hours(24);
+const MOST_TRASHED: usize = 100;
+const RULE_DAYS: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 pub const DEFAULT_SOUND: &str = "mallet";
+
+pub fn new_id() -> u64 {
+    let drawn = RandomState::new().build_hasher().finish();
+    drawn.max(1)
+}
 
 pub fn boot_now() -> Duration {
     let now = clock_gettime(ClockId::Boottime);
@@ -49,6 +59,43 @@ impl Days {
     fn allows(self, day: Date) -> bool {
         !self.repeats() || self.has(day.weekday())
     }
+
+    pub fn from_rule(rule: &str) -> Option<Self> {
+        let (mut frequency, mut chosen) = (None, None);
+        for part in rule.to_ascii_uppercase().split(';') {
+            match part.split_once('=')? {
+                ("FREQ", word) if frequency.is_none() => frequency = Some(word.to_owned()),
+                ("BYDAY", words) if chosen.is_none() => {
+                    chosen = Some(words.split(',').try_fold(Self::ONCE, |days, word| {
+                        let day = RULE_DAYS.iter().position(|known| *known == word)?;
+                        Some(Self(days.0 | 1 << day))
+                    })?);
+                }
+                ("INTERVAL", "1") | ("WKST", _) => {}
+                _ => return None,
+            }
+        }
+        match (frequency?.as_str(), chosen) {
+            ("DAILY", chosen) => Some(chosen.unwrap_or(Self::EVERY_DAY)),
+            ("WEEKLY", chosen) => chosen,
+            _ => None,
+        }
+    }
+
+    pub fn rule(self) -> Option<String> {
+        if !self.repeats() {
+            return None;
+        }
+        if self == Self::EVERY_DAY {
+            return Some("FREQ=DAILY".to_owned());
+        }
+        let words: Vec<&str> = (0..)
+            .zip(RULE_DAYS)
+            .filter(|(day, _)| self.0 & 1 << day != 0)
+            .map(|(_, word)| word)
+            .collect();
+        Some(format!("FREQ=WEEKLY;BYDAY={}", words.join(",")))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +110,12 @@ pub struct Alarm {
     pub enabled: bool,
     #[serde(default)]
     pub snoozed: Option<Timestamp>,
+    #[serde(default)]
+    pub date: Option<Date>,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub label_by_agent: bool,
 }
 
 impl Alarm {
@@ -77,20 +130,38 @@ impl Alarm {
             snooze: true,
             enabled: true,
             snoozed: None,
+            date: None,
+            agent: None,
+            label_by_agent: false,
         }
     }
 
+    pub fn turn(&mut self, on: bool, now: Timestamp, zone: &TimeZone) {
+        self.enabled = on;
+        self.snoozed = None;
+        if on && self.next_after(now, zone).is_none() {
+            self.date = None;
+        }
+    }
+
+    pub fn drop_past_snooze(&mut self, now: Timestamp) {
+        self.snoozed = self.snoozed.filter(|until| *until > now);
+    }
+
+    fn rings_on(&self, day: Date, zone: &TimeZone) -> Option<Timestamp> {
+        let at = day.at(self.hour, self.minute, 0, 0);
+        Some(at.to_zoned(zone.clone()).ok()?.timestamp())
+    }
+
     pub fn next_after(&self, after: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+        if let Some(date) = self.date {
+            return self.rings_on(date, zone).filter(|at| *at > after);
+        }
         let today = after.to_zoned(zone.clone()).date();
         (0..=7)
             .filter_map(|offset| today.checked_add(Span::new().days(offset)).ok())
             .filter(|day| self.days.allows(*day))
-            .filter_map(|day| {
-                day.at(self.hour, self.minute, 0, 0)
-                    .to_zoned(zone.clone())
-                    .ok()
-            })
-            .map(|at| at.timestamp())
+            .filter_map(|day| self.rings_on(day, zone))
             .find(|at| *at > after)
     }
 
@@ -117,9 +188,21 @@ pub struct Timer {
     pub length: Duration,
     pub sound: String,
     pub state: TimerState,
+    pub agent: Option<String>,
 }
 
 impl Timer {
+    pub fn new(length: Duration, label: &str, sound: &str) -> Self {
+        Self {
+            id: 0,
+            label: label.trim().to_owned(),
+            length,
+            sound: sound.to_owned(),
+            state: TimerState::Idle,
+            agent: None,
+        }
+    }
+
     pub fn left(&self, boot: Duration) -> Duration {
         match self.state {
             TimerState::Idle => self.length,
@@ -193,6 +276,14 @@ struct SavedTimer {
     seconds: u64,
     sound: String,
     state: SavedState,
+    #[serde(default)]
+    agent: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Trashed {
+    alarm: Alarm,
+    at: Timestamp,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,7 +292,8 @@ struct Saved {
     timers: Vec<SavedTimer>,
     cities: Vec<String>,
     checked: Option<Timestamp>,
-    next_id: u64,
+    #[serde(default)]
+    trashed: Vec<Trashed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,7 +309,7 @@ pub struct Clock {
     pub cities: Vec<String>,
     pub stopwatch: Stopwatch,
     pub checked: Option<Timestamp>,
-    next_id: u64,
+    trashed: Vec<Trashed>,
 }
 
 fn wall_to_boot(at: Timestamp, now: Timestamp, boot: Duration) -> Duration {
@@ -257,6 +349,7 @@ impl Clock {
                 label: timer.label,
                 length: Duration::from_secs(timer.seconds),
                 sound: timer.sound,
+                agent: timer.agent,
                 state: match timer.state {
                     SavedState::Idle => TimerState::Idle,
                     SavedState::Running { ends } => TimerState::Running {
@@ -274,7 +367,7 @@ impl Clock {
             cities: saved.cities,
             stopwatch: Stopwatch::default(),
             checked: saved.checked,
-            next_id: saved.next_id,
+            trashed: saved.trashed,
         }
     }
 
@@ -290,6 +383,7 @@ impl Clock {
                     label: timer.label.clone(),
                     seconds: timer.length.as_secs(),
                     sound: timer.sound.clone(),
+                    agent: timer.agent.clone(),
                     state: match timer.state {
                         TimerState::Idle => SavedState::Idle,
                         TimerState::Running { ends } => SavedState::Running {
@@ -303,15 +397,66 @@ impl Clock {
                 .collect(),
             cities: self.cities.clone(),
             checked: self.checked,
-            next_id: self.next_id,
+            trashed: self.trashed.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&saved).map_err(std::io::Error::other)?;
         bande_xdg::replace_file(file, bytes)
     }
 
-    pub fn new_id(&mut self) -> u64 {
-        self.next_id += 1;
-        self.next_id
+    pub fn add_alarm(&mut self, alarm: Alarm, now: Timestamp) {
+        self.alarms.push(alarm);
+        self.checked = Some(now);
+    }
+
+    pub fn start_timer(&mut self, mut timer: Timer, boot: Duration) {
+        timer.start(boot);
+        self.timers.insert(0, timer);
+    }
+
+    pub fn alarm(&self, id: u64) -> Option<&Alarm> {
+        self.alarms.iter().find(|alarm| alarm.id == id)
+    }
+
+    pub fn timer(&self, id: u64) -> Option<&Timer> {
+        self.timers.iter().find(|timer| timer.id == id)
+    }
+
+    pub fn trashed(&self, id: u64, now: Timestamp) -> Option<&Alarm> {
+        self.trashed
+            .iter()
+            .filter(|trashed| now.duration_since(trashed.at) < TRASH_KEPT)
+            .map(|trashed| &trashed.alarm)
+            .find(|alarm| alarm.id == id)
+    }
+
+    pub fn trash(&mut self, id: u64, now: Timestamp) {
+        let Some(at) = self.alarms.iter().position(|alarm| alarm.id == id) else {
+            return;
+        };
+        let alarm = self.alarms.remove(at);
+        self.trashed
+            .retain(|trashed| now.duration_since(trashed.at) < TRASH_KEPT);
+        self.trashed.insert(0, Trashed { alarm, at: now });
+        self.trashed.truncate(MOST_TRASHED);
+    }
+
+    pub fn snooze(&mut self, id: u64, now: Timestamp) {
+        if let Some(alarm) = self.alarms.iter_mut().find(|alarm| alarm.id == id) {
+            alarm.snoozed = now.checked_add(SNOOZE).ok();
+        }
+    }
+
+    pub fn restore(&mut self, id: u64, now: Timestamp) {
+        let Some(at) = self
+            .trashed
+            .iter()
+            .position(|trashed| trashed.alarm.id == id)
+        else {
+            return;
+        };
+        let mut alarm = self.trashed.remove(at).alarm;
+        alarm.drop_past_snooze(now);
+        self.add_alarm(alarm, now);
     }
 
     pub fn keeps_running(&self) -> bool {
@@ -334,7 +479,8 @@ impl Clock {
                 && alarm
                     .next_after(from.min(now), zone)
                     .is_some_and(|at| at <= now);
-            if rings && !alarm.days.repeats() {
+            let passed = alarm.date.is_some() && !rings && alarm.next_after(now, zone).is_none();
+            if passed || rings && !alarm.days.repeats() {
                 alarm.enabled = false;
             }
             if rings || snoozed.is_some_and(|at| at >= late) {

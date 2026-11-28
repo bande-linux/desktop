@@ -43,27 +43,27 @@ struct Runner<P: Program> {
     sources: RefCell<Vec<Source>>,
 }
 
-const BACKGROUND_FLAG: &str = "--background";
+pub(crate) const BACKGROUND_FLAG: &str = "--background";
 const NO_WINDOW_FLAG: &str = "--no-window";
 const INTENTS_FLAG: &str = "--intents";
+
+fn take_flag(arguments: &mut Vec<String>, flag: &str) -> bool {
+    let given = arguments.len();
+    arguments.retain(|argument| argument != flag);
+    arguments.len() < given
+}
 
 pub(crate) fn run<P: Program>(
     info: &'static Info,
     mut arguments: Vec<String>,
     display: Option<UnixStream>,
 ) -> Result<(), Error> {
-    let given = arguments.len();
-    arguments.retain(|argument| argument != BACKGROUND_FLAG);
-    let background = arguments.len() < given;
+    let mut background = take_flag(&mut arguments, BACKGROUND_FLAG);
     if background && !P::runs_in_background() {
         return Ok(());
     }
-    let given = arguments.len();
-    arguments.retain(|argument| argument != NO_WINDOW_FLAG);
-    let windowless = arguments.len() < given;
-    let given = arguments.len();
-    arguments.retain(|argument| argument != INTENTS_FLAG);
-    let serves_only = arguments.len() < given;
+    let windowless = take_flag(&mut arguments, NO_WINDOW_FLAG);
+    let serves_only = take_flag(&mut arguments, INTENTS_FLAG);
     if !background && !windowless && !serves_only {
         TextSystem::preload();
     }
@@ -113,7 +113,10 @@ pub(crate) fn run<P: Program>(
         }
         arguments = request.arguments;
         activation = request.token;
-        TextSystem::preload();
+        background = take_flag(&mut arguments, BACKGROUND_FLAG);
+        if !background {
+            TextSystem::preload();
+        }
     }
     if let Some(intents) = &intents {
         intents.begin();
@@ -680,6 +683,9 @@ impl<P: Program> Runner<P> {
     }
 
     fn activated(&mut self, request: Request) {
+        if request.arguments == [BACKGROUND_FLAG] {
+            return;
+        }
         self.cx.resume.touch();
         self.cx.activation = request.token;
         self.cx.raised = false;

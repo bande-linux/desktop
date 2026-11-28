@@ -122,7 +122,9 @@ impl Store for Files {
 
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
         if let Some(trash) = undo.arguments::<intents::Trash>() {
-            let left = self.those(trash.files.0, |file| file.trashed.is_none())?;
+            let left = self.those(trash.files.0, |file| {
+                file.trashed.is_none() && !bande_fs::is_partial(&file.at.name.to_string_lossy())
+            })?;
             return match left.is_empty() {
                 true => Ok(None),
                 false => {

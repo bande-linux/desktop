@@ -190,27 +190,32 @@ impl Files {
         let mut made: Option<Ref<File>> = None;
         let outcome = self.run(task, doing, |landing| {
             let name = landing.target.file_name().unwrap_or_default();
-            let path = folder.path.join(name);
             self.check_agent(&landing.staged, name, doing.scope)?;
-            if landing.target.symlink_metadata().is_ok() {
-                return Ok(());
-            }
-            match &made {
-                Some(made) => self.tokens.place(made.token(), &path)?,
-                None => {
-                    let metadata = identity_at(&landing.staged)?;
-                    let file = Ref::new(&self.tokens.reserve(&metadata, &path)?);
-                    if let Some(undo) = undo {
-                        doing.keep(undo(&file)?)?;
-                    }
-                    made = Some(file);
+            if made.is_none() {
+                let staged = landing.staged.file_name().unwrap_or_default();
+                let metadata = identity_at(&landing.staged)?;
+                let file = Ref::new(&self.tokens.reserve(&metadata, &folder.path.join(staged))?);
+                if let Some(undo) = undo {
+                    doing.keep(undo(&file)?)?;
                 }
+                made = Some(file);
             }
             Ok(())
         });
         let kept = made.is_some() && undo.is_some();
         match (outcome, made) {
             (Ok(outcome), Some(file)) if !outcome.changes.is_empty() => {
+                let landed = outcome.changes.iter().find_map(|change| match change {
+                    bande_fs::Change::Created(path) | bande_fs::Change::Moved { to: path, .. } => {
+                        path.file_name()
+                    }
+                    bande_fs::Change::Trashed(_) => None,
+                });
+                if let Some(name) = landed {
+                    self.tokens
+                        .place(file.token(), &folder.path.join(name))
+                        .map_err(Stop::All)?;
+                }
                 if let Some(refusal) = Self::failure(&outcome) {
                     tracing::warn!("what was made may not be whole on disk yet: {refusal}");
                 }

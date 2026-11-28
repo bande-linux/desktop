@@ -158,7 +158,7 @@ fn hold(base: &File, base_path: &Path, path: &Path, resolve: ResolveFlags) -> io
     })
 }
 
-fn is_hidden(path: &Path) -> bool {
+pub fn is_hidden(path: &Path) -> bool {
     path.components()
         .any(|part| bande_fs::is_hidden(&part.as_os_str().to_string_lossy()))
 }
@@ -317,7 +317,11 @@ impl Files {
         if reached.container.as_deref() == Some(&reached.at.path) || reached.at.name.is_empty() {
             return Err(no_file());
         }
-        self.check_agent(&reached.at.held(), &reached.at.name, scope)?;
+        let name = match &reached.trashed {
+            Some(item) => item.original.file_name().unwrap_or_default(),
+            None => &reached.at.name,
+        };
+        self.check_agent(&reached.at.held(), name, scope)?;
         if scope.is_agent()
             && reached.trashed.is_none()
             && !bande_fs::suits_folder(reached.at.parent())

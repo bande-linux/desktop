@@ -40,7 +40,8 @@ const XZ_PRESET: u32 = 6;
 const SEVEN_ZIP_UNIX: u32 = 0x8000;
 const MODE_TYPE: u32 = 0o170_000;
 const MODE_LINK: u32 = 0o120_000;
-const MOST_SCANNED: u64 = 4 << 30;
+/// How much of a tar archive [`list_archive`] reads when it is not to read it all.
+pub const MOST_SCANNED: u64 = 4 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -132,14 +133,16 @@ pub struct Contents {
 
 pub fn archive_contents(path: &Path, most: u64) -> Option<Contents> {
     let format = Format::of(path)?;
-    list_archive(File::open(path).ok()?, format, most, |_, _| {})
+    list_archive(File::open(path).ok()?, format, most, u64::MAX, |_, _| {})
 }
 
 /// Counts what is in the archive `file`, with `each` told the name and size of at most `most` items.
+/// Nothing is counted of a tar archive with more than `scanned` bytes before its last item read.
 pub fn list_archive(
     file: File,
     format: Format,
     most: u64,
+    scanned: u64,
     mut each: impl FnMut(&str, u64),
 ) -> Option<Contents> {
     let file = BufReader::new(file);
@@ -165,7 +168,7 @@ pub fn list_archive(
         }
         format if format.single() => contents.items = 1,
         format => {
-            let mut tar = tar::Archive::new(format.decoder(file).ok()?.take(MOST_SCANNED));
+            let mut tar = tar::Archive::new(format.decoder(file).ok()?.take(scanned));
             for entry in tar.entries().ok()?.take(most as usize) {
                 let entry = entry.ok()?;
                 let size = entry.header().size().unwrap_or(0);
@@ -649,8 +652,8 @@ impl Worker {
             )
             .and_then(|()| Ok(anchor.settle()?));
         match unpacked {
-            Ok(()) => self.land_whole(staging, anchor, folder, |worker, taken| {
-                worker.resolve(archive, taken)
+            Ok(()) => self.land_whole(staging.clone(), anchor, folder, |worker, taken| {
+                worker.resolve(&staging, taken)
             }),
             Err(stop) => {
                 let _ = remove_all(&staging);

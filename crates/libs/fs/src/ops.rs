@@ -29,8 +29,8 @@ use crate::naming::{alias_name, duplicate_name, keep_both_name, untitled_folder}
 use crate::partial::{Anchor, partial_path};
 use crate::trash::{Trash, TrashItem, erase, forget, remove_all, restore_to};
 pub use archive::{
-    Contents, Format, Refusal, archive_contents, archive_path, can_extract, list_archive,
-    split_archive,
+    Contents, Format, MOST_SCANNED, Refusal, archive_contents, archive_path, can_extract,
+    list_archive, split_archive,
 };
 use spot::open_folder;
 pub(crate) use spot::{Item, Spot, children};
@@ -1230,8 +1230,8 @@ impl Worker {
         let staged = partial_path(folder.parent().unwrap_or(Path::new("/")));
         let made = fs::create_dir(&staged).and_then(|()| Anchor::folder(&staged));
         match made {
-            Ok(anchor) => self.land_whole(staged, anchor, folder, |worker, taken| {
-                worker.resolve(folder, taken)
+            Ok(anchor) => self.land_whole(staged.clone(), anchor, folder, |worker, taken| {
+                worker.resolve(&staged, taken)
             }),
             Err(error) => {
                 self.trouble(folder, error)?;

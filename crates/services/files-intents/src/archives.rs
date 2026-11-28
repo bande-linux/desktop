@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use bande_fs::{Task, archive_path, list_archive, split_archive};
+use bande_fs::{MOST_SCANNED, Task, archive_path, list_archive, split_archive};
 use bande_intents::{
     Describe, Done, Intent, Job, Limits, List, Perform, Plan, Ref, Refs, Refusal, Row, RowKind,
     Text, Thing, Unit, Wanted, Words,
@@ -115,7 +115,7 @@ impl Describe<Archive> for Files {
         {
             true => {
                 let file = opened(&reached.at, OFlags::NONBLOCK)?;
-                list_archive(file, format, MOST_READ, |name, _| {
+                list_archive(file, format, MOST_READ, MOST_SCANNED, |name, _| {
                     if names.len() < MOST_NAMED {
                         names.push(Text::from(name));
                     }

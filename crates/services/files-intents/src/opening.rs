@@ -16,7 +16,7 @@ use rustix::io::Errno;
 use crate::audience;
 use crate::change::{check, ended, what};
 use crate::intents::{self, ComputeUsage, File, Reveal, Usage};
-use crate::reach::{Held, Reached, Scope, no_file, not_for_agents};
+use crate::reach::{Held, Reached, Scope, is_hidden, no_file, not_for_agents};
 use crate::store::{DOMAIN, Files};
 use crate::tokens::{Identity, Seen};
 use crate::transfer::{Doing, Frozen, Taken, changed};
@@ -233,8 +233,10 @@ impl Perform<Files> for ComputeUsage {
     ) -> Result<Done<ComputedList<Usage>>, Refusal> {
         let folder = owner.folder_to_read(Some(&plan.folder.file), &plan.scope)?;
         let itself = folder.at.itself();
+        let agent = plan.scope.limits.agent().is_some();
+        let listed = |path: &Path| !agent || !is_hidden(path.strip_prefix(&itself).unwrap_or(path));
         let mut found = Vec::new();
-        for (path, bytes) in usage(&itself, plan.depth, LISTED) {
+        for (path, bytes) in usage(&itself, plan.depth, LISTED, listed) {
             let below = path.strip_prefix(&itself).map_err(failed)?;
             if let Ok(metadata) = path.symlink_metadata() {
                 found.push((Seen::new(folder.at.path.join(below), metadata), bytes));

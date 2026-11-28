@@ -7,7 +7,7 @@ use std::rc::Rc;
 use zip::ZipArchive;
 
 use crate::listing::is_hidden;
-use crate::ops::{Format, Item, Spot, children, list_archive};
+use crate::ops::{Format, Item, MOST_SCANNED, Spot, children, list_archive};
 
 const HEAD: u64 = 64 << 10;
 const LARGEST_PART: u64 = 1 << 20;
@@ -173,7 +173,7 @@ fn suits_package(file: File, form: Form) -> bool {
 
 fn suits_archive(file: File, format: Format) -> bool {
     let mut suits = true;
-    let listed = list_archive(file, format, MOST_ARCHIVED, |name, _| {
+    let listed = list_archive(file, format, MOST_ARCHIVED, MOST_SCANNED, |name, _| {
         let name = name.trim_start_matches("./");
         let is_folder = name.is_empty() || name.ends_with('/');
         let path = Path::new(name.trim_end_matches('/'));

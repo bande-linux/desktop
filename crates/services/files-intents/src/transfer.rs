@@ -192,6 +192,9 @@ impl Files {
             let name = landing.target.file_name().unwrap_or_default();
             let path = folder.path.join(name);
             self.check_agent(&landing.staged, name, doing.scope)?;
+            if landing.target.symlink_metadata().is_ok() {
+                return Ok(());
+            }
             match &made {
                 Some(made) => self.tokens.place(made.token(), &path)?,
                 None => {

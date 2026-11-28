@@ -122,6 +122,8 @@ Paths are under `crates/`.
 | `libs/intents/src/receipts.rs` | Durability: a job cut short, also inside a character, is undone by the steps that were kept whole. |
 | `libs/app/tests/intents.rs` | An app serves its intents without a window and then opens one. |
 | `services/settings-intents/tests/settings.rs` | `bande settings set` and `bande undo` after the owner restarted; the owners' harness: killed at every step, a state folder it cannot write, another program's plan, limits, a sandboxed caller. |
+| `services/files-intents/tests/files.rs` | Files as intents: files moved, copied, renamed and trashed, and every undo keeps what there is; an archive made and expanded into one folder without hidden items, launchers or the right to run; the owners' harness. |
+| `libs/fs/src/suitable.rs` `what_could_run_does_not_suit_whatever_it_is_called` | Security boundary: what an agent may make or change is judged by content and name, so scripts, misnamed programs, hidden and tool-read files, a document that is not one and links are refused, and a folder under version control is not for agents. |
 | `shell/launcher/tests/offers.rs` | An intent run from a row in Search, its notice and Undo. |
 | `shell/launcher/src/model.rs` `late_offers_go_below_what_is_shown` | Regression: Search never waits for owners, and late offers move nothing. |
 | `apps/settings/tests/settings.rs` | Settings: a setting found by search and changed from the keyboard is written to `config.kdl` through `org.bande.Config`, as is the one Automatic updates choice; search finds each moved setting in the pane it now lives in (Night Light's switch while its other settings are hidden), Passwords, Mouse and Trackpad are panes of their own whatever is connected. |

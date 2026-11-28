@@ -41,12 +41,18 @@ pub fn tally(root: &Path, skip: &[&Path], most: usize) -> Tally {
     tally
 }
 
-/// The items at most `depth` folders below `root` that take the most, at most `most` of them.
-pub fn usage(root: &Path, depth: usize, most: usize) -> Vec<(PathBuf, u64)> {
+/// The items at most `depth` folders below `root` that take the most, at most `most` of those
+/// `listed` takes.
+pub fn usage(
+    root: &Path,
+    depth: usize,
+    most: usize,
+    listed: impl Fn(&Path) -> bool,
+) -> Vec<(PathBuf, u64)> {
     let mut tally = Tally::default();
     if let Ok(top) = fs::symlink_metadata(root) {
         measure(root, top.dev(), &[], 0, &mut |path, level, bytes, _| {
-            if level <= depth {
+            if level <= depth && listed(path) {
                 tally.add(most, path, bytes);
             }
         });

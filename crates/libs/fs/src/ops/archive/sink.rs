@@ -296,18 +296,18 @@ impl Sink {
         mode: Option<u32>,
         modified: Option<SystemTime>,
     ) -> io::Result<()> {
+        if let Some(origin) = &self.origin {
+            match fsetxattr(file, ORIGIN, origin, XattrFlags::empty()) {
+                Ok(()) | Err(Errno::NOTSUP) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         if let Some(mode) = mode {
             let kept = match self.unpacking {
                 Unpacking::Whole => mode & KEPT_MODE,
                 Unpacking::Plain => mode & KEPT_MODE & !EXECUTE,
             };
             file.set_permissions(Permissions::from_mode(kept))?;
-        }
-        if let Some(origin) = &self.origin {
-            match fsetxattr(file, ORIGIN, origin, XattrFlags::empty()) {
-                Ok(()) | Err(Errno::NOTSUP) => {}
-                Err(error) => return Err(error.into()),
-            }
         }
         if let Some(modified) = modified {
             file.set_modified(modified)?;

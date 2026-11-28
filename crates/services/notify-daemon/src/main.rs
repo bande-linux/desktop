@@ -35,7 +35,10 @@ fn main() -> ExitCode {
     let notices = Arc::new(OnceLock::new());
     let server = Connection::session().and_then(|connection| {
         let center = Connection::session()?;
-        let serving = intents(Arc::clone(&notices)).serve(&center)?;
+        let serving = intents(Arc::clone(&notices))
+            .serve(&center)
+            .inspect_err(|error| tracing::warn!("cannot serve the notifications intents: {error}"))
+            .ok();
         let server = match remembered {
             Some(file) => NotificationServer::start_remembering(&connection, &center, file),
             None => NotificationServer::start(&connection, &center),

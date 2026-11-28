@@ -123,7 +123,7 @@ fn compositor_gone(error: &(dyn Error + 'static)) -> bool {
 
 type Served = (
     zbus::blocking::Connection,
-    Serving,
+    Option<Serving>,
     Receiver<Contents>,
     UnixStream,
 );
@@ -141,7 +141,10 @@ fn serve_history(history: &Shared) -> Result<Served, Box<dyn Error>> {
     let bus = zbus::blocking::connection::Builder::session()?
         .serve_at(OBJECT_PATH, pasting)?
         .build()?;
-    let serving = owner.serve(&bus)?;
+    let serving = owner
+        .serve(&bus)
+        .inspect_err(|error| tracing::warn!("cannot serve the clipboard intents: {error}"))
+        .ok();
     bus.request_name(BUS_NAME)?;
     Ok((bus, serving, pasted, woken))
 }
@@ -201,9 +204,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .inspect_err(|error| tracing::warn!("cannot offer the clipboard history: {error}"))
         .ok();
     let (bus, _serving, pasted, woken) = match served {
-        Some((bus, serving, pasted, woken)) => {
-            (Some(bus), Some(serving), Some(pasted), Some(woken))
-        }
+        Some((bus, serving, pasted, woken)) => (Some(bus), serving, Some(pasted), Some(woken)),
         None => (None, None, None, None),
     };
 

@@ -408,13 +408,16 @@ impl Perform<Delivered> for Create {
             body: create.body.map(|body| body.0).unwrap_or_default(),
             ..bande_notify::Notification::default()
         });
+        let shown: Vec<u32> = owner
+            .notices
+            .notifications()
+            .iter()
+            .map(|(notification, _)| notification.id)
+            .collect();
+        if !shown.contains(&id) {
+            return Ok(Done::new(()));
+        }
         if let Some(agent) = agent {
-            let shown: Vec<u32> = owner
-                .notices
-                .notifications()
-                .iter()
-                .map(|(notification, _)| notification.id)
-                .collect();
             let mut made_by = owner.made_by();
             made_by.retain(|id, _| shown.contains(id));
             made_by.insert(id, agent);

@@ -130,8 +130,7 @@ impl ClipboardHistory {
     ) -> zbus::fdo::Result<String> {
         from_screen_sharing(&header, connection).await?;
         Ok(lock(&self.history)
-            .entries()
-            .first()
+            .current()
             .and_then(|entry| text_of(&entry.contents))
             .unwrap_or_default())
     }

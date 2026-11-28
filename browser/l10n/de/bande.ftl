@@ -32,6 +32,11 @@ bande-private-address = Adresse eingeben
 bande-private-address-button =
     .title = Adresse eingeben
 
+bande-appmenu-page =
+    .label = Seite
+bande-download-finished = Download abgeschlossen
+bande-download-finished-private = Ein Download in einem privaten Fenster ist abgeschlossen
+
 bande-rights-title = Ihre Rechte
 bande-rights-licence = { -brand-product-name } ist freie Software auf Grundlage des Quellcodes von Mozilla Firefox. Der größte Teil davon steht unter der Mozilla Public License 2.0. Die vollständige Liste der Lizenzen finden Sie unter <a data-l10n-name="licence">about:license</a>, den Quellcode unserer Änderungen unter <a data-l10n-name="source">github.com/bande-linux/desktop</a>.
 bande-rights-use = Sie dürfen sie nach diesen Lizenzen verwenden, weitergeben und ändern. Sie wird ohne jede Gewährleistung bereitgestellt.

@@ -1,0 +1,163 @@
+Description: Gather Print, Save Page, Find, Translate and Zoom in a Page submenu, so the app menu stays short
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-28
+
+--- a/browser/base/content/appmenu-viewcache.inc.xhtml
++++ b/browser/base/content/appmenu-viewcache.inc.xhtml
+@@ -110,50 +110,11 @@
+                      hidden="true"
+                      />
+       <toolbarseparator/>
+-      <toolbarbutton id="appMenu-print-button2"
+-                     class="subviewbutton"
+-                     data-l10n-id="appmenuitem-print"
+-                     key="printKb"
+-                     command="cmd_print"
+-                     />
+-      <toolbarbutton id="appMenu-save-file-button2"
+-                     class="subviewbutton"
+-                     data-l10n-id="appmenuitem-save-page"
+-                     key="key_savePage"
+-                     command="Browser:SavePage"/>
+-      <toolbarbutton id="appMenu-find-button2"
+-                     class="subviewbutton"
+-                     data-l10n-id="appmenuitem-find-in-page"
+-                     key="key_find"
+-                     command="cmd_find"/>
+-      <toolbarbutton id="appMenu-translate-button"
+-                     class="subviewbutton"
+-                     data-l10n-id="appmenuitem-translate"
+-                     command="cmd_translate"/>
+-      <toolbaritem id="appMenu-zoom-controls" class="subviewbutton toolbaritem-combined-buttons" closemenu="none">
+-        <label class="toolbarbutton-text" data-l10n-id="appmenuitem-zoom"/>
+-        <toolbarbutton id="appMenu-zoomReduce-button2"
+-                       class="subviewbutton subviewbutton-iconic"
+-                       command="cmd_fullZoomReduce"
+-                       data-l10n-id="appmenuitem-zoom-reduce"
+-                       tooltip="dynamic-shortcut-tooltip"/>
+-        <toolbarbutton id="appMenu-zoomReset-button2"
+-                       class="subviewbutton"
+-                       command="cmd_fullZoomReset"
+-                       tooltip="dynamic-shortcut-tooltip"/>
+-        <toolbarbutton id="appMenu-zoomEnlarge-button2"
+-                       class="subviewbutton subviewbutton-iconic"
+-                       command="cmd_fullZoomEnlarge"
+-                       data-l10n-id="appmenuitem-zoom-enlarge"
+-                       tooltip="dynamic-shortcut-tooltip"/>
+-        <toolbarbutton id="appMenu-fullscreen-button2"
+-                       class="subviewbutton subviewbutton-iconic"
+-                       data-l10n-id="appmenuitem-fullscreen"
+-                       type="checkbox"
+-                       tooltip="dynamic-shortcut-tooltip">
+-           <observes element="View:FullScreen" attribute="checked"/>
+-        </toolbarbutton>
+-      </toolbaritem>
++      <toolbarbutton id="appMenu-page-button"
++                     class="subviewbutton subviewbutton-nav"
++                     data-l10n-id="bande-appmenu-page"
++                     closemenu="none"
++                     />
+       <toolbarseparator/>
+       <toolbarbutton id="appMenu-settings-button"
+                      class="subviewbutton"
+@@ -262,6 +223,55 @@
+                class="subview-subheader"
+                data-l10n-id="appmenu-other-profiles" />
+       <vbox id="profiles-list"></vbox>
++    </vbox>
++  </panelview>
++
++  <panelview id="appMenu-pageView" class="PanelUI-subView">
++    <vbox class="panel-subview-body">
++        <toolbarbutton id="appMenu-print-button2"
++                       class="subviewbutton"
++                       data-l10n-id="appmenuitem-print"
++                       key="printKb"
++                       command="cmd_print"
++                       />
++        <toolbarbutton id="appMenu-save-file-button2"
++                       class="subviewbutton"
++                       data-l10n-id="appmenuitem-save-page"
++                       key="key_savePage"
++                       command="Browser:SavePage"/>
++        <toolbarbutton id="appMenu-find-button2"
++                       class="subviewbutton"
++                       data-l10n-id="appmenuitem-find-in-page"
++                       key="key_find"
++                       command="cmd_find"/>
++        <toolbarbutton id="appMenu-translate-button"
++                       class="subviewbutton"
++                       data-l10n-id="appmenuitem-translate"
++                       command="cmd_translate"/>
++        <toolbaritem id="appMenu-zoom-controls" class="subviewbutton toolbaritem-combined-buttons" closemenu="none">
++          <label class="toolbarbutton-text" data-l10n-id="appmenuitem-zoom"/>
++          <toolbarbutton id="appMenu-zoomReduce-button2"
++                         class="subviewbutton subviewbutton-iconic"
++                         command="cmd_fullZoomReduce"
++                         data-l10n-id="appmenuitem-zoom-reduce"
++                         tooltip="dynamic-shortcut-tooltip"/>
++          <toolbarbutton id="appMenu-zoomReset-button2"
++                         class="subviewbutton"
++                         command="cmd_fullZoomReset"
++                         tooltip="dynamic-shortcut-tooltip"/>
++          <toolbarbutton id="appMenu-zoomEnlarge-button2"
++                         class="subviewbutton subviewbutton-iconic"
++                         command="cmd_fullZoomEnlarge"
++                         data-l10n-id="appmenuitem-zoom-enlarge"
++                         tooltip="dynamic-shortcut-tooltip"/>
++          <toolbarbutton id="appMenu-fullscreen-button2"
++                         class="subviewbutton subviewbutton-iconic"
++                         data-l10n-id="appmenuitem-fullscreen"
++                         type="checkbox"
++                         tooltip="dynamic-shortcut-tooltip">
++             <observes element="View:FullScreen" attribute="checked"/>
++          </toolbarbutton>
++        </toolbaritem>
+     </vbox>
+   </panelview>
+ 
+--- a/browser/components/customizableui/content/panelUI.js
++++ b/browser/components/customizableui/content/panelUI.js
+@@ -195,6 +195,10 @@
+       "appMenu-libraryView"
+     ).addEventListener("command", this._onLibraryCommand);
+     this.mainView.addEventListener("command", this);
++    PanelMultiView.getViewNode(document, "appMenu-pageView").addEventListener(
++      "command",
++      this
++    );
+     this.mainView.addEventListener("ViewShowing", this._onMainViewShow);
+     this._eventListenersAdded = true;
+   },
+@@ -211,6 +215,10 @@
+       "appMenu-libraryView"
+     ).removeEventListener("command", this._onLibraryCommand);
+     this.mainView.removeEventListener("command", this);
++    PanelMultiView.getViewNode(
++      document,
++      "appMenu-pageView"
++    ).removeEventListener("command", this);
+     this._eventListenersAdded = false;
+   },
+ 
+@@ -419,6 +427,9 @@
+       case "appMenu-bookmarks-button":
+         BookmarkingUI.showSubView(target);
+         break;
++      case "appMenu-page-button":
++        this.showSubView("appMenu-pageView", target);
++        break;
+       case "appMenu-history-button":
+         this.showSubView("PanelUI-history", target);
+         break;
+--- a/browser/base/content/browser.xhtml
++++ b/browser/base/content/browser.xhtml
+@@ -57,6 +57,7 @@
+   <link rel="localization" href="branding/brand.ftl"/>
+   <link rel="localization" href="browser/allTabsMenu.ftl"/>
+   <link rel="localization" href="browser/appmenu.ftl"/>
++  <link rel="localization" href="browser/bande.ftl"/>
+   <link rel="localization" href="browser/browser.ftl"/>
+   <link rel="localization" href="browser/browserContext.ftl"/>
+   <link rel="localization" href="browser/browserSets.ftl"/>

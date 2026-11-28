@@ -32,6 +32,11 @@ bande-private-address = Ange adress
 bande-private-address-button =
     .title = Ange adress
 
+bande-appmenu-page =
+    .label = Sida
+bande-download-finished = Hämtningen är klar
+bande-download-finished-private = En hämtning i ett privat fönster är klar
+
 bande-rights-title = Dina rättigheter
 bande-rights-licence = { -brand-product-name } är fri programvara, byggd på källkoden till Mozilla Firefox. Det mesta av den omfattas av Mozilla Public License 2.0. Hela listan över licenser finns på <a data-l10n-name="licence">about:license</a>, och källkoden till våra ändringar finns på <a data-l10n-name="source">github.com/bande-linux/desktop</a>.
 bande-rights-use = Du får använda, dela och ändra den enligt de licenserna. Den levereras utan garanti.

@@ -440,7 +440,7 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     );
     unowned
         .perform(ignored)
-        .expect("unchanged and program from a caller that owns nothing do nothing");
+        .expect("unchanged from a caller that owns nothing does nothing");
 
     let prepared = client
         .prepare(

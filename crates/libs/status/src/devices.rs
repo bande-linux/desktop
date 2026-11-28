@@ -353,16 +353,16 @@ fn tell_not_connected(device: &bande_bluetooth::Device, error: &zbus::Error) {
     }
 }
 
-/// Turns Wi-Fi on or off, or tells in a notification that a switch or key on the computer keeps
-/// it off.
+/// Turns Wi-Fi on or off. Turned on while a switch or key on the computer keeps it off, it comes
+/// on once that is released, and a notification tells why it is off until then.
 pub fn switch_wifi(network: &NetworkManager, on: bool) {
+    report("switch Wi-Fi", network.set_wifi_enabled(on));
     let switched_off = on
         && network.wifi_switched_off().unwrap_or_else(|error| {
             tracing::warn!("cannot tell whether a switch turns Wi-Fi off: {error}");
             false
         });
     if !switched_off {
-        report("switch Wi-Fi", network.set_wifi_enabled(on));
         return;
     }
     let posted = bande_bus::session().and_then(|session| {

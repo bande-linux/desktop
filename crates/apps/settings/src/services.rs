@@ -492,7 +492,18 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                     }
                     true
                 }
-                NetworkCommand::Power(true) if network.wifi_switched_off().unwrap_or(false) => {
+                NetworkCommand::Power(true)
+                    if network.wifi_switched_off().unwrap_or_else(|error| {
+                        tracing::warn!("cannot tell whether a switch turns Wi-Fi off: {error}");
+                        false
+                    }) =>
+                {
+                    report(
+                        &updates,
+                        PaneId::Wifi,
+                        text!("Couldn’t turn Wi-Fi on or off."),
+                        network.set_wifi_enabled(true),
+                    );
                     updates.send(Update::PaneFailed(
                         PaneId::Wifi,
                         tr!("Wi-Fi is turned off by a switch or key on this computer."),

@@ -477,6 +477,11 @@ impl SettingsView {
             self.detail = None;
             self.focus_next = Some(Anchor::Item(ADD.to_owned()));
         }
+        if let Some(form) = self.new_agent.as_mut()
+            && !state.sandbox
+        {
+            form.sandboxed = false;
+        }
         self.agents = state;
     }
 

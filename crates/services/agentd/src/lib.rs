@@ -145,17 +145,20 @@ impl Broker {
         Ok((agent, limits))
     }
 
+    fn admitted(&self, agent: &str) -> Result<(), String> {
+        match locked(&self.agents).get(agent) {
+            Ok(found) if found.stopped => Err(was_stopped(agent)),
+            Ok(_) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     fn link(&self, agent: &str, stream: &UnixStream) -> Result<u64, String> {
         let stream = stream
             .try_clone()
             .map_err(|error| tr!("The connection cannot be kept: {error}", error = error))?;
         let mut links = locked(&self.links);
-        if locked(&self.agents)
-            .get(agent)
-            .is_ok_and(|found| found.stopped)
-        {
-            return Err(was_stopped(agent));
-        }
+        self.admitted(agent)?;
         links.next += 1;
         let id = links.next;
         links.connections.insert(
@@ -268,16 +271,13 @@ impl Broker {
         }
     }
 
-    /// Keeps a run unless its agent is stopped, which ends the run instead.
+    /// Keeps a run unless its agent is stopped or removed, which ends the run instead.
     pub fn add_run(&self, token: String, run: Run) -> Result<(), String> {
         let mut links = locked(&self.links);
-        if locked(&self.agents)
-            .get(&run.agent)
-            .is_ok_and(|found| found.stopped)
-        {
+        if let Err(error) = self.admitted(&run.agent) {
             drop(links);
             start::end_run(&self.session, &run);
-            return Err(was_stopped(&run.agent));
+            return Err(error);
         }
         links.runs.insert(token, run);
         drop(links);

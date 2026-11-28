@@ -9,10 +9,11 @@ use bande_bluetooth::{
     Bluetooth, PairingPrompt, adapter_in_kernel, change_rules, register_agent, shown_change,
 };
 use bande_bus::Reading;
-use bande_l10n::text;
+use bande_l10n::{text, tr};
 use bande_network::{
     ConnectionChange, Enterprise, JoinOutcome, ManualIpv4, NetworkManager, Security, WifiLink,
-    follow_airplane_mode, set_airplane_mode, set_strength, strength_signal, wifi_in_kernel,
+    airplane_mode, follow_airplane_mode, set_airplane_mode, set_strength, strength_signal,
+    wifi_in_kernel,
 };
 use bande_settings_panes::PaneId;
 use zbus::blocking::{Connection, MessageIterator};
@@ -79,9 +80,13 @@ fn report<E: std::fmt::Display>(
     pane: PaneId,
     what: bande_l10n::Text,
     result: Result<(), E>,
-) {
-    if let Err(error) = result {
-        updates.send(pane_failed(pane, what, error));
+) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(error) => {
+            updates.send(pane_failed(pane, what, error));
+            false
+        }
     }
 }
 
@@ -465,7 +470,7 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
     spawn("network-worker", move || {
         let watching = Arc::new(AtomicU64::new(0));
         for command in receiver {
-            match command {
+            let done = match command {
                 NetworkCommand::Watch(on) => {
                     let generation = watching.fetch_add(1, Ordering::Relaxed) + 1;
                     let every_change = rule(|| {
@@ -485,6 +490,14 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                         );
                         let _ = changed.send(NetworkChange::Read);
                     }
+                    true
+                }
+                NetworkCommand::Power(true) if network.wifi_switched_off().unwrap_or(false) => {
+                    updates.send(Update::PaneFailed(
+                        PaneId::Wifi,
+                        tr!("Wi-Fi is turned off by a switch or key on this computer."),
+                    ));
+                    false
                 }
                 NetworkCommand::Power(on) => report(
                     &updates,
@@ -516,7 +529,7 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                         PaneId::Wifi,
                         text!("Couldn’t turn the hotspot on."),
                         failed.map_or(Ok(()), Err),
-                    );
+                    )
                 }
                 NetworkCommand::StopHotspot => report(
                     &updates,
@@ -524,12 +537,18 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                     text!("Couldn’t turn the hotspot off."),
                     network.stop_hotspot(),
                 ),
-                NetworkCommand::Airplane(on) => report(
-                    &updates,
-                    PaneId::Network,
-                    text!("Couldn’t turn airplane mode on or off."),
-                    set_airplane_mode(on),
-                ),
+                NetworkCommand::Airplane(on) => {
+                    let done = report(
+                        &updates,
+                        PaneId::Network,
+                        text!("Couldn’t turn airplane mode on or off."),
+                        set_airplane_mode(on),
+                    );
+                    if !done {
+                        updates.send(Update::Airplane(airplane_mode().unwrap_or_default()));
+                    }
+                    done
+                }
                 NetworkCommand::ConnectVpn(path) => report(
                     &updates,
                     PaneId::Network,
@@ -542,47 +561,50 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                     text!("Couldn’t remove the VPN."),
                     network.remove_vpn(&path),
                 ),
-                NetworkCommand::DisconnectVpn(path) => {
-                    report(
-                        &updates,
-                        PaneId::Network,
-                        text!("Couldn’t disconnect from the VPN."),
-                        network.disconnect_vpn(&path),
-                    );
-                }
+                NetworkCommand::DisconnectVpn(path) => report(
+                    &updates,
+                    PaneId::Network,
+                    text!("Couldn’t disconnect from the VPN."),
+                    network.disconnect_vpn(&path),
+                ),
                 NetworkCommand::Forget(ssid) => report(
                     &updates,
                     PaneId::Wifi,
                     text!("Couldn’t forget this network."),
                     network.forget(&ssid),
                 ),
-                NetworkCommand::SignIn => bande_status::captive::sign_in(&network, None),
-                NetworkCommand::ChangeConnection(pane, path, change) => {
-                    report(
-                        &updates,
-                        pane,
-                        text!("Couldn’t change the network settings."),
-                        network.change_connection(&path, &change),
-                    );
+                NetworkCommand::SignIn => {
+                    bande_status::captive::sign_in(&network, None);
+                    true
                 }
+                NetworkCommand::ChangeConnection(pane, path, change) => report(
+                    &updates,
+                    pane,
+                    text!("Couldn’t change the network settings."),
+                    network.change_connection(&path, &change),
+                ),
                 NetworkCommand::Scan => {
                     if let Err(error) = network.scan() {
                         tracing::debug!("scan not started: {error}");
                     }
                     let _ = changed.send(NetworkChange::Read);
+                    true
                 }
                 NetworkCommand::Join(target, password) => {
                     let outcome = joined(network.join(&target, password.as_deref()));
-                    updates.send(Update::Joined(target.ssid.clone(), outcome));
+                    updates.send(Update::Joined(target.ssid.clone(), outcome))
                 }
                 NetworkCommand::JoinHidden(ssid, security, password) => {
                     let outcome = joined(network.join_hidden(&ssid, security, password.as_deref()));
-                    updates.send(Update::Joined(ssid, outcome));
+                    updates.send(Update::Joined(ssid, outcome))
                 }
                 NetworkCommand::JoinEnterprise(ssid, hidden, login) => {
                     let outcome = joined(network.join_enterprise(&ssid, hidden, &login));
-                    updates.send(Update::Joined(ssid, outcome));
+                    updates.send(Update::Joined(ssid, outcome))
                 }
+            };
+            if !done {
+                let _ = changed.send(NetworkChange::Read);
             }
         }
     });

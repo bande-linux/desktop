@@ -1680,7 +1680,7 @@ impl SettingsView {
                     });
                     self.passwords.changing = path;
                 }
-                Intent::Network(command) => self.commands.push(Command::Network(command)),
+                Intent::Network(command) => self.change_network(command),
                 Intent::ImportVpn => self.commands.push(Command::ImportVpn),
                 Intent::ExcludeFolder => self.commands.push(Command::ExcludeFolder),
                 Intent::IncludeFolder(folder) => {
@@ -1823,6 +1823,9 @@ impl SettingsView {
                             | SharingCommand::InstallAvahi
                             | SharingCommand::InstallScreenSharing
                     );
+                    if let Some(sharing) = &mut self.sharing {
+                        sharing.expect(&command);
+                    }
                     self.commands.push(Command::Sharing(command));
                 }
                 Intent::InstallPrinting(support) => {

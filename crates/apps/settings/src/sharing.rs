@@ -94,6 +94,20 @@ pub enum SharingCommand {
     OlderViewers(bool),
 }
 
+impl SharingState {
+    pub(crate) fn expect(&mut self, command: &SharingCommand) {
+        let screen = self.screen.as_mut();
+        match (command, screen) {
+            (SharingCommand::FileSharing(on), _) => self.file_sharing = *on,
+            (SharingCommand::RemoteLogin(on), _) => self.remote_login = *on,
+            (SharingCommand::ScreenSharing(on), Some(screen)) => screen.on = *on,
+            (SharingCommand::AskBeforeViewing(on), Some(screen)) => screen.ask = *on,
+            (SharingCommand::OlderViewers(on), Some(screen)) => screen.older_viewers = *on,
+            _ => {}
+        }
+    }
+}
+
 fn systemctl(arguments: &[&str]) -> bool {
     Command::new(SYSTEMCTL)
         .args(arguments)

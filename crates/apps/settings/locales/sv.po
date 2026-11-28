@@ -2614,3 +2614,6 @@ msgstr "Skriv ett namn på surfzonen med högst 32 tecken."
 
 msgid "Use a password of 8 to 63 letters, digits and symbols."
 msgstr "Använd ett lösenord med 8 till 63 bokstäver, siffror och symboler."
+
+msgid "Wi-Fi is turned off by a switch or key on this computer."
+msgstr "Wi-Fi är avstängt med en knapp eller tangent på den här datorn."

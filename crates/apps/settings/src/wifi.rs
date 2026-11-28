@@ -8,6 +8,7 @@ use bande_toolkit::ui::{
 };
 use bande_toolkit::{Spacing, TextRole};
 
+use crate::follow::Command;
 use crate::forget::Forget;
 use crate::general::info_row;
 use crate::pages::{FIELD_SIZE, Widgets, boxed, muted_row, submit};
@@ -344,6 +345,23 @@ impl SettingsView {
             ))),
         )));
         rows
+    }
+
+    pub(crate) fn change_network(&mut self, command: NetworkCommand) {
+        if let NetworkCommand::ChangeConnection(_, path, change) = &command
+            && let Some(known) = self
+                .wifi
+                .present_mut()
+                .and_then(|wifi| wifi.known.iter_mut().find(|known| known.path == *path))
+        {
+            match change {
+                ConnectionChange::AutoJoin(on) => known.auto_join = *on,
+                ConnectionChange::LowData(on) => known.low_data = *on,
+                ConnectionChange::PrivateAddress(choice) => known.private_address = *choice,
+                _ => {}
+            }
+        }
+        self.commands.push(Command::Network(command));
     }
 
     fn wifi_switch(

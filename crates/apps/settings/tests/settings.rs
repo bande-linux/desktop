@@ -326,6 +326,51 @@ fn a_spelling_switch_turns_before_the_service_answers_and_back_with_the_reason_w
 }
 
 #[test]
+fn a_sharing_switch_turns_before_the_helper_answers_and_back_with_the_reason_when_it_fails() {
+    let label = "Remote Login";
+    let mut view = SettingsView::new(Palette::for_scheme(Scheme::Light), TextSystem::new());
+    view.select_pane(PaneId::Sharing);
+    let off = SharingState {
+        ssh_installed: true,
+        ..SharingState::default()
+    };
+    view.apply(vec![Update::Sharing(off.clone())]);
+    view.take_commands();
+    view.scene(SIZE.0, SIZE.1);
+    let (switch, _) = view
+        .accessibility()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.label() == Some(label) && node.role() == accesskit::Role::Switch)
+        .expect("the switch");
+
+    view.perform(&accesskit::ActionRequest {
+        action: accesskit::Action::Click,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: switch,
+        data: None,
+    });
+    view.scene(SIZE.0, SIZE.1);
+    assert_eq!(
+        switch_state(&view, label),
+        Some(accesskit::Toggled::True),
+        "the next frame shows the switch on"
+    );
+    assert_eq!(
+        view.take_commands(),
+        [Command::Sharing(SharingCommand::RemoteLogin(true))]
+    );
+
+    view.apply(vec![Update::Sharing(SharingState {
+        problem: Some(Problem::Failed),
+        ..off
+    })]);
+    view.scene(SIZE.0, SIZE.1);
+    assert_eq!(switch_state(&view, label), Some(accesskit::Toggled::False));
+    assert!(shows(&view, "That change didn’t go through."));
+}
+
+#[test]
 fn two_displays_of_one_model_are_told_apart_and_arranged_from_the_keyboard() {
     let mode = Mode {
         width: 1920,

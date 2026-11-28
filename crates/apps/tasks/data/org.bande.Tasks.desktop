@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Tasks
+Name[sv]=Mall
+Comment=A starting point for a Bande app
+Comment[sv]=En startpunkt för en Bande-app
+Icon=org.bande.Tasks
+Exec=bande-tasks %U
+StartupNotify=true
+Categories=Utility;

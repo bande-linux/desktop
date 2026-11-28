@@ -18,6 +18,7 @@ use crate::trust::Claimant;
 
 pub(crate) const APPROVAL: &str = "/usr/bin/bande-approval";
 const VERSION: u32 = 1;
+const MOST_WAITING: usize = 32;
 
 pub(crate) struct Asked {
     pub(crate) question: BandeApprovalQuestionV1,
@@ -145,6 +146,17 @@ impl Dispatch<BandeApprovalV1, ()> for State {
         };
         let question = data_init.init(question, ());
         match state.owner_program(client) {
+            Some(program)
+                if state
+                    .questions
+                    .waiting
+                    .iter()
+                    .filter(|asked| asked.program == program)
+                    .count()
+                    >= MOST_WAITING =>
+            {
+                tracing::warn!("{} asks too many questions at once", program.display());
+            }
             Some(program) => state.questions.waiting.push_back(Asked {
                 question,
                 channel,

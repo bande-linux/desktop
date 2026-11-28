@@ -597,10 +597,10 @@ commit text, and their candidate popups are not shown.
 **The approval prompt** (`Approval`, [intents](intents.md#the-prompt)) is started on demand, one per
 question, with the question's channel inherited and the asking program's verified path as
 arguments; its program is held open from session start. `bande_approval_v1` is offered only to
-verified programs and takes questions only from those an intents manifest names; the others wait in
-order until the owner destroys the one shown, and a withdrawn question ends its prompt. Its layer
-surface is drawn above every other surface, the compositor's own included, on the display that has
-the keyboard, and hidden while locked. It holds the keyboard over any other exclusive layer, and
+verified programs and takes questions only from those an intents manifest names, at most 32 waiting
+from each; they wait in order until the owner destroys the one shown, and a withdrawn question ends
+its prompt. Its layer surface is drawn above every other surface, the compositor's own included, on
+the display that has the keyboard, and hidden while locked. It holds the keyboard over any other exclusive layer, and
 while it is shown the compositor works as while locked: grabs are dropped and popup grabs refused,
 virtual keyboards type nothing, input methods neither see keys nor write, EIS senders only watch,
 and only the shortcuts allowed on the lock screen run; the overview, switcher, window menus, Force

@@ -339,6 +339,9 @@ impl App for Prompt {
         }
         let mut scene = self.ui.scene(size.0, size.1);
         scene.background = Color::TRANSPARENT;
+        if self.settle_readiness(Instant::now()) {
+            window.request_redraw();
+        }
         scene
     }
 
@@ -363,8 +366,9 @@ impl App for Prompt {
             }
             _ => false,
         };
+        let settled = self.settle_readiness(now);
         self.settle_choice();
-        if self.settle_readiness(now) || changed {
+        if settled || changed {
             window.request_redraw();
         }
     }

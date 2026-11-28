@@ -571,7 +571,9 @@ stays as it is. `ask(question, channel)` passes one end of a socket pair to a ne
 description goes in as one line of JSON (`agent`, `foreign`, `summary`, `effects`, `rows`), and
 `allow` with the SHA-256 of that line, `deny` or `stop` comes out. One question is shown at a time,
 in the order asked; the next waits until the owner destroys the one shown, which after Allow it does
-only once a critical plan has ended. Destroying it while shown withdraws it. While a question waits
+only once a critical plan has ended. An owner asks one question of each requester (the agent, or the
+calling program) at a time, and after a Deny or the system's No the next one waits 5 seconds,
+twice as long after each further one, at most 5 minutes. Destroying it while shown withdraws it. While a question waits
 for the person the job's `State` is `waiting`.
 
 It shows who asks (the agent's name, or "a program"), the program that does it as the compositor

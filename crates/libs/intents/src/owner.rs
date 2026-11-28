@@ -13,7 +13,7 @@ use zbus::zvariant::{self, OwnedObjectPath};
 use crate::callers::Callers;
 use crate::domain::{Connect, Entry, FilesOpener, Finds, Gets, Matches, Ready, ThingEntry};
 use crate::files::MOST_OPENED;
-use crate::guard::{self, Denials, Question};
+use crate::guard::{self, Question, Requesters};
 use crate::job::{JobObject, Outcome, Running};
 use crate::manifest::{Manifest, Manifests};
 use crate::plan::{Step, locked, put};
@@ -126,7 +126,7 @@ impl Owner {
             folder,
             connection: connection.clone(),
             callers: Callers::default(),
-            denials: Denials::default(),
+            requesters: Requesters::default(),
             receipts: Mutex::default(),
             state: Mutex::new(Waiting {
                 last_call: Some(Instant::now()),
@@ -312,7 +312,7 @@ struct Shared {
     folder: PathBuf,
     connection: Connection,
     callers: Callers,
-    denials: Denials,
+    requesters: Requesters,
     receipts: Mutex<receipts::Open>,
     state: Mutex<Waiting>,
     changed: Condvar,
@@ -1057,7 +1057,7 @@ impl Shared {
         };
         let requester = held.limits.agent().unwrap_or(&held.program).to_owned();
         running.wait_for_person(question.is_asked());
-        let allowed = guard::allow(&question, &requester, &self.denials, job);
+        let allowed = guard::allow(&question, &requester, &self.requesters, job);
         running.wait_for_person(false);
         let allowed = match allowed {
             Ok(allowed) => allowed.filter(|_| job.interactive()),
@@ -1078,7 +1078,7 @@ impl Shared {
             && refusal.reason == Reason::Declined
             && allowed.is_some()
         {
-            self.denials.record(&requester);
+            self.requesters.record(&requester);
         }
         drop(allowed);
         reached("performed");

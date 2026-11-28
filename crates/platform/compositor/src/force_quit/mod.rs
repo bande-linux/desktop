@@ -286,7 +286,7 @@ impl State {
     }
 
     pub(crate) fn open_force_quit(&mut self) {
-        if self.is_locked() {
+        if self.guards_input() {
             return;
         }
         self.watchdog.ping_everyone();

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
@@ -65,19 +65,14 @@ impl Question<'_> {
 }
 
 #[derive(Default)]
-pub(crate) struct Denials(Mutex<HashMap<String, (u32, Instant)>>);
+struct Requested {
+    denied: HashMap<String, (u32, Instant)>,
+    open: HashSet<String>,
+}
 
-impl Denials {
-    pub(crate) fn record(&self, requester: &str) {
-        let mut denials = locked(&self.0);
-        denials.retain(|_, (_, at)| at.elapsed() < LONGEST_WAIT);
-        let count = denials.get(requester).map_or(0, |(count, _)| *count);
-        denials.insert(requester.to_owned(), (count + 1, Instant::now()));
-    }
-
+impl Requested {
     fn wait(&self, requester: &str) -> Duration {
-        let denials = locked(&self.0);
-        let Some((count, at)) = denials.get(requester) else {
+        let Some((count, at)) = self.denied.get(requester) else {
             return Duration::ZERO;
         };
         let wait = FIRST_WAIT
@@ -87,17 +82,68 @@ impl Denials {
     }
 }
 
-pub(crate) struct Allowed {
+#[derive(Default)]
+pub(crate) struct Requesters(Mutex<Requested>);
+
+impl Requesters {
+    pub(crate) fn record(&self, requester: &str) {
+        let mut requested = locked(&self.0);
+        requested
+            .denied
+            .retain(|_, (_, at)| at.elapsed() < LONGEST_WAIT);
+        let count = requested
+            .denied
+            .get(requester)
+            .map_or(0, |(count, _)| *count);
+        requested
+            .denied
+            .insert(requester.to_owned(), (count + 1, Instant::now()));
+    }
+
+    fn turn<'a>(&'a self, requester: &str, job: &Job) -> Result<Turn<'a>, Refusal> {
+        loop {
+            if job.cancelled() {
+                return Err(cancelled());
+            }
+            let mut requested = locked(&self.0);
+            if !requested.open.contains(requester) && requested.wait(requester).is_zero() {
+                requested.open.insert(requester.to_owned());
+                return Ok(Turn {
+                    requesters: self,
+                    requester: requester.to_owned(),
+                });
+            }
+            drop(requested);
+            std::thread::sleep(LOOKED_AT_EVERY);
+        }
+    }
+}
+
+struct Turn<'a> {
+    requesters: &'a Requesters,
+    requester: String,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        locked(&self.requesters.0).open.remove(&self.requester);
+    }
+}
+
+pub(crate) struct Allowed<'a> {
     connection: Connection,
     approval: BandeApprovalV1,
     question: BandeApprovalQuestionV1,
+    _turn: Turn<'a>,
 }
 
-impl Drop for Allowed {
+impl Drop for Allowed<'_> {
     fn drop(&mut self) {
         self.question.destroy();
         self.approval.destroy();
-        let _ = self.connection.flush();
+        if let Err(error) = self.connection.flush() {
+            tracing::warn!("cannot withdraw the question: {error}");
+        }
     }
 }
 
@@ -146,20 +192,7 @@ fn session() -> Option<Connection> {
         .ok()
 }
 
-fn waited(job: &Job, until: Instant) -> Result<(), Refusal> {
-    loop {
-        if job.cancelled() {
-            return Err(cancelled());
-        }
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Ok(());
-        }
-        std::thread::sleep(LOOKED_AT_EVERY.min(left));
-    }
-}
-
-fn ask(channel: &UnixStream) -> Result<Allowed, Refusal> {
+fn ask<'a>(channel: &UnixStream, turn: Turn<'a>) -> Result<Allowed<'a>, Refusal> {
     let connection = session().ok_or_else(no_session)?;
     let (globals, mut queue) = registry_queue_init::<Asking>(&connection).map_err(|error| {
         tracing::warn!("cannot list what the compositor offers: {error}");
@@ -176,12 +209,15 @@ fn ask(channel: &UnixStream) -> Result<Allowed, Refusal> {
         connection,
         approval,
         question,
+        _turn: turn,
     })
 }
 
 fn converse(job: &Job, ours: &mut UnixStream, line: &[u8]) -> Result<Vec<u8>, Refusal> {
     let broken = |error: io::Error| declined(tr!("The question closed: {error}", error = error));
     ours.set_nonblocking(true).map_err(broken)?;
+    let timeout =
+        Timespec::try_from(LOOKED_AT_EVERY).map_err(|error| Refusal::failed(error.to_string()))?;
     let mut written = 0;
     let mut answer = Vec::new();
     loop {
@@ -193,8 +229,7 @@ fn converse(job: &Job, ours: &mut UnixStream, line: &[u8]) -> Result<Vec<u8>, Re
             false => PollFlags::IN,
         };
         let mut fds = [PollFd::new(&*ours, wanted)];
-        let timeout = Timespec::try_from(LOOKED_AT_EVERY).ok();
-        poll(&mut fds, timeout.as_ref()).map_err(|error| broken(error.into()))?;
+        poll(&mut fds, Some(&timeout)).map_err(|error| broken(error.into()))?;
         let ready = fds[0].revents();
         if ready.contains(PollFlags::OUT) && written < line.len() {
             match ours.write(&line[written..]) {
@@ -222,20 +257,20 @@ fn hex(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub(crate) fn allow(
+pub(crate) fn allow<'a>(
     question: &Question<'_>,
     requester: &str,
-    denials: &Denials,
+    requesters: &'a Requesters,
     job: &Job,
-) -> Result<Option<Allowed>, Refusal> {
+) -> Result<Option<Allowed<'a>>, Refusal> {
     if !question.is_asked() {
         return Ok(None);
     }
-    waited(job, Instant::now() + denials.wait(requester))?;
+    let turn = requesters.turn(requester, job)?;
     let line = question.line()?;
     let (mut ours, theirs) =
         UnixStream::pair().map_err(|error| Refusal::failed(error.to_string()))?;
-    let allowed = ask(&theirs)?;
+    let allowed = ask(&theirs, turn)?;
     drop(theirs);
     let mut sent = line.clone();
     sent.push(b'\n');
@@ -244,11 +279,11 @@ pub(crate) fn allow(
     match String::from_utf8_lossy(&answer).trim_end_matches('\n') {
         allow if allow == expected => Ok(Some(allowed)),
         "deny" => {
-            denials.record(requester);
+            requesters.record(requester);
             Err(declined(tr!("You chose Deny")))
         }
         "stop" => {
-            denials.record(requester);
+            requesters.record(requester);
             Err(declined(tr!("You stopped this agent")))
         }
         "" => Err(declined(tr!("The question closed without an answer"))),

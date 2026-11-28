@@ -94,10 +94,10 @@ impl Clipboard {
         }
     }
 
-    fn effects(&self, text: &str, limits: &Limits) -> Result<Vec<Effect>, Refusal> {
+    fn effects(&self, text: &str, agent: bool) -> Result<Vec<Effect>, Refusal> {
         let shared = self.shared()?;
         let history = lock(&self.pasting.history);
-        let held = limits.agent().is_some()
+        let held = agent
             && (history.is_concealed()
                 || history.copied_by_person_after(now().saturating_sub(PERSON_MOMENT)));
         Ok(match (shared, held || !one_line(text)) {
@@ -108,8 +108,8 @@ impl Clipboard {
         })
     }
 
-    fn plan(&self, text: &str, copy: Copy, limits: &Limits) -> Result<Plan<Copy>, Refusal> {
-        let effects = self.effects(text, limits)?;
+    fn plan(&self, text: &str, copy: Copy) -> Result<Plan<Copy>, Refusal> {
+        let effects = self.effects(text, copy.agent.is_some())?;
         Ok(match copy.item {
             Some(_) => Plan {
                 effects,
@@ -126,6 +126,16 @@ impl Clipboard {
                 prepared: copy,
             },
         })
+    }
+
+    fn still(&self, copy: &Copy, job: &Job) -> Result<(), Refusal> {
+        let text = text_of(&copy.contents).unwrap_or_default();
+        let found: Vec<Effect> = self
+            .effects(&text, copy.agent.is_some())?
+            .into_iter()
+            .filter(|effect| *effect != Effect::Change)
+            .collect();
+        job.still(&found)
     }
 
     fn copy(&self, copy: Copy) -> Result<u64, Refusal> {
@@ -210,10 +220,11 @@ impl Perform<Clipboard> for Set {
             agent: limits.agent().map(str::to_owned),
             item: None,
         };
-        owner.plan(&self.text.0, copy, limits)
+        owner.plan(&self.text.0, copy)
     }
 
     fn perform(copy: Copy, owner: &Clipboard, job: &Job) -> Result<Done<()>, Refusal> {
+        owner.still(&copy, job)?;
         let earlier = lock(&owner.pasting.history)
             .current()
             .filter(|entry| text_of(&entry.contents) != text_of(&copy.contents))
@@ -256,10 +267,11 @@ impl Perform<Clipboard> for Restore {
             agent: limits.agent().map(str::to_owned),
             item: Some(id),
         };
-        owner.plan(&text, copy, limits)
+        owner.plan(&text, copy)
     }
 
-    fn perform(copy: Copy, owner: &Clipboard, _job: &Job) -> Result<Done<()>, Refusal> {
+    fn perform(copy: Copy, owner: &Clipboard, job: &Job) -> Result<Done<()>, Refusal> {
+        owner.still(&copy, job)?;
         owner.copy(copy)?;
         Ok(Done::new(()))
     }

@@ -21,9 +21,9 @@ Part of [Bande Intents](../../intents.md). Main noun `notification`; also `clipb
 | `clipboard.delete` | `items`, `older_than` | `disrupt` |  | part: `older_than`, as `items` come from `clipboard.find` | B |
 
 `bande-notify` serves `notifications` on `org.bande.Notifications`, and `bande-clipboard` serves
-`clipboard` on `org.bande.Clipboard`. `on` shows and sounds as the app's defaults do, `quiet` keeps
-its notifications in the centre without a banner or a sound, and `off` drops them. A rule's
-reference is its app's. An agent finds its own notifications and those of apps whose domains it may
+`clipboard` on `org.bande.Clipboard`. `on` keeps a rule that already shows or sounds, else gives
+the app's defaults, `quiet` keeps its notifications in the centre without a banner or a sound, and
+`off` drops them. A rule's reference is its app's. An agent finds its own notifications and those of apps whose domains it may
 read. While previews are hidden, a notification's body is neither found nor given. A notification
 made through an intent carries the agent's name, or "Bande". The clipboard is `send` while the
 notification daemon knows the screen is shared or recorded.

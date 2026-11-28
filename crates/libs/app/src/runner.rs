@@ -355,7 +355,7 @@ impl<P: Program> Runner<P> {
                 bande_toolkit::run_surfaces(self)?;
             }
             self.reap_closed();
-            if self.cx.quitting && !self.cx.resume.session_ending && P::runs_in_background() {
+            if self.cx.quitting && !self.cx.resume.session_ending && self.program.keeps_running() {
                 self.run_in_background();
             }
             let served = P::waits_for_activation()
@@ -405,7 +405,7 @@ impl<P: Program> Runner<P> {
         if !self.leaves_when_idle
             || self.cx.has_opened_a_window()
             || self.program.deadline().is_some()
-            || P::runs_in_background()
+            || self.program.keeps_running()
         {
             return;
         }

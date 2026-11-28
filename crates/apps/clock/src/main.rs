@@ -658,6 +658,10 @@ impl Program for ClockApp {
         Clock::load(&state_file()).keeps_running()
     }
 
+    fn keeps_running(&self) -> bool {
+        self.clock.keeps_running()
+    }
+
     fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
         Some(intents::owner(main_loop))
     }

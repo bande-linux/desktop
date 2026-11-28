@@ -16,7 +16,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 
-use crate::ops::rename_new;
+use bande_xdg::rename_new;
 
 const INFO_SUFFIX: &str = ".trashinfo";
 const INFO_HEADER: &str = "[Trash Info]";

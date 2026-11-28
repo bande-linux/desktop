@@ -20,7 +20,8 @@ use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
-use super::{Change, Failure, Halt, Worker, claim, free_space, rename_new};
+use super::{Change, Failure, Halt, Worker, claim, free_space};
+use bande_xdg::rename_new;
 use bande_xdg::sync_folder;
 
 use crate::naming::keep_both_name;

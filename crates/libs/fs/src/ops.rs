@@ -440,15 +440,6 @@ fn taken(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::AlreadyExists
 }
 
-pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Err(Errno::INVAL) if to.symlink_metadata().is_ok() => Err(io::Error::from(Errno::EXIST)),
-        Err(Errno::INVAL) => fs::rename(from, to),
-        result => result.map_err(io::Error::from),
-    }
-}
-
 pub(crate) fn claim<T>(
     mut pick: impl FnMut() -> PathBuf,
     mut create: impl FnMut(&Path) -> io::Result<T>,
@@ -936,7 +927,7 @@ impl Worker {
                 return Ok(None);
             }
             landing.replaces = false;
-            match rename_new(&staged, &landing.target) {
+            match bande_xdg::rename_new(&staged, &landing.target) {
                 Ok(()) => {
                     let folder = landing.target.parent().unwrap_or(Path::new("/"));
                     let settled = sync_folder(folder);
@@ -1126,7 +1117,7 @@ impl Worker {
                 return Ok(None);
             }
             landing.replaces = false;
-            match rename_new(from, &landing.target) {
+            match bande_xdg::rename_new(from, &landing.target) {
                 Ok(()) => {
                     return Ok(Some(Change::Moved {
                         from: from.to_path_buf(),
@@ -1310,7 +1301,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<Option<Change>, RenameError
     if target == path || unchanged {
         return Ok(None);
     }
-    match rename_new(path, &target) {
+    match bande_xdg::rename_new(path, &target) {
         Ok(()) => {}
         Err(error) if taken(&error) && same_item(path, &target) => {
             fs::rename(path, &target).map_err(RenameError::Io)?

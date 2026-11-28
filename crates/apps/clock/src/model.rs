@@ -348,11 +348,7 @@ pub fn set_aside(file: &Path, now: &Zoned) -> std::io::Result<PathBuf> {
         .map_or_else(|| STATE_FILE.into(), |stem| stem.to_string_lossy());
     let dated = now.strftime("%Y-%m-%d %H.%M.%S");
     let aside = file.with_file_name(format!("{stem} (unreadable {dated}).json"));
-    std::fs::hard_link(file, &aside)?;
-    if let Err(error) = std::fs::remove_file(file) {
-        let _ = std::fs::remove_file(&aside);
-        return Err(error);
-    }
+    bande_xdg::rename_new(file, &aside)?;
     Ok(aside)
 }
 

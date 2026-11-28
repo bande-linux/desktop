@@ -1,3 +1,4 @@
+use std::process::Child;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -31,32 +32,35 @@ struct Listener {
 }
 
 #[derive(Default)]
-struct Listeners(Vec<Listener>);
+struct Listeners {
+    all: Vec<Listener>,
+    reader: Option<u32>,
+}
 
 impl Listeners {
     fn of(&mut self, name: &UniqueName<'_>) -> &mut Listener {
-        let index = match self.0.iter().position(|listener| listener.name == *name) {
+        let index = match self.all.iter().position(|listener| listener.name == *name) {
             Some(index) => index,
             None => {
-                self.0.push(Listener {
+                self.all.push(Listener {
                     name: name.to_owned().into(),
                     watching: false,
                     grabbing: false,
                     modifiers: Vec::new(),
                     keystrokes: Vec::new(),
                 });
-                self.0.len() - 1
+                self.all.len() - 1
             }
         };
-        &mut self.0[index]
+        &mut self.all[index]
     }
 
     fn forget(&mut self, name: &str) {
-        self.0.retain(|listener| listener.name.as_str() != name);
+        self.all.retain(|listener| listener.name.as_str() != name);
     }
 
     fn listeners(&self) -> impl Iterator<Item = &Listener> {
-        self.0.iter().filter(|listener| {
+        self.all.iter().filter(|listener| {
             listener.watching || listener.grabbing || !listener.modifiers.is_empty()
         })
     }
@@ -66,17 +70,17 @@ impl Listeners {
     }
 
     fn grabbed(&self) -> bool {
-        self.0.iter().any(|listener| listener.grabbing)
+        self.all.iter().any(|listener| listener.grabbing)
     }
 
     fn is_modifier(&self, keysym: u32) -> bool {
-        self.0
+        self.all
             .iter()
             .any(|listener| listener.modifiers.contains(&keysym))
     }
 
     fn grabs(&self, keysym: u32, state: u32) -> bool {
-        self.0.iter().any(|listener| {
+        self.all.iter().any(|listener| {
             listener
                 .keystrokes
                 .iter()
@@ -98,17 +102,22 @@ pub const SCREEN_READER_NAME: &str = "org.gnome.Orca.KeyboardMonitor";
 async fn screen_reader(
     connection: &zbus::Connection,
     header: &Header<'_>,
+    listeners: &Mutex<Listeners>,
 ) -> zbus::fdo::Result<OwnedUniqueName> {
     let denied = || {
         zbus::fdo::Error::AccessDenied("only the screen reader may monitor the keyboard".to_owned())
     };
     let sender = header.sender().ok_or_else(denied)?;
-    let owner = zbus::fdo::DBusProxy::new(connection)
-        .await?
+    let bus = zbus::fdo::DBusProxy::new(connection).await?;
+    let owner = bus
         .get_name_owner(WellKnownName::from_static_str_unchecked(SCREEN_READER_NAME).into())
         .await
         .map_err(|_| denied())?;
-    match owner.as_str() == sender.as_str() {
+    let process = bus
+        .get_connection_unix_process_id(sender.clone().into())
+        .await
+        .map_err(|_| denied())?;
+    match owner.as_str() == sender.as_str() && lock(listeners).reader == Some(process) {
         true => Ok(owner),
         false => Err(denied()),
     }
@@ -121,7 +130,7 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header).await?;
+        let reader = screen_reader(connection, &header, &self.listeners).await?;
         lock(&self.listeners).of(&reader).grabbing = true;
         Ok(())
     }
@@ -131,7 +140,7 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header).await?;
+        let reader = screen_reader(connection, &header, &self.listeners).await?;
         lock(&self.listeners).of(&reader).grabbing = false;
         Ok(())
     }
@@ -141,7 +150,7 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header).await?;
+        let reader = screen_reader(connection, &header, &self.listeners).await?;
         lock(&self.listeners).of(&reader).watching = true;
         Ok(())
     }
@@ -151,7 +160,7 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header).await?;
+        let reader = screen_reader(connection, &header, &self.listeners).await?;
         lock(&self.listeners).of(&reader).watching = false;
         Ok(())
     }
@@ -163,7 +172,7 @@ impl Monitor {
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let reader = screen_reader(connection, &header).await?;
+        let reader = screen_reader(connection, &header, &self.listeners).await?;
         let mut listeners = lock(&self.listeners);
         let listener = listeners.of(&reader);
         listener.modifiers = modifiers;
@@ -181,6 +190,14 @@ pub(crate) struct KeyboardMonitor {
 }
 
 impl KeyboardMonitor {
+    pub(crate) fn follow_screen_reader(&mut self, process: Option<u32>) {
+        let mut listeners = lock(&self.listeners);
+        if listeners.reader != process {
+            listeners.reader = process;
+            listeners.all.clear();
+        }
+    }
+
     pub(crate) fn consumes(&mut self, event: KeyEvent) -> bool {
         let listeners = lock(&self.listeners);
         if !listeners.listening() {
@@ -284,5 +301,14 @@ impl Compositor {
             held_modifier: None,
             consumed: Vec::new(),
         };
+        let reader = self.state.assistive.screen_reader.as_ref().map(Child::id);
+        self.state.keyboard_monitor.follow_screen_reader(reader);
+    }
+
+    /// Trusts `process` as the session's screen reader, as if the compositor had started it.
+    pub fn follow_screen_reader(&mut self, process: u32) {
+        self.state
+            .keyboard_monitor
+            .follow_screen_reader(Some(process));
     }
 }

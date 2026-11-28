@@ -266,6 +266,7 @@ fn only_the_screen_reader_may_grab_the_keyboard_and_it_lets_go_when_it_leaves() 
     let (mut server, mut app) = focused_app();
     let handle = serve_keyboard_monitor(&bus.connect().expect("connection")).expect("monitor");
     server.monitor_keyboard(handle);
+    server.follow_screen_reader(std::process::id());
     let grab = |connection: &zbus::blocking::Connection| {
         connection.call_method(
             Some(KEYBOARD_MONITOR_NAME),

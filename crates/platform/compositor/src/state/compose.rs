@@ -231,7 +231,7 @@ impl Compositor {
     ) -> Composed<OutputElement> {
         let mut drawn = Vec::new();
         let pointer_here = self.state.pointer_screen() == screen;
-        let (dragged, icon) = match with_cursor {
+        let (dragged, icon) = match with_cursor && !self.state.is_asking() {
             true => self.state.drag_icon_elements(renderer, scale),
             false => (Vec::new(), None),
         };
@@ -386,14 +386,18 @@ enum Shown {
 
 impl State {
     fn drawn_cursor(&self) -> Shown {
-        let over_hung_app = self
+        let pointed = self
             .seat
             .get_pointer()
             .and_then(|pointer| pointer.current_focus())
-            .and_then(|surface| surface.client())
+            .and_then(|surface| surface.client());
+        let over_hung_app = pointed
+            .as_ref()
             .is_some_and(|owner| self.watchdog.is_unresponsive(&owner.id()));
+        let asked_over_another = self.is_asking() && !pointed.as_ref().is_some_and(is_approval);
         match (self.owned_cursor(), &self.cursor_status) {
             (Some(pointer), _) => Shown::Pointer(pointer),
+            (None, _) if asked_over_another => Shown::Pointer(CursorIcon::Default.into()),
             (None, _) if over_hung_app => Shown::Pointer(CursorIcon::Wait.into()),
             (None, CursorImageStatus::Named(icon)) => Shown::Pointer((*icon).into()),
             (None, CursorImageStatus::Surface(surface)) => Shown::Surface(surface.clone()),

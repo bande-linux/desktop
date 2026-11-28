@@ -910,23 +910,7 @@ impl Shared {
             Reason::UnknownIntent => expired(),
             _ => refusal,
         })?;
-        let (undo, left, summary) = self.with_receipts(of, |receipts| {
-            let found = receipts
-                .find(name)
-                .filter(|receipt| {
-                    limits.agent().is_none() || limits.agent() == receipt.agent.as_deref()
-                })
-                .ok_or_else(expired)?;
-            let undo = receipts.undo(found).ok_or_else(expired)?;
-            let left = found.undo.as_ref().map(|undo| undo.left.clone());
-            Ok((undo, left.unwrap_or_default(), found.summary.clone()))
-        })?;
-        if self.looks(of, &undo)? != left {
-            return Err(Refusal::conflict(tr!(
-                "This was changed again since: {change}",
-                change = summary
-            )));
-        }
+        let undo = self.unchanged_since(of, name, limits.agent())?;
         let ready = match self.entries.contains_key(&undo.intent) {
             true => {
                 let arguments = self
@@ -949,6 +933,25 @@ impl Shared {
             unkept: true,
             undoes: Some(name.to_owned()),
         })
+    }
+
+    fn unchanged_since(&self, of: &str, name: &str, agent: Option<&str>) -> Result<Undo, Refusal> {
+        let (undo, left, summary) = self.with_receipts(of, |receipts| {
+            let found = receipts
+                .find(name)
+                .filter(|receipt| agent.is_none() || agent == receipt.agent.as_deref())
+                .ok_or_else(expired)?;
+            let undo = receipts.undo(found).ok_or_else(expired)?;
+            let left = found.undo.as_ref().map(|undo| undo.left.clone());
+            Ok((undo, left.unwrap_or_default(), found.summary.clone()))
+        })?;
+        match self.looks(of, &undo)? == left {
+            true => Ok(undo),
+            false => Err(Refusal::conflict(tr!(
+                "This was changed again since: {change}",
+                change = summary
+            ))),
+        }
     }
 
     fn prepare_elsewhere(&self, undo: &Undo, limits: &Limits) -> Result<Ready, Refusal> {
@@ -982,7 +985,8 @@ impl Shared {
             references: Vec::new(),
             asked_elsewhere: true,
             run: Box::new(move |job, _| {
-                for (call, (prepared, references)) in prepared.into_iter().enumerate() {
+                let mut calls = prepared.into_iter().enumerate();
+                while let Some((call, (prepared, references))) = calls.next() {
                     if job.cancelled() {
                         break;
                     }
@@ -990,7 +994,13 @@ impl Shared {
                         Ok(performed) => performed,
                         Err(refusal) if call == 0 => return Err(refusal),
                         Err(refusal) => {
-                            for reference in references {
+                            let left = match refusal.reason {
+                                Reason::Declined => {
+                                    calls.by_ref().flat_map(|(_, (_, rest))| rest).collect()
+                                }
+                                _ => Vec::new(),
+                            };
+                            for reference in references.into_iter().chain(left) {
                                 job.failed(&reference, refusal.clone());
                             }
                             continue;
@@ -1073,6 +1083,11 @@ impl Shared {
             Ok(allowed) => allowed.filter(|_| job.interactive()),
             Err(refusal) => return Outcome::refused(refusal),
         };
+        if let Some(undone) = &held.undoes
+            && let Err(refusal) = self.unchanged_since(&held.domain, undone, held.limits.agent())
+        {
+            return Outcome::refused(refusal);
+        }
         match held.limits.agent() {
             Some(_) => tracing::info!("performs {} for an agent", held.intent),
             None => tracing::info!("performs {} for {}", held.intent, held.program),

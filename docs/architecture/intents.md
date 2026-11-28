@@ -508,9 +508,9 @@ routines.
   session, which the owner delays until the thing in hand is whole.
 - **Undo** is prepared by the owner that holds the receipt; where it is another owner's intent, that
   one prepares it with the limits and it is performed inside the plan. Private intents cannot be
-  prepared by name (`UnknownIntent`). It is refused while the thing differs from what the plan left
-  in the properties the plan changed, compared by meaning: a server's new tag or rewriting of the
-  same values is no difference. Successive changes undo in order; an undo leaves no receipt, except
+  prepared by name (`UnknownIntent`). It is refused, when prepared and again once allowed, while the
+  thing differs from what the plan left in the properties the plan changed, compared by meaning: a
+  server's new tag or rewriting of the same values is no difference. Successive changes undo in order; an undo leaves no receipt, except
   what another owner's intent leaves there. One that was stopped or left things out can be done
   again.
 - **A plan belongs to the connection** that made it; at most 16 wait per caller, and per agent for
@@ -587,12 +587,12 @@ digest of the arguments, the frozen content and what was shown. A draft being se
 changed.
 
 The focus starts on the text. Allow works only after the prompt has been visible and still for a
-second and scrolled to its end (Page Down does), and becoming ready is announced; a key that
-presses it counts only a second after the key before it, so typing that runs on into the prompt
-cannot allow, and the prompt then asks for a second press. Line breaks in the summary and the
-agent's name are shown as code points. Each requester has one question at a time; after a Deny it
-waits, longer each time, and three stop an agent's run. Deny
-and Stop This Agent are always there. While a question is open no other program's intent changes a
+second and scrolled to its end (Page Down does), with the text and Allow wholly on screen, and
+becoming ready is announced; a key that presses it counts only a second after the key before it,
+so typing that runs on into the prompt cannot allow, and the prompt then asks for a second press.
+Line breaks in the summary, the agent's name and the program's name are shown as code points. Each
+requester has one question at a time; after a Deny it waits, longer each time, and three stop an
+agent's run. Deny and Stop This Agent are always there. While a question is open no other program's intent changes a
 setting, moves a window or opens a prompt; the person's own clicks are not held. It is withdrawn
 after a time the person sets (60 seconds at first, or never), which stops while the session is
 locked, no output is on, or the person is using the prompt. Only a received Allow counts: a closed

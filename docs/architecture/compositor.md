@@ -604,8 +604,11 @@ the display that has the keyboard, and hidden while locked. It holds the keyboar
 while it is shown the compositor works as while locked: grabs are dropped and popup grabs refused,
 virtual keyboards type nothing, input methods neither see keys nor write, EIS senders only watch,
 and only the shortcuts allowed on the lock screen run; the overview, switcher, window menus, Force
-Quit and the free-half panel close and do not open. Only the person's own devices reach it; the
-tests press through the headless backend.
+Quit and the free-half panel close and do not open. No other client's cursor image or drag icon is
+drawn over it. Only the person's own devices reach it; the tests press through the headless backend.
+`org.freedesktop.a11y.KeyboardMonitor` answers only the screen reader the compositor started (its
+process and the owner of `org.gnome.Orca.KeyboardMonitor`), so no other program sees or takes the
+keys typed into the prompt or the lock screen.
 
 This is a real boundary for sandboxed clients. For an unsandboxed program running as the same user
 it only raises the bar: such a program can change the person's shell startup files and be inside the

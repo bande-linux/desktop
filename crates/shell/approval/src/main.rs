@@ -263,8 +263,30 @@ impl Prompt {
             })
     }
 
+    fn fits(&mut self) -> bool {
+        let (width, height) = (self.size.0 as f32, self.size.1 as f32);
+        let inside = |frame: Rect| {
+            frame.x >= 0.0
+                && frame.y >= 0.0
+                && frame.x + frame.width <= width
+                && frame.y + frame.height <= height
+        };
+        let reader = self
+            .ui
+            .widget_as::<Reader>(self.reader)
+            .map(|reader| reader.frame());
+        let allow = self
+            .ui
+            .widget_as::<AllowButton>(self.allow)
+            .map(|allow| allow.frame());
+        reader
+            .zip(allow)
+            .is_some_and(|(reader, allow)| inside(reader) && inside(allow))
+    }
+
     fn settle_readiness(&mut self, now: Instant) -> bool {
         let (read, offset) = self.read_to_the_end();
+        let read = read && self.fits();
         if offset != self.offset {
             self.offset = offset;
             if self.shown_since.is_some() {
@@ -468,7 +490,13 @@ fn card(
     let mut lines: Vec<Box<dyn Widget>> = vec![
         Box::new(Label::heading(&title)),
         Box::new(Label::new(&asker)),
-        Box::new(Label::new(&tr!("{program} does it.", program = program_name(from))).secondary()),
+        Box::new(
+            Label::new(&tr!(
+                "{program} does it.",
+                program = visible_line(&program_name(from))
+            ))
+            .secondary(),
+        ),
     ];
     if described.foreign {
         lines.push(Box::new(Label::new(&tr!(

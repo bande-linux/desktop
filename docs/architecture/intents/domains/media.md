@@ -19,11 +19,11 @@ package D7.
 | `media.set_stream` | `player`, `kind` (`sound`, `subtitles`), `stream` | `change` | the earlier stream | app (`libs/media`) | C |
 | `media.open` | `player` | `show` |  | done | C |
 
-Phrases in Search: "play", "pause", "next track".
+Phrases in Search: "play", "pause", "next track", "previous track".
 
 Any MPRIS player, also of other applications; a reference names the bus connection that has the
 player's name. Without a `player` an intent acts on the one that plays, else the first that is
-paused. For an agent, every change but `media.pause` is `disrupt` on a player that is not Bande's
+paused, else the first that is stopped. For an agent, every change but `media.pause` is `disrupt` on a player that is not Bande's
 Player. The level is the MPRIS `Volume`, which a player may not let others change; a volume above
 100 % has no undo, and an undo is refused once the level has changed again. The code is in
 `crates/libs/intents-media`, whose MPRIS client Quick Settings uses too.

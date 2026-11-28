@@ -52,7 +52,7 @@ pub enum Track {
 #[intent(id = "media.find", title = text!("Find Players"), effects = [Read, ReadForeign])]
 pub struct Find {}
 
-/// Play; without a player, in the one that plays, else the first that is paused.
+/// Play; without a player, in the one that plays, else the first that is paused or stopped.
 #[derive(Intent)]
 #[intent(
     id = "media.start",

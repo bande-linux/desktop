@@ -32,7 +32,7 @@ use crate::worker::{Command, Event as MailEvent, MailboxChange, Mailroom, Status
 use accesskit::{ActionRequest, TreeUpdate};
 use bande_address_book::Directory;
 use bande_app::{Dropping, FileDrop};
-use bande_app_settings::{Saver, settings_folder};
+use bande_app_settings::{Stored, settings_folder};
 use bande_datetime::DateFormats;
 use bande_keyring::Keyring;
 use bande_mail_core::guide::{Done, Guide, Host, Options, Report};
@@ -46,6 +46,7 @@ use bande_toolkit::{
     Appearance, Header, HeaderInsets, Palette, Point, Rect, SHEET_INSET, TextSystem,
     WINDOW_HEADER_HEIGHT, Window, WindowEvent,
 };
+use bande_xdg::Saver;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use zeroize::Zeroizing;
@@ -242,7 +243,7 @@ struct Moved {
 
 pub struct MailView {
     drop: FileDrop,
-    saver: Option<Saver<MailSettings>>,
+    saver: Option<Saver>,
     pub(crate) store: Store,
     contacts: Directory,
     store_path: PathBuf,
@@ -336,7 +337,7 @@ impl MailView {
         let host_id = Widget::id(&host);
         let mut view = Self {
             drop: FileDrop::default(),
-            saver: settings_folder().map(Saver::new),
+            saver: settings_folder().map(|folder| Saver::new(folder.join(MailSettings::FILE))),
             store,
             contacts: Directory::open(),
             store_path,
@@ -459,7 +460,7 @@ impl MailView {
 
     fn keep_settings(&mut self) {
         if let Some(saver) = &self.saver {
-            saver.save(self.settings.clone());
+            saver.save(self.settings.to_text());
         }
         self.reload();
     }

@@ -13,7 +13,7 @@ use bande_app::{
     Cx, Detached, Info, Keys, Kind, Menus, Program, Saved, Settings, TabCarry, TabDrop,
     TabDropTarget, TabHost, View, WindowId,
 };
-use bande_app_settings::{Saver, SettingsWatch, SettingsWindow, Stored, settings_folder};
+use bande_app_settings::{SettingsWatch, SettingsWindow, Stored, settings_folder};
 use bande_backup::client::{Browsing, CannotBrowse, open_browser};
 use bande_files::{
     BookmarkEdit, Browser, CarriedTab, Discovery, FilesSettings, FilesView, Location, Request, Row,
@@ -36,6 +36,7 @@ use bande_toolkit::{
 use bande_volumes::{
     EjectFailure, MOUNTS_INTERFACE, MOUNTS_PATH, MOUNTS_SERVICE, eject, follow_mounts, media_roots,
 };
+use bande_xdg::Saver;
 use bande_xdg::{
     Apps, TERMINAL, UserDir, config_dirs, config_home, data_dirs, file_uri, launch_with,
     launch_with_arguments, path_from_file_uri, read_user_dirs, replace_file, spawn_detached,
@@ -431,7 +432,7 @@ struct Files {
     leaving: Option<Leaving>,
     home: PathBuf,
     settings: FilesSettings,
-    saver: Option<Saver<FilesSettings>>,
+    saver: Option<Saver>,
     settings_watch: Option<SettingsWatch>,
     sidebar_watch: Option<SettingsWatch>,
     excluded: Option<Inbox<Vec<PathBuf>>>,
@@ -520,7 +521,7 @@ fn edit_sidebar(edit: &SidebarEdit) -> std::io::Result<()> {
 impl Files {
     fn store(&mut self, settings: FilesSettings) {
         if let Some(saver) = &self.saver {
-            saver.save(settings.clone());
+            saver.save(settings.to_text());
         }
         self.settings = settings;
     }
@@ -1242,7 +1243,9 @@ impl Program for Files {
             .as_deref()
             .map(FilesSettings::load)
             .unwrap_or_default();
-        let saver = folder.clone().map(Saver::new);
+        let saver = folder
+            .as_deref()
+            .map(|folder| Saver::new(folder.join(FilesSettings::FILE)));
         let settings_watch = folder.as_deref().and_then(|folder| {
             purge_trash_daily(trash.clone(), folder.to_path_buf());
             SettingsWatch::start(folder, FilesSettings::FILE)

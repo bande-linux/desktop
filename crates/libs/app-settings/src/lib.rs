@@ -4,10 +4,6 @@ use std::io;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Sender};
-use std::thread::{self, JoinHandle};
 
 use accesskit::TreeUpdate;
 use bande_app::View;
@@ -15,8 +11,9 @@ use bande_inbox::Inbox;
 use bande_toolkit::ui::Ui;
 use bande_toolkit::{Appearance, Rect, Scene, Window, WindowEvent};
 use bande_watch::{Changes, FolderWatch};
+use bande_xdg::Saver;
 
-pub trait Stored: Clone + PartialEq + Default + Send + 'static {
+pub trait Stored: Clone + PartialEq + Default + 'static {
     const FILE: &'static str;
 
     fn parse(text: &str) -> Self;
@@ -35,82 +32,6 @@ pub trait Stored: Clone + PartialEq + Default + Send + 'static {
 }
 
 pub type Shared<S> = Rc<RefCell<S>>;
-
-/// Writes settings to their file on a thread of its own, so that a slow disk never holds up a
-/// frame. Of several settings queued while one is written, only the newest is written next.
-pub struct Saver<S: Stored> {
-    folder: PathBuf,
-    queue: Option<Sender<S>>,
-    pending: Arc<AtomicUsize>,
-    writer: Option<JoinHandle<()>>,
-}
-
-fn save_logged<S: Stored>(settings: &S, folder: &Path) {
-    if let Err(error) = settings.save(folder) {
-        tracing::warn!("cannot save {}: {error}", S::FILE);
-    }
-}
-
-impl<S: Stored> Saver<S> {
-    pub fn new(folder: PathBuf) -> Self {
-        let (queue, queued) = mpsc::channel::<S>();
-        let pending = Arc::new(AtomicUsize::new(0));
-        let written = Arc::clone(&pending);
-        let target = folder.clone();
-        let writer = thread::Builder::new()
-            .name("save settings".to_owned())
-            .spawn(move || {
-                while let Ok(first) = queued.recv() {
-                    let mut taken = 1;
-                    let mut newest = first;
-                    for next in queued.try_iter() {
-                        newest = next;
-                        taken += 1;
-                    }
-                    save_logged(&newest, &target);
-                    written.fetch_sub(taken, Ordering::Release);
-                }
-            })
-            .inspect_err(|error| {
-                tracing::warn!("settings are saved on the window's thread: {error}")
-            })
-            .ok();
-        Self {
-            folder,
-            queue: writer.as_ref().map(|_| queue),
-            pending,
-            writer,
-        }
-    }
-
-    pub fn save(&self, settings: S) {
-        let Some(queue) = &self.queue else {
-            save_logged(&settings, &self.folder);
-            return;
-        };
-        self.pending.fetch_add(1, Ordering::AcqRel);
-        if let Err(unsent) = queue.send(settings) {
-            self.pending.fetch_sub(1, Ordering::AcqRel);
-            save_logged(&unsent.0, &self.folder);
-        }
-    }
-
-    /// Whether settings are still waiting to be written.
-    pub fn busy(&self) -> bool {
-        self.pending.load(Ordering::Acquire) > 0
-    }
-}
-
-impl<S: Stored> Drop for Saver<S> {
-    fn drop(&mut self) {
-        self.queue = None;
-        if let Some(writer) = self.writer.take()
-            && writer.join().is_err()
-        {
-            tracing::warn!("the thread saving {} panicked", S::FILE);
-        }
-    }
-}
 
 pub fn settings_folder() -> Option<PathBuf> {
     bande_xdg::config_home().map(|config| config.join("bande"))
@@ -175,7 +96,7 @@ pub struct SettingsWindow<S: Stored> {
     settings: Shared<S>,
     saved: S,
     folder: Option<PathBuf>,
-    saver: Option<Saver<S>>,
+    saver: Option<Saver>,
     watch: Option<SettingsWatch>,
     build: Build<S>,
 }
@@ -191,7 +112,9 @@ impl<S: Stored> SettingsWindow<S> {
             ui: build(appearance, &settings),
             settings,
             saved,
-            saver: folder.clone().map(Saver::new),
+            saver: folder
+                .as_deref()
+                .map(|folder| Saver::new(folder.join(S::FILE))),
             folder,
             watch,
             build,
@@ -230,7 +153,7 @@ impl<S: Stored> SettingsWindow<S> {
             return;
         }
         if let Some(saver) = &self.saver {
-            saver.save(settings.clone());
+            saver.save(settings.to_text());
             self.saved = settings;
         }
     }

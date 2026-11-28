@@ -72,8 +72,16 @@ fn shown(text: &str) -> String {
     }
 }
 
+fn shows_as_written(character: char) -> bool {
+    !character.is_control()
+        && !matches!(
+            character,
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
 fn one_line(text: &str) -> bool {
-    !text.is_empty() && !text.chars().any(char::is_control)
+    !text.is_empty() && text.chars().all(shows_as_written)
 }
 
 impl Clipboard {
@@ -254,10 +262,10 @@ impl Perform<Clipboard> for Restore {
 }
 
 impl Perform<Clipboard> for Delete {
-    type Prepared = Option<u64>;
+    type Prepared = Vec<u64>;
     type Output = ();
 
-    fn prepare(self, owner: &Clipboard, _limits: &Limits) -> Result<Plan<Option<u64>>, Refusal> {
+    fn prepare(self, owner: &Clipboard, _limits: &Limits) -> Result<Plan<Vec<u64>>, Refusal> {
         let before = match self.older_than {
             Some(span) => Some(
                 jiff::Zoned::now()
@@ -268,11 +276,13 @@ impl Perform<Clipboard> for Delete {
             ),
             None => None,
         };
-        let count = lock(&owner.pasting.history)
+        let doomed: Vec<u64> = lock(&owner.pasting.history)
             .entries()
             .iter()
             .filter(|entry| before.is_none_or(|before| entry.copied < before))
-            .count();
+            .map(|entry| entry.id)
+            .collect();
+        let count = doomed.len();
         Ok(Plan {
             effects: vec![Effect::Disrupt],
             summary: trn!(
@@ -282,18 +292,12 @@ impl Perform<Clipboard> for Delete {
             ),
             rows: vec![Row::new(RowKind::Count, tr!("Items"), count.to_string())],
             references: Vec::new(),
-            prepared: before,
+            prepared: doomed,
         })
     }
 
-    fn perform(before: Option<u64>, owner: &Clipboard, _job: &Job) -> Result<Done<()>, Refusal> {
+    fn perform(doomed: Vec<u64>, owner: &Clipboard, _job: &Job) -> Result<Done<()>, Refusal> {
         let mut history = lock(&owner.pasting.history);
-        let doomed: Vec<u64> = history
-            .entries()
-            .iter()
-            .filter(|entry| before.is_none_or(|before| entry.copied < before))
-            .map(|entry| entry.id)
-            .collect();
         for id in doomed {
             history.remove(id);
         }

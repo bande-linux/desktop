@@ -35,7 +35,7 @@ fn clip<const LIMIT: usize>(text: &str) -> Text<LIMIT> {
 
 fn delivery(rule: AppRule) -> Delivery {
     match (rule.allow, rule.banners, rule.in_center, rule.sound) {
-        (false, ..) | (true, Banners::Off, false, _) => Delivery::Off,
+        (false, ..) | (true, Banners::Off, false, false) => Delivery::Off,
         (true, Banners::Off, true, false) => Delivery::Quiet,
         (true, ..) => Delivery::On,
     }

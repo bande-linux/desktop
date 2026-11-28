@@ -578,7 +578,7 @@ error, a lost GPU, a renderer restart, frame recovery). It keeps no timer of its
 ## Who may do what
 
 A client is a **session client** (started on a socket pair with a role: `Shell`, `LockScreen`,
-`ClipboardDaemon`), **sandboxed** (arrived through a `wp_security_context_v1` listener, named by its
+`ClipboardDaemon`, `Screenshot`, `Approval`), **sandboxed** (arrived through a `wp_security_context_v1` listener, named by its
 app id) or a **program** (`/proc/<pid>/exe`, believed only if it sits under `/usr`, is root-owned and
 not writable by others, is the same inode in the compositor's mount namespace, and is no
 interpreter). Anything else cannot be granted. Sandboxed clients never see layer shell, output
@@ -598,6 +598,23 @@ input methods grab again on the next `activate`. Toolkit password fields never e
 
 While locked: keyboard grabs are dropped, virtual keyboards reach nothing, input methods cannot
 commit text, and their candidate popups are not shown.
+
+**The approval prompt** (`Approval`, [intents](intents.md#the-prompt)) is started on demand, one per
+question, with the question's channel inherited and the asking program's verified path as
+arguments; its program is held open from session start. `bande_approval_v1` is offered only to
+verified programs and takes questions only from those an intents manifest names (read again when
+the manifest folder changes), at most 32 waiting from each. They wait in order, taking turns between
+programs; the one shown ends when its prompt exits or its owner destroys it or disconnects, and a
+withdrawn question ends its prompt. Its layer surface is drawn above every other surface, the compositor's own included, on
+the display that has the keyboard, and hidden while locked. It holds the keyboard over any other exclusive layer, and
+while it is shown the compositor works as while locked: grabs are dropped and popup grabs refused,
+virtual keyboards type nothing, input methods neither see keys nor write, EIS senders only watch,
+and only the shortcuts allowed on the lock screen run; the overview, switcher, window menus, Force
+Quit and the free-half panel close and do not open. No other client's cursor image or drag icon is
+drawn over it. Only the person's own devices reach it; the tests press through the headless backend.
+`org.freedesktop.a11y.KeyboardMonitor` answers only the screen reader the compositor started (its
+process and the owner of `org.gnome.Orca.KeyboardMonitor`), so no other program sees or takes the
+keys typed into the prompt or the lock screen.
 
 This is a real boundary for sandboxed clients. For an unsandboxed program running as the same user
 it only raises the bar: such a program can change the person's shell startup files and be inside the
@@ -652,6 +669,7 @@ Status is what `crates/platform/compositor` serves on `main`.
 | `zwp_keyboard_shortcuts_inhibit_v1` | Keyboard passthrough for VMs and remote desktop | implemented |
 | `wp_color_management_v1` | HDR video and games | parametric sRGB and PQ/BT.2020 descriptions, perceptual intent; offered only while a display has HDR on |
 | `zwlr_output_power_management_v1` | Display power for idle and lock | implemented |
+| `bande_approval_v1` (own, `bande-approval-v1.xml`) | Owners of intents ask the person to allow one plan through the approval prompt | implemented, verified programs that a manifest names |
 | `bande_shell_v1` (own) | Launcher, screenshots, active app, volume keys, Quick Settings, taskbar icon rectangles, apps that stopped responding; for the taskbar: hide, quit and force quit an app, activate one window by its foreign-toplevel identifier, attention requests, rounded blur for shell surfaces, `show_app_menu` to open an app's menus below a window's menu button, `active_menus` (version 4) with the focused window's menu address, `open_terminal` (version 5) for `Ctrl+Alt+T`, `dismiss_on_press_outside` and `move_layer` (version 7, places remembered per display in `$XDG_STATE_HOME/bande/layer-places`) for the launcher; workspaces, the workspace of each window and `show_windows` for the overview and an app's windows | implemented, shell clients only |
 | `bande_app_v1` (own, in `bande-shell-v1.xml`) | App-level requests: `quit_requested` on the bar's or the taskbar's Quit instead of closing every window; `place_window` and `move_to_workspace` for the window menu; `offer_placements` (version 8) for the Tile menu on a toolkit window's maximize control; `keep_running` (version 2) so an app outlives its last window; `end_session` (version 3) opens the Bande menu's Log Out / Restart confirmation for Software Update; `set_menu_button`, `show_menus` and `menus_open` (version 4) for a window's menu button; `kept_on_top` (version 11) when the compositor's window menu changes Keep on Top | implemented, every client |
 | `ext-background-effect-v1` | The backdrop of window frames, the Taskbar and menus: the [style](../design/datum.md#styles) decides what fills it (`material.rs` for the wallpaper copy) | implemented: dual-filter Kawase blur (3 passes) clipped to the window's rounded shape, below the window's own shadow, redrawn when anything beneath it changes; a blur whose whole shape lies under opaque content is left out; opaque regions above any other blur give up a border as wide as the blur's reach (except along the display's edges), so the damage tracker draws what a visible blurred pixel samples; each blur keeps one chain of levels per display (and one for its captures), freed after two seconds without being composed, and while what lies beneath and covers it is unchanged (a hash) the kept result is composited again; a blur without such a result gets a new commit, so all of it is redrawn and it never samples pixels of a finished frame; a flat scrim on a CPU renderer |

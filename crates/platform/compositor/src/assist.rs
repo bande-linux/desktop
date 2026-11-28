@@ -79,6 +79,9 @@ fn free_half(
 impl State {
     pub(crate) fn offer_other_half(&mut self, index: usize) {
         self.dismiss_assist();
+        if self.guards_input() {
+            return;
+        }
         let Some((tile @ (Tile::Left | Tile::Right), tiled)) = self.windows[index].tile else {
             return;
         };

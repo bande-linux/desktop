@@ -8,7 +8,7 @@ use bande_watch::FolderWatch;
 use rustix::fs::{AtFlags, CWD, FileType, StatxFlags, statx};
 
 use crate::import::{MAX_TEXT, open_quietly, text_of};
-use crate::store::{Entry, Writer};
+use crate::store::{Entry, Photo, Writer};
 
 const COMMIT_EVERY_BYTES: usize = 128 << 20;
 const ENCRYPTED_ATTRIBUTE: u64 = 0x800;
@@ -275,6 +275,24 @@ impl Background {
         children
     }
 
+    fn import_photo(&mut self, id: u32, path: &Path) -> rusqlite::Result<()> {
+        let facts = bande_content::Reading::photo(path)
+            .and_then(|_| open_quietly(path).ok())
+            .and_then(bande_content::read_photo);
+        match facts {
+            Some(facts) => self.writer.put_photo(
+                id,
+                &Photo {
+                    taken: facts.taken_at().map(|taken| taken.timestamp().as_second()),
+                    camera: facts.camera.unwrap_or_default(),
+                    lens: facts.lens.unwrap_or_default(),
+                    place: facts.place,
+                },
+            ),
+            None => self.writer.forget_photo(id),
+        }
+    }
+
     fn import(&mut self, id: u32, path: &Path, name: &str) -> Reply {
         let Some(stamp) = inspect(path)
             .filter(|inspected| inspected.regular && !inspected.encrypted)
@@ -282,6 +300,10 @@ impl Background {
         else {
             return Reply::Imported { id, stamp: None };
         };
+        if let Err(error) = self.import_photo(id, path) {
+            tracing::warn!("cannot add to the search index: {error}");
+            return Reply::Imported { id, stamp: None };
+        }
         let text = open_quietly(path)
             .ok()
             .and_then(|file| text_of(path, file))

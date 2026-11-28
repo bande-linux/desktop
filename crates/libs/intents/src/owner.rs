@@ -10,10 +10,10 @@ use zbus::blocking::Connection;
 use zbus::message::Header;
 use zbus::zvariant::{self, OwnedObjectPath};
 
-use crate::callers::Callers;
+use crate::callers::{Callers, owns_any};
 use crate::domain::{Connect, Entry, FilesOpener, Finds, Gets, Matches, Ready, ThingEntry};
 use crate::files::MOST_OPENED;
-use crate::guard::{self, Question};
+use crate::guard::{self, Question, Requesters};
 use crate::job::{JobObject, Outcome, Running};
 use crate::manifest::{Manifest, Manifests};
 use crate::plan::{Step, locked, put};
@@ -126,6 +126,7 @@ impl Owner {
             folder,
             connection: connection.clone(),
             callers: Callers::default(),
+            requesters: Requesters::default(),
             receipts: Mutex::default(),
             state: Mutex::new(Waiting {
                 last_call: Some(Instant::now()),
@@ -243,6 +244,36 @@ struct Held {
     program: String,
     unkept: bool,
     undoes: Option<String>,
+    still: Option<Still>,
+}
+
+struct Undoing<'a> {
+    shared: &'a Shared,
+    receipt: String,
+}
+
+impl<'a> Undoing<'a> {
+    fn claim(shared: &'a Shared, receipt: &str) -> Option<Self> {
+        shared
+            .state()
+            .undoing
+            .insert(receipt.to_owned())
+            .then(|| Self {
+                shared,
+                receipt: receipt.to_owned(),
+            })
+    }
+}
+
+impl Drop for Undoing<'_> {
+    fn drop(&mut self) {
+        self.shared.state().undoing.remove(&self.receipt);
+    }
+}
+
+struct Still {
+    touched: Vec<(String, Vec<String>)>,
+    looks: Vec<String>,
 }
 
 struct Set {
@@ -260,6 +291,7 @@ struct Waiting {
     sets: HashMap<String, Set>,
     jobs: HashMap<String, Arc<Running>>,
     watched: HashSet<String>,
+    undoing: HashSet<String>,
     calls: usize,
     last_call: Option<Instant>,
     disconnected: bool,
@@ -311,6 +343,7 @@ struct Shared {
     folder: PathBuf,
     connection: Connection,
     callers: Callers,
+    requesters: Requesters,
     receipts: Mutex<receipts::Open>,
     state: Mutex<Waiting>,
     changed: Condvar,
@@ -361,6 +394,7 @@ impl Drop for Call {
 struct Caller {
     sender: String,
     program: String,
+    forwards: bool,
 }
 
 impl Shared {
@@ -459,7 +493,7 @@ impl Shared {
         let Some(undo) = self.store(of)?.recover(undo)? else {
             return Ok(None);
         };
-        let looks = self.looks(of, &undo)?;
+        let looks = self.looks(of, &undo.touched)?;
         Ok(Some((undo, looks)))
     }
 
@@ -486,9 +520,9 @@ impl Shared {
         }
     }
 
-    fn looks(&self, of: &str, undo: &Undo) -> Result<Vec<String>, Refusal> {
+    fn looks(&self, of: &str, touched: &[(String, Vec<String>)]) -> Result<Vec<String>, Refusal> {
         let store = self.store(of)?;
-        undo.touched
+        touched
             .iter()
             .map(|(reference, properties)| look(&*store, reference, properties))
             .collect()
@@ -858,6 +892,18 @@ impl Shared {
                 tr!("This cannot be undone: there is no room to keep it"),
             ));
         }
+        let program = limits
+            .program()
+            .filter(|_| caller.forwards)
+            .unwrap_or(&caller.program)
+            .to_owned();
+        let still = match limits.unchanged() {
+            touched if !caller.forwards || touched.is_empty() => None,
+            touched => Some(Still {
+                touched: touched.to_vec(),
+                looks: self.looks(&of, touched)?,
+            }),
+        };
         self.hold(Held {
             sender: caller.sender.clone(),
             limits: limits.clone(),
@@ -865,9 +911,10 @@ impl Shared {
             domain: of,
             intent: id.to_owned(),
             ready,
-            program: caller.program.clone(),
+            program,
             unkept,
             undoes: None,
+            still,
         })
     }
 
@@ -908,23 +955,8 @@ impl Shared {
             Reason::UnknownIntent => expired(),
             _ => refusal,
         })?;
-        let (undo, left, summary) = self.with_receipts(of, |receipts| {
-            let found = receipts
-                .find(name)
-                .filter(|receipt| {
-                    limits.agent().is_none() || limits.agent() == receipt.agent.as_deref()
-                })
-                .ok_or_else(expired)?;
-            let undo = receipts.undo(found).ok_or_else(expired)?;
-            let left = found.undo.as_ref().map(|undo| undo.left.clone());
-            Ok((undo, left.unwrap_or_default(), found.summary.clone()))
-        })?;
-        if self.looks(of, &undo)? != left {
-            return Err(Refusal::conflict(tr!(
-                "This was changed again since: {change}",
-                change = summary
-            )));
-        }
+        let undo = self.unchanged_since(of, name, limits.agent())?;
+        let program = caller.program.clone();
         let ready = match self.entries.contains_key(&undo.intent) {
             true => {
                 let arguments = self
@@ -934,7 +966,7 @@ impl Shared {
                     self.prepare_named(caller, &undo.intent, arguments, limits, true)?;
                 ready
             }
-            false => self.prepare_elsewhere(&undo, limits)?,
+            false => self.prepare_elsewhere(&undo, limits, &program)?,
         };
         self.hold(Held {
             sender: caller.sender.clone(),
@@ -943,13 +975,38 @@ impl Shared {
             domain: of.to_owned(),
             intent: undo.intent.clone(),
             ready,
-            program: caller.program.clone(),
+            program,
             unkept: true,
             undoes: Some(name.to_owned()),
+            still: None,
         })
     }
 
-    fn prepare_elsewhere(&self, undo: &Undo, limits: &Limits) -> Result<Ready, Refusal> {
+    fn unchanged_since(&self, of: &str, name: &str, agent: Option<&str>) -> Result<Undo, Refusal> {
+        let (undo, left, summary) = self.with_receipts(of, |receipts| {
+            let found = receipts
+                .find(name)
+                .filter(|receipt| agent.is_none() || agent == receipt.agent.as_deref())
+                .ok_or_else(expired)?;
+            let undo = receipts.undo(found).ok_or_else(expired)?;
+            let left = found.undo.as_ref().map(|undo| undo.left.clone());
+            Ok((undo, left.unwrap_or_default(), found.summary.clone()))
+        })?;
+        match self.looks(of, &undo.touched)? == left {
+            true => Ok(undo),
+            false => Err(Refusal::conflict(tr!(
+                "This was changed again since: {change}",
+                change = summary
+            ))),
+        }
+    }
+
+    fn prepare_elsewhere(
+        &self,
+        undo: &Undo,
+        limits: &Limits,
+        program: &str,
+    ) -> Result<Ready, Refusal> {
         let manifests = Manifests::installed();
         let (manifest, definition) = manifests.intent(&undo.intent).ok_or_else(|| {
             Refusal::unavailable(tr!("The program that can undo this is not installed"))
@@ -960,7 +1017,9 @@ impl Shared {
             .into_iter()
             .map(|(undo, references)| {
                 let arguments = undo_arguments(definition, &undo)?;
-                let prepared = client.prepare(&manifest.bus, &undo.intent, &arguments)?;
+                let prepared = Client::new(&self.connection)
+                    .limited(limits.encode_forwarded(&undo.touched, program)?)
+                    .prepare(&manifest.bus, &undo.intent, &arguments)?;
                 Ok((prepared, references))
             })
             .collect::<Result<Vec<(Prepared, Vec<String>)>, Refusal>>()?;
@@ -978,8 +1037,10 @@ impl Shared {
                 .map(Row::from_wire)
                 .collect(),
             references: Vec::new(),
+            asked_elsewhere: true,
             run: Box::new(move |job, _| {
-                for (call, (prepared, references)) in prepared.into_iter().enumerate() {
+                let mut calls = prepared.into_iter().enumerate();
+                while let Some((call, (prepared, references))) = calls.next() {
                     if job.cancelled() {
                         break;
                     }
@@ -987,7 +1048,13 @@ impl Shared {
                         Ok(performed) => performed,
                         Err(refusal) if call == 0 => return Err(refusal),
                         Err(refusal) => {
-                            for reference in references {
+                            let left = match refusal.reason {
+                                Reason::Declined => {
+                                    calls.by_ref().flat_map(|(_, (_, rest))| rest).collect()
+                                }
+                                _ => Vec::new(),
+                            };
+                            for reference in references.into_iter().chain(left) {
                                 job.failed(&reference, refusal.clone());
                             }
                             continue;
@@ -1038,13 +1105,68 @@ impl Shared {
         })
     }
 
-    fn run(&self, plan: &str, held: Held, job: &Arc<Job>, record: &Record) -> Outcome {
+    fn run(
+        &self,
+        plan: &str,
+        held: Held,
+        job: &Arc<Job>,
+        record: &Record,
+        running: &Running,
+    ) -> Outcome {
         let question = Question {
             agent: held.limits.agent(),
+            foreign: held.limits.reads_foreign(),
             effects: &held.ready.effects,
+            summary: &held.ready.summary,
+            rows: &held.ready.rows,
         };
-        if let Err(refusal) = guard::allow(&question) {
+        let requester = match held.limits.agent() {
+            Some(agent) => format!("{}\0{agent}", held.program),
+            None => held.program.clone(),
+        };
+        let receipt = held
+            .undoes
+            .as_ref()
+            .map(|undone| format!("{}:{undone}", held.domain));
+        let _undoing = match &receipt {
+            Some(receipt) => match Undoing::claim(self, receipt) {
+                Some(undoing) => Some(undoing),
+                None => {
+                    return Outcome::refused(Refusal::conflict(tr!(
+                        "This is already being undone"
+                    )));
+                }
+            },
+            None => None,
+        };
+        let allowed = match held.ready.asked_elsewhere {
+            true => Ok(None),
+            false => {
+                running.wait_for_person(question.is_asked());
+                let allowed = guard::allow(&question, &requester, &self.requesters, job);
+                running.wait_for_person(false);
+                allowed
+            }
+        };
+        let allowed = match allowed {
+            Ok(allowed) => allowed.filter(|_| job.interactive()),
+            Err(refusal) => return Outcome::refused(refusal),
+        };
+        if let Some(undone) = &held.undoes
+            && let Err(refusal) = self.unchanged_since(&held.domain, undone, held.limits.agent())
+        {
             return Outcome::refused(refusal);
+        }
+        if let Some(still) = &held.still {
+            match self.looks(&held.domain, &still.touched) {
+                Ok(looks) if looks == still.looks => {}
+                Ok(_) => {
+                    return Outcome::refused(Refusal::conflict(tr!(
+                        "This was changed while it waited to be allowed"
+                    )));
+                }
+                Err(refusal) => return Outcome::refused(refusal),
+            }
         }
         match held.limits.agent() {
             Some(_) => tracing::info!("performs {} for an agent", held.intent),
@@ -1057,6 +1179,13 @@ impl Shared {
             return Outcome::refused(refusal);
         }
         let outcome = (held.ready.run)(job, &held.limits);
+        if let Err(refusal) = &outcome
+            && refusal.reason == Reason::Declined
+            && allowed.is_some()
+        {
+            self.requesters.record(&requester);
+        }
+        drop(allowed);
         reached("performed");
         let (output, left, refusal) = match outcome {
             Ok((output, undo)) => (output, Ok(undo), None),
@@ -1065,7 +1194,7 @@ impl Shared {
         let mut receipt = String::new();
         let settled = left.and_then(|undo| match undo.filter(|_| !held.unkept) {
             Some(undo) => {
-                let looks = self.looks(&held.domain, &undo)?;
+                let looks = self.looks(&held.domain, &undo.touched)?;
                 self.store_receipt(record, State::Whole, Some((undo, looks)))?;
                 receipt = format!("{}:{}", held.domain, record.token);
                 Ok(())
@@ -1251,7 +1380,7 @@ impl Shared {
         let spawned = std::thread::Builder::new()
             .name("intent".to_owned())
             .spawn(move || {
-                let outcome = shared.run(&plan, held, &job, &record);
+                let outcome = shared.run(&plan, held, &job, &record, &worker);
                 worker.end(outcome, job.was_stopped());
                 let abandoned = !shared.state().watched.contains(worker.sender());
                 if abandoned {
@@ -1458,11 +1587,21 @@ impl Intents {
             .to_string();
         let bus = self.0.connection.inner();
         let program = self.0.callers.admit(bus, &sender).await?;
-        if limits.agent().is_some() {
+        let forwarded = limits.program().is_some() || !limits.unchanged().is_empty();
+        let mut forwards = false;
+        if limits.agent().is_some() || forwarded {
             let manifests = blocking::unblock(Manifests::installed).await;
-            self.0.callers.passes_on(bus, &sender, &manifests).await?;
+            if limits.agent().is_some() {
+                self.0.callers.passes_on(bus, &sender, &manifests).await?;
+            }
+            let owners: Vec<&str> = manifests.bus_names().collect();
+            forwards = forwarded && owns_any(bus, &sender, &owners).await?;
         }
-        Ok(Caller { sender, program })
+        Ok(Caller {
+            sender,
+            program,
+            forwards,
+        })
     }
 
     async fn watch(&self, sender: &str) -> Result<(), Refusal> {

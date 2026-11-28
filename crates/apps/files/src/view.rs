@@ -2562,23 +2562,20 @@ impl FilesView {
     fn finished(&mut self, finished: Finished) {
         let outcome = finished.outcome;
         if let Some(failure) = outcome.failures.first() {
-            let name = failure
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
             let error = failure.error.to_string();
-            self.show_notice(match outcome.failures.len() - 1 {
-                0 => tr!(
+            let others = outcome.failures.len() - 1;
+            self.show_notice(match (failure.path.file_name(), others) {
+                (None, _) => error,
+                (Some(name), 0) => tr!(
                     "“{name}” couldn’t be handled: {error}",
-                    name = name,
+                    name = name.to_string_lossy(),
                     error = error
                 ),
-                others => trn!(
+                (Some(name), others) => trn!(
                     "“{name}” couldn’t be handled: {error} ({others} more)",
                     "“{name}” couldn’t be handled: {error} ({others} more)",
                     others = others,
-                    name = name,
+                    name = name.to_string_lossy(),
                     error = error
                 ),
             });

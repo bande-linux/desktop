@@ -1,0 +1,41 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Allow is available."
+msgstr "Tillåt går att välja."
+
+msgid "Allow is available once you have read to the end."
+msgstr "Tillåt går att välja när du har läst till slutet."
+
+msgid "Take a moment, then press Allow again."
+msgstr "Vänta ett ögonblick och tryck sedan på Tillåt igen."
+
+msgid "The agent “{agent}” asks for this."
+msgstr "Agenten ”{agent}” ber om det här."
+
+msgid "A program asks for this."
+msgstr "Ett program ber om det här."
+
+msgid "{program} does it."
+msgstr "{program} gör det."
+
+msgid "This agent can read what other people wrote, and they may have led it to ask."
+msgstr "Den här agenten kan läsa vad andra har skrivit, och de kan ha fått den att fråga."
+
+msgid "What it does"
+msgstr "Vad det gör"
+
+msgid "Stop This Agent"
+msgstr "Stoppa den här agenten"
+
+msgid "Deny"
+msgstr "Neka"
+
+msgid "Allow"
+msgstr "Tillåt"

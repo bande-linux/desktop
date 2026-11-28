@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.bande.Notes
+Exec=/usr/bin/bande-notes --intents

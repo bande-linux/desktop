@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.bande.Contacts
+Exec=/usr/bin/bande-contacts --intents

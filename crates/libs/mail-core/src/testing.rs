@@ -48,7 +48,9 @@ impl Dovecot {
             "dovecot_config_version = 2.4.1\ndovecot_storage_version = 2.4.1\n\
              base_dir = {dir}/run\nstate_dir = {dir}/state\nlog_path = {dir}/log\n\
              default_internal_user = {user}\ndefault_internal_group = {user}\n\
-             default_login_user = {user}\nprotocols = imap\nlisten = 127.0.0.1\nssl = no\n\
+             default_login_user = {user}\nprotocols = imap\n\
+             mail_plugins {{\n acl = yes\n}}\nprotocol imap {{\n mail_plugins {{\n  imap_acl = yes\n }}\n}}\n\
+             acl_driver = vfile\nlisten = 127.0.0.1\nssl = no\n\
              auth_allow_cleartext = yes\nmail_driver = maildir\nmail_home = {dir}/mail\n\
              mail_path = ~/Maildir\npassdb static {{\n password = {PASSWORD}\n}}\n\
              userdb static {{\n fields {{\n  uid = {uid}\n  gid = {gid}\n }}\n}}\n\

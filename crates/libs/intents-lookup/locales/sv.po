@@ -1,0 +1,44 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Calculate"
+msgstr "Beräkna"
+
+msgid "Expression"
+msgstr "Uttryck"
+
+msgid "Entry"
+msgstr "Uppslag"
+
+msgid "Look Up"
+msgstr "Slå upp"
+
+msgid "define {word}"
+msgstr "definiera {word}"
+
+msgid "Form of {word}"
+msgstr "Form av {word}"
+
+msgid "There is no such entry. Look it up again."
+msgstr "Uppslaget finns inte. Slå upp ordet igen."
+
+msgid "Look up “{word}”"
+msgstr "Slå upp ”{word}”"
+
+msgid "Word"
+msgstr "Ord"
+
+msgid "Dictionary is not installed"
+msgstr "Ordbok är inte installerad"
+
+msgid "An online source is turned on, so the word would be sent to it. Look it up in Dictionary."
+msgstr "En källa på nätet är på, så ordet skulle skickas till den. Slå upp det i Ordbok."
+
+msgid "a word"
+msgstr "ett ord"

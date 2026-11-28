@@ -307,6 +307,7 @@ fn only_the_screen_reader_may_grab_the_keyboard_and_it_lets_go_when_it_leaves() 
     let (mut server, mut app) = focused_app();
     let handle = serve_keyboard_monitor(&bus.connect().expect("connection")).expect("monitor");
     server.monitor_keyboard(handle);
+    server.follow_screen_reader(std::process::id());
     let grab = |connection: &zbus::blocking::Connection| {
         connection.call_method(
             Some(KEYBOARD_MONITOR_NAME),
@@ -841,6 +842,90 @@ fn a_screen_sharing_viewer_only_watches_while_the_session_is_locked() {
         "no remote click reaches the lock screen"
     );
     assert!(!editor.keys().contains(&(KEY_A, true)));
+}
+
+#[test]
+fn while_the_person_is_asked_only_their_own_keys_and_clicks_reach_the_prompt() {
+    let (mut server, mut editor) = focused_app();
+    let _consent = grant_consent(
+        &mut server,
+        "read-keys sandboxed org.example.Ime\ntype-keys sandboxed org.example.Typist\n",
+    );
+    let mut input_method = TestClient::connect_sandboxed(&mut server, "org.example.Ime");
+    input_method.use_seat(&mut server);
+    input_method.become_input_method(&mut server);
+    editor.enable_text_input(&mut server);
+    input_method.grab_keyboard(&mut server);
+    let mut typist = TestClient::connect_sandboxed(&mut server, "org.example.Typist");
+    typist.use_seat(&mut server);
+    assert!(typist.create_virtual_keyboard(&mut server).is_ok());
+    let mut screenshot = TestClient::connect_as_screenshot_tool(&mut server);
+    let remote = screenshot.connect_remote_input(&mut server);
+    let card = BLUE.repeat(200 * 200);
+    let card = ShmImage {
+        width: 200,
+        height: 200,
+        stride: 800,
+        format: Format::Xrgb8888,
+        bytes: &card,
+    };
+    let mut prompt = TestClient::connect_as_approval_prompt(&mut server);
+    prompt.use_seat(&mut server);
+    let asking = prompt.show_overlay(&mut server, &card);
+    let mut rival = TestClient::connect(&mut server);
+    rival.use_seat(&mut server);
+    let covering = rival.show_overlay(&mut server, &card);
+    let mut everyone = [
+        &mut prompt,
+        &mut rival,
+        &mut editor,
+        &mut input_method,
+        &mut typist,
+        &mut screenshot,
+    ];
+    roundtrip(&mut server, &mut everyone);
+    assert!(
+        prompt.has_keyboard_on(&asking),
+        "a newer overlay does not take the keyboard"
+    );
+    assert!(!rival.has_keyboard_on(&covering));
+
+    typist.type_on_virtual_keyboard(&mut server, KEY_Q);
+    let viewer = thread::spawn(move || act_as_a_remote_viewer(remote));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !viewer.is_finished() {
+        assert!(Instant::now() < deadline, "the viewer never finished");
+        roundtrip(&mut server, &mut [&mut prompt, &mut screenshot]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    viewer.join().unwrap();
+    chord(&mut server, &[KEY_A]);
+    server.move_pointer_to((280.0, 260.0).into(), 7);
+    server.press_button(BTN_LEFT, true, 8);
+    server.press_button(BTN_LEFT, false, 9);
+    let mut everyone = [
+        &mut prompt,
+        &mut rival,
+        &mut editor,
+        &mut input_method,
+        &mut typist,
+        &mut screenshot,
+    ];
+    roundtrip(&mut server, &mut everyone);
+
+    assert_eq!(
+        prompt.keys(),
+        [(KEY_A, true), (KEY_A, false)],
+        "only the person's key"
+    );
+    assert_eq!(
+        prompt.buttons(),
+        [(BTN_LEFT, true), (BTN_LEFT, false)],
+        "only the person's click"
+    );
+    assert!(input_method.grabbed_keys().is_empty());
+    assert!(editor.keys().is_empty());
+    assert!(rival.keys().is_empty() && rival.buttons().is_empty());
 }
 
 #[test]

@@ -77,7 +77,7 @@ pub use software::{
     announce_updates, check, follow_software, open_updates, update,
 };
 pub use state::{Answer, BluetoothState, Display, Joined, Mode, NetworkState, Question, WifiState};
-pub use storage::{Category, Storage, StorageCommand, Tally, categorize, tally};
+pub use storage::{Category, Storage, StorageCommand, categorize};
 pub use time::{
     TimeCommand, TimeState, follow_time, parse_manual, zone_matches, zone_offset, zone_place,
 };

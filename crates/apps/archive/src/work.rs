@@ -107,7 +107,7 @@ impl Work {
             match report {
                 Report::Progress(progress) => self.progress = progress,
                 Report::Finished(outcome) => ended = Some(self.ended(outcome)),
-                Report::Conflict(_) | Report::Failure(_) => {}
+                Report::Conflict(_) | Report::Failure(_) | Report::Landing(_) => {}
             }
         }
         ended

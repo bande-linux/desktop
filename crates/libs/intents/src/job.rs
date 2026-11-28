@@ -16,6 +16,7 @@ const INTERFACE: &str = "org.bande.Intents.Job";
 const REPORTED_EVERY: Duration = Duration::from_millis(100);
 
 pub(crate) const RUNNING: &str = "running";
+pub(crate) const WAITING: &str = "waiting";
 pub(crate) const DONE: &str = "done";
 pub(crate) const FAILED: &str = "failed";
 pub(crate) const CANCELLED: &str = "cancelled";
@@ -41,6 +42,7 @@ pub(crate) struct Running {
     job: OnceLock<Arc<Job>>,
     ended: OnceLock<(Instant, &'static str, Outcome)>,
     exported: AtomicBool,
+    waiting: AtomicBool,
     reported: Mutex<Option<Instant>>,
 }
 
@@ -60,6 +62,7 @@ impl Running {
             job: OnceLock::new(),
             ended: OnceLock::new(),
             exported: AtomicBool::new(false),
+            waiting: AtomicBool::new(false),
             reported: Mutex::new(None),
         })
     }
@@ -110,7 +113,17 @@ impl Running {
     }
 
     pub(crate) fn word(&self) -> &'static str {
-        self.ended.get().map_or(RUNNING, |(_, word, _)| word)
+        match (self.ended.get(), self.waiting.load(Ordering::Acquire)) {
+            (Some((_, word, _)), _) => word,
+            (None, true) => WAITING,
+            (None, false) => RUNNING,
+        }
+    }
+
+    pub(crate) fn wait_for_person(&self, waiting: bool) {
+        if self.waiting.swap(waiting, Ordering::AcqRel) != waiting {
+            self.report(HashMap::from([("State", Value::from(self.word()))]), &[]);
+        }
     }
 
     pub(crate) fn result(&self) -> Result<Dict, Refusal> {

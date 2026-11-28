@@ -427,7 +427,7 @@ impl State {
         let trackpad = self.pointing.trackpad();
         let route = match (gesture, self.gesture_route) {
             (Gesture::PinchBegin { fingers }, _)
-                if fingers == DESKTOP_FINGERS && !self.is_locked() =>
+                if fingers == DESKTOP_FINGERS && !self.guards_input() =>
             {
                 match (trackpad.desktop_spread, trackpad.launcher_pinch) {
                     (true, _) => Some(self.begin_desktop(time)),
@@ -437,7 +437,7 @@ impl State {
             }
             (Gesture::SwipeBegin { fingers }, _)
                 if fingers == SPACE_FINGERS
-                    && !self.is_locked()
+                    && !self.guards_input()
                     && (trackpad.workspace_swipe || trackpad.overview_swipe) =>
             {
                 Some(Route::Undecided {

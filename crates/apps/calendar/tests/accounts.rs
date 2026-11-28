@@ -37,6 +37,12 @@ fn signed_in(method: &str, authorization: &str) -> bool {
 
 fn answer(body: &str) -> String {
     let (prop, href) = match () {
+        _ if body.contains("displayname") => {
+            return "<d:response><d:href>/dav/jane/cal/work/</d:href><d:propstat><d:prop>\
+                <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>\
+                <d:displayname>Work</d:displayname></d:prop></d:propstat></d:response>"
+                .to_owned();
+        }
         _ if body.contains("current-user-principal") => ("current-user-principal", "/dav/jane/"),
         _ if body.contains("calendar-home-set") => ("c:calendar-home-set", "/dav/jane/cal/"),
         _ if body.contains("calendar-user-address-set") => {

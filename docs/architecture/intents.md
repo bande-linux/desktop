@@ -7,9 +7,9 @@ agent the person chooses call the same intents. Bande contains no model and no a
 This page is the specification. [Agents and the MCP server](intents/agents.md), [adding intents to
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
 and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
-(`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity) and what
-the domains' pages mark `done`; the approval prompt, providers, agents, events, times and routines
-are not.
+(`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
+approval prompt and what the domains' pages mark `done`; providers, agents, events, times and
+routines are not.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -253,7 +253,8 @@ An intent declares every effect it can have; a plan has the ones its arguments c
 ## Declaring an intent
 
 `bande-intents` (traits, values, plans, receipts, interface, client), with `bande-intents-macros`,
-depends on `zbus`, `serde`, `serde_json`, `jiff` and Bande's own small libraries, and on no toolkit.
+depends on `zbus`, `wayland-client` (for the prompt only), `serde`, `serde_json`, `jiff` and Bande's
+own small libraries, and on no toolkit.
 A declaration is the single source for the bus, the manifest, the command line, Search and the tool
 schema; its `///` comments are the descriptions.
 
@@ -374,8 +375,10 @@ another owner's intent, such as `files.trash`; what that does has a receipt of i
 owner.
 
 An app returns its owner from `Program::intents`. The `MainLoop` it is given runs a closure on the
-program's thread, to change what a window shows, and gives `None` when the process only serves; its
-`launch` opens arguments as a launch would, for `show`. A service calls `bande_intents::run(owner())` as
+program's thread, to change what a window shows, and gives `None` when the process only serves;
+`run_started` first starts the program without a window, for an owner whose store is the program
+itself (Clock, which rings what it missed as at any start); its `launch` opens arguments as a launch
+would, for `show`. A service calls `bande_intents::run(owner())` as
 its `main`, and has a D-Bus service file, a user unit without `[Install]` and the
 [line](#manifest) that installs its manifest. Its test is `bande_test_intents::stands`.
 
@@ -475,9 +478,13 @@ routines.
 - **Limits** are `agent` (`s`) and `domains` (`a{sa{sv}}`): for each domain its `effects` (`as`)
   and, if it is limited, `within` (`as`). Without `domains` a call is unlimited; a domain missing
   from it is `NotGranted`; an empty `within` contains nothing. They are passed on whole, and each
-  owner reads its own entry. An unknown key is `InvalidArgument`. `within` lists containers,
-  recursive for folders: folders for files and their views; mailboxes or accounts for mail; folders,
-  lists, calendars, books or accounts for notes, tasks, calendar and contacts; panes for settings.
+  owner reads its own entry. `unchanged` (`a(sas)`, at most 10,000 things and their properties) and
+  `program` (`s`) are for one Prepare only, taken only from a caller whose bus name is in a
+  manifest, never passed on: Perform is `Conflict` when, once allowed, one of `unchanged` looks
+  different from when it was prepared, and `program` is the requester it is asked for. An unknown
+  key is `InvalidArgument`. `within` lists containers, recursive for folders: folders for files and their
+  views; mailboxes or accounts for mail; folders, lists, calendars, books or accounts for notes,
+  tasks, calendar and contacts; panes for settings.
   Places is an entry `places` with `read`, which no program serves and the owner of `photos` reads
   too. A permission is stored as these and passed unchanged. What is outside is `NotFound`, not
   matched, counted or offered. `agent` is the registered name; it is accepted only from a caller
@@ -506,11 +513,13 @@ routines.
   one side. A job outlives its connection and ends only by itself, Cancel, Stop or the end of the
   session, which the owner delays until the thing in hand is whole.
 - **Undo** is prepared by the owner that holds the receipt; where it is another owner's intent, that
-  one prepares it with the limits and it is performed inside the plan. Private intents cannot be
-  prepared by name (`UnknownIntent`). It is refused while the thing differs from what the plan left
-  in the properties the plan changed, compared by meaning: a server's new tag or rewriting of the
-  same values is no difference. Successive changes undo in order; an undo leaves no receipt, except
-  what another owner's intent leaves there. One that was stopped or left things out can be done
+  one prepares it with the limits, the touched things as `unchanged` and the requester as `program`,
+  asks the only question about it, and it is performed inside the plan. Private intents cannot be prepared by name
+  (`UnknownIntent`). It is refused, when prepared and again once allowed, while the thing differs
+  from what the plan left in the properties the plan changed, compared by meaning: a server's new
+  tag or rewriting of the same values is no difference. While one undo of a receipt is asked about
+  or runs, another is `Conflict` before anyone is asked. Successive changes undo in order; an undo
+  leaves no receipt, except what another owner's intent leaves there. One that was stopped or left things out can be done
   again.
 - **A plan belongs to the connection** that made it; at most 16 wait per caller, and per agent for
   the broker. **A receipt belongs to the person**: any of their programs may prepare its undo. It
@@ -562,13 +571,28 @@ changed is marked so in Mail, with every recipient shown.
 ### The prompt
 
 A session client, `bande-approval`, that the compositor starts on demand with a role of its own,
-above every other surface, on the focused output. It is opened at session start like the other
-helpers, so an update does not change it under the session. Owners reach it through
-`bande_approval_v1` on Wayland, for the programs that manifests name, verified; it is not the polkit
-agent, which stays as it is.
+above every other surface, on the focused output. Its program is opened at session start like the
+other helpers, so an update does not change it under the session. Owners reach it through
+`bande_approval_v1` on Wayland (from `WAYLAND_DISPLAY`), offered only to installed programs the
+compositor verified and accepted only from those a manifest names; it is not the polkit agent, which
+stays as it is. `ask(question, channel)` passes one end of a socket pair to a new prompt unread: the
+description goes in as one line of JSON (`agent`, `foreign`, `summary`, `effects`, `rows`), and
+`allow` with the SHA-256 of that line, `deny` or `stop` comes out. One question is shown at a time,
+in the order asked, taking turns between the owners that ask. A question ends when its prompt
+exits (after the answer, at its time limit or killed), when the owner destroys it, which withdraws
+it while shown, or when the owner's connection closes; nothing else holds the next one back, so an
+owner can only keep its own questions waiting. The owner destroys a question as soon as it is
+answered. An owner asks one question of each requester (the calling program, with the agent it
+names) at a time, and after Allow of a critical plan the requester's next question waits until it
+has ended, so the system's own question about it is not followed by another of the same
+requester's; other requesters are asked meanwhile. After any question that is not allowed, or the
+system's No, the requester's next one waits 5 seconds, twice as long after each further one, at
+most 5 minutes. An undo that another owner performs is asked about by that owner only, once for
+each call of at most 1,000 things. While a question an owner asks waits for the person, its job's
+`State` is `waiting`.
 
-It shows who asks (the agent's name, or "a program"), that the agent can read what other people
-wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
+It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
+verified it, that the agent can read what other people wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
 account, the time, the subject, the whole body and the full path of each attachment; for many things
 the count, size, destination and list; for a disk its name, size, connection and what is on it, and
 "Everything on it is erased". Control and bidirectional characters and link targets are shown as
@@ -577,16 +601,25 @@ digest of the arguments, the frozen content and what was shown. A draft being se
 changed.
 
 The focus starts on the text. Allow works only after the prompt has been visible and still for a
-second and scrolled to its end (Page Down does), and becoming ready is announced. Each requester has
-one question at a time; after a Deny it waits, longer each time, and three stop an agent's run. Deny
-and Stop This Agent are always there. While a question is open no other program's intent changes a
+second and scrolled to its end (Page Down does), with the text and Allow wholly on screen, and
+becoming ready is announced; a key that presses it counts only a second after the key before it,
+so typing that runs on into the prompt cannot allow, and the prompt then asks for a second press.
+Line breaks in the summary, the agent's name and the program's name are shown as code points. Each
+requester has one question at a time; after a Deny it waits, longer each time, and three stop an
+agent's run. Deny and Stop This Agent are always there. While a question is open no other program's intent changes a
 setting, moves a window or opens a prompt; the person's own clicks are not held. It is withdrawn
 after a time the person sets (60 seconds at first, or never), which stops while the session is
 locked, no output is on, or the person is using the prompt. Only a received Allow counts: a closed
 channel, a crash or logout ends the plan undone.
 
-Virtual keyboards, EIS devices, input methods and accessibility clients do not reach Allow, except
-the screen reader the session started. Deny accepts everything. Where no Bande session of the person
+Virtual keyboards, EIS devices, input methods and accessibility clients do not reach Allow. While the
+prompt asks, the compositor gives it the keyboard whatever any other surface asks for, closes its
+own menus, overview and switchers and opens none, refuses popup grabs, and lets no virtual keyboard
+type, no input method write or grab keys, and no EIS sender point, click or type: only the person's
+own keys, pointer and touch arrive, and the shortcuts that work on the lock screen. The prompt
+answers no accessibility action on Allow and moves no focus to it; the screen reader the session
+started reads everything, and the person presses Allow with their own keys. Deny accepts
+everything. The prompt is not dumpable, so no program of the person can trace it. Where no Bande session of the person
 can show the prompt, what must be asked is `Unavailable`; nothing falls back to a terminal.
 
 ### Critical plans
@@ -602,8 +635,8 @@ can show the prompt, what must be asked is `Unavailable`; nothing falls back to 
   for any program. Only a critical plan calls a backend interactively; every other plan calls it
   without interaction, and one the backend would answer with a question is critical. A plan is one
   backend transaction, so one question. For an agent's plan the owner first drops its own temporary
-  authorisations. From Allow until the question has been answered no other critical plan runs and no
-  other prompt opens. A No ends the plan as `Declined` and counts as a Deny; no agent registered is
+  authorisations. From Allow until the plan has ended the same requester is asked nothing more;
+  other requesters' questions are not held back. A No ends the plan as `Declined` and counts as a Deny; no agent registered is
   `Unavailable`. The call has no timeout, so its answer, not the wait, decides. If the session
   locks, the plan ends.
 - **A password a step needs** (an encrypted volume, a network) is asked by its owner through

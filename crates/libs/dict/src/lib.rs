@@ -186,6 +186,14 @@ impl Pack {
         bande_xdg::data_home().is_some_and(|home| self.path.starts_with(home.join(PACK_FOLDER)))
     }
 
+    /// Whether it was not installed as a pack for every user: added by the person, or converted
+    /// from a dictionary of another format.
+    pub fn is_added(&self) -> bool {
+        self.is_users()
+            || bande_xdg::cache_home()
+                .is_some_and(|cache| self.path.starts_with(cache.join(INSTALLED_PACK_FOLDER)))
+    }
+
     fn serves(&self, language: &str) -> bool {
         self.languages
             .iter()
@@ -634,6 +642,17 @@ pub fn user_languages() -> Vec<String> {
         languages.push(region);
     }
     languages
+}
+
+pub fn enabled() -> (Vec<Pack>, Vec<String>) {
+    let languages = user_languages();
+    let choices = Choices::load();
+    let sources = choices
+        .arrange(installed(), &languages)
+        .into_iter()
+        .filter(|source| choices.enabled(source, &languages))
+        .collect();
+    (sources, languages)
 }
 
 pub struct NewEntry {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::listing::is_hidden;
 use crate::naming::split_extension;
-use crate::ops::{Change, rename_new};
+use crate::ops::Change;
 
 const COUNTER_DIGITS: usize = 5;
 
@@ -125,7 +125,7 @@ pub fn plan_renames(
 }
 
 fn moved(from: &Path, to: &Path) -> io::Result<Change> {
-    rename_new(from, to)?;
+    bande_xdg::rename_new(from, to)?;
     Ok(Change::Moved {
         from: from.to_path_buf(),
         to: to.to_path_buf(),

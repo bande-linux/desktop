@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use bande_dav::{Cached, Pending, RemoteAddressBook, href_for, new_uid, read_or_set_aside};
+use bande_dav::{Cached, Pending, RemoteAddressBook, Trash, href_for, new_uid, read_or_set_aside};
 use serde::{Deserialize, Serialize};
 
 use crate::vcard::{Card, Contact, Kind, parse_cards};
@@ -44,6 +44,9 @@ pub struct BookInfo {
     pub read_only: bool,
     pub ctag: Option<String>,
     pub sync_token: Option<String>,
+    /// Others can read it.
+    #[serde(default)]
+    pub shared: bool,
 }
 
 impl BookInfo {
@@ -56,6 +59,7 @@ impl BookInfo {
             read_only: book.read_only,
             ctag: None,
             sync_token: None,
+            shared: book.shared,
         }
     }
 }
@@ -214,8 +218,10 @@ pub struct Library {
     dir: Option<PathBuf>,
     pub accounts: Vec<Account>,
     pub books: Vec<Book>,
+    pub trash: Trash,
     held: Option<BTreeSet<usize>>,
     revision: u64,
+    unsaved: Option<String>,
 }
 
 impl Library {
@@ -238,14 +244,28 @@ impl Library {
         }
         books.sort_by(|a, b| a.info.name.cmp(&b.info.name));
         let mut library = Self {
+            trash: Trash::of(&dir),
             dir: Some(dir),
             accounts,
             books,
-            held: None,
-            revision: 0,
+            ..Self::default()
         };
         library.ensure_local();
         library
+    }
+
+    /// Reads everything again, after a change that was not saved.
+    pub fn read_again(&mut self) {
+        if let Some(dir) = self.dir.clone() {
+            let revision = self.revision;
+            *self = Self::load(dir);
+            self.revision += revision + 1;
+        }
+    }
+
+    /// Why a book could not be saved, if one could not since this was last asked.
+    pub fn take_unsaved(&mut self) -> Option<String> {
+        self.unsaved.take()
     }
 
     fn ensure_local(&mut self) {
@@ -277,6 +297,7 @@ impl Library {
                 read_only: false,
                 ctag: None,
                 sync_token: None,
+                shared: false,
             });
         }
     }
@@ -326,6 +347,7 @@ impl Library {
             .and_then(|text| bande_xdg::replace_private_file(&file, &text));
         if let Err(error) = written {
             tracing::warn!("cannot save {}: {error}", file.display());
+            self.unsaved = Some(error.to_string());
         }
     }
 
@@ -368,6 +390,7 @@ impl Library {
                     let kept = &mut self.books[index].info;
                     kept.name = info.name;
                     kept.read_only = info.read_only;
+                    kept.shared = info.shared;
                     self.save(index);
                 }
                 None => {
@@ -387,6 +410,9 @@ impl Library {
             && let Err(error) = std::fs::remove_file(book_file(dir, &book.info.id))
         {
             tracing::warn!("cannot remove {}: {error}", book.info.name);
+        }
+        if let Err(error) = self.trash.forget_collection(&book.info.id) {
+            tracing::warn!("cannot forget what was removed: {error}");
         }
     }
 
@@ -511,6 +537,32 @@ impl Library {
         }
         self.save(found.book);
         Some(removed)
+    }
+
+    /// Removes the cards at `found` and keeps them in the trash, each book written once.
+    pub fn trash_cards(&mut self, found: &[Found]) -> std::io::Result<()> {
+        let mut last_first = found.to_vec();
+        last_first.sort_by_key(|found| (found.book, std::cmp::Reverse(found.card)));
+        last_first.dedup();
+        let removed: Vec<(&str, &str, &str)> = last_first
+            .iter()
+            .filter_map(|found| {
+                let book = self.books.get(found.book)?;
+                let stored = book.cards.get(found.card)?;
+                Some((
+                    book.info.id.as_str(),
+                    stored.href.as_str(),
+                    stored.data.as_str(),
+                ))
+            })
+            .collect();
+        self.trash.keep(&removed)?;
+        self.hold();
+        for found in &last_first {
+            self.remove_card(found);
+        }
+        self.write_held();
+        Ok(())
     }
 
     /// Puts a removed card back at its own address, so other clients see it return.

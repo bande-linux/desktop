@@ -1124,19 +1124,6 @@ impl Shared {
             Some(agent) => format!("{}\0{agent}", held.program),
             None => held.program.clone(),
         };
-        let allowed = match held.ready.asked_elsewhere {
-            true => Ok(None),
-            false => {
-                running.wait_for_person(question.is_asked());
-                let allowed = guard::allow(&question, &requester, &self.requesters, job);
-                running.wait_for_person(false);
-                allowed
-            }
-        };
-        let allowed = match allowed {
-            Ok(allowed) => allowed.filter(|_| job.interactive()),
-            Err(refusal) => return Outcome::refused(refusal),
-        };
         let receipt = held
             .undoes
             .as_ref()
@@ -1151,6 +1138,19 @@ impl Shared {
                 }
             },
             None => None,
+        };
+        let allowed = match held.ready.asked_elsewhere {
+            true => Ok(None),
+            false => {
+                running.wait_for_person(question.is_asked());
+                let allowed = guard::allow(&question, &requester, &self.requesters, job);
+                running.wait_for_person(false);
+                allowed
+            }
+        };
+        let allowed = match allowed {
+            Ok(allowed) => allowed.filter(|_| job.interactive()),
+            Err(refusal) => return Outcome::refused(refusal),
         };
         if let Some(undone) = &held.undoes
             && let Err(refusal) = self.unchanged_since(&held.domain, undone, held.limits.agent())

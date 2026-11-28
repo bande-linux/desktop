@@ -515,9 +515,9 @@ routines.
   asks the only question about it, and it is performed inside the plan. Private intents cannot be prepared by name
   (`UnknownIntent`). It is refused, when prepared and again once allowed, while the thing differs
   from what the plan left in the properties the plan changed, compared by meaning: a server's new
-  tag or rewriting of the same values is no difference. While one undo of a receipt runs, another
-  is `Conflict`. Successive changes undo in order; an undo leaves no receipt, except
-  what another owner's intent leaves there. One that was stopped or left things out can be done
+  tag or rewriting of the same values is no difference. While one undo of a receipt is asked about
+  or runs, another is `Conflict` before anyone is asked. Successive changes undo in order; an undo
+  leaves no receipt, except what another owner's intent leaves there. One that was stopped or left things out can be done
   again.
 - **A plan belongs to the connection** that made it; at most 16 wait per caller, and per agent for
   the broker. **A receipt belongs to the person**: any of their programs may prepare its undo. It

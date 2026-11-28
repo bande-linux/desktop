@@ -15,6 +15,7 @@ use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedValue, Value};
 
 const BUS: &str = "org.bande.Test.Books";
+const FORWARDER: &str = "org.bande.Test.Forwarder";
 const EACH: Duration = Duration::from_millis(40);
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -278,6 +279,17 @@ fn granted(effects: &[&str], within: &[&str]) -> Dict {
     Dict::from([("domains".to_owned(), owned(Value::from(domains)))])
 }
 
+fn forwarded(book: &str) -> Dict {
+    let unchanged = vec![(book.to_owned(), vec!["trashed".to_owned()])];
+    Dict::from([
+        ("unchanged".to_owned(), owned(unchanged)),
+        (
+            "program".to_owned(),
+            owned("/usr/bin/bande-other".to_owned()),
+        ),
+    ])
+}
+
 fn trashed(things: &[Dict]) -> usize {
     things
         .iter()
@@ -288,6 +300,9 @@ fn trashed(things: &[Dict]) -> usize {
 #[test]
 fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     let folder = tempfile::tempdir().unwrap();
+    let installed = tempfile::tempdir().unwrap();
+    // SAFETY: this binary's only test sets it before it starts the owner or any other thread.
+    unsafe { std::env::set_var("BANDE_INTENTS", installed.path()) };
     let owner = Owner::new(BUS, "/usr/bin/bande-books").with(
         Domain::new(|_| Ok(Shelf::open()))
             .find::<FindBooks>()
@@ -298,6 +313,12 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
             .files(),
     );
     owner.write_manifest(folder.path()).unwrap();
+    owner.write_manifest(installed.path()).unwrap();
+    std::fs::write(
+        installed.path().join("forwarder.json"),
+        format!(r#"{{"bus": "{FORWARDER}", "program": "/usr/bin/bande-forwarder"}}"#),
+    )
+    .unwrap();
     let manifests = Manifests::read(folder.path());
     let serving = Connection::session().unwrap();
     let served = owner.serve(&serving).unwrap();
@@ -395,6 +416,32 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     assert_eq!(trashed(&all), 0);
     assert_eq!(client.all_receipts(&manifests), []);
 
+    let owning = Connection::session().unwrap();
+    owning.request_name(FORWARDER).unwrap();
+    let forwarding = Client::new(&owning).limited(forwarded("books.book:1"));
+    let unowned = Client::new(&connection).limited(forwarded("books.book:2"));
+    let waiting = forwarding
+        .prepare(BUS, "books.trash", &books(&["books.book:1"]))
+        .unwrap();
+    let ignored = unowned
+        .prepare(BUS, "books.trash", &books(&["books.book:2"]))
+        .unwrap();
+    for meanwhile in ["books.book:1", "books.book:2"] {
+        let prepared = client
+            .prepare(BUS, "books.trash", &books(&[meanwhile]))
+            .unwrap();
+        client.perform(prepared).unwrap();
+    }
+    let changed = forwarding.perform(waiting).unwrap_err();
+    assert_eq!(
+        changed.reason,
+        Reason::Conflict,
+        "an owner's unchanged holds"
+    );
+    unowned
+        .perform(ignored)
+        .expect("unchanged and program from a caller that owns nothing do nothing");
+
     let prepared = client
         .prepare(
             BUS,
@@ -453,6 +500,8 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     assert_eq!(effects, [Effect::ReadForeign]);
     let refused = open(&reader, "books.book:2").unwrap_err();
     assert_eq!(refused.reason, Reason::NotFound);
-    drop((client, reader, other, connection, stranger));
+    drop((
+        client, reader, other, forwarding, unowned, owning, connection, stranger,
+    ));
     served.finish();
 }

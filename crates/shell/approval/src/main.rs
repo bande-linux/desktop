@@ -23,7 +23,7 @@ use bande_toolkit::{
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use sha2::{Digest, Sha256};
 
-use crate::description::{Description, visible};
+use crate::description::{Description, visible, visible_line};
 use crate::reader::{Block, Reader};
 
 const NAMESPACE: &str = "bande-approval";
@@ -247,6 +247,7 @@ struct Prompt {
     status: WidgetId,
     shown_since: Option<Instant>,
     quiet_since: Option<Instant>,
+    typed_at: Option<Instant>,
     offset: f32,
     size: (u32, u32),
     ready: bool,
@@ -285,11 +286,15 @@ impl Prompt {
             true => tr!("Allow is available."),
             false => tr!("Allow is available once you have read to the end."),
         };
-        if let Some(status) = self.ui.widget_as::<Status>(self.status) {
-            status.ready = ready;
-            status.label.set_text(&said);
-        }
+        self.say(&said, ready);
         true
+    }
+
+    fn say(&mut self, said: &str, urgent: bool) {
+        if let Some(status) = self.ui.widget_as::<Status>(self.status) {
+            status.ready = urgent;
+            status.label.set_text(said);
+        }
     }
 
     fn reply(&mut self, answer: Answer) {
@@ -305,14 +310,21 @@ impl Prompt {
         self.done = true;
     }
 
-    fn settle_choice(&mut self) {
+    fn settle_choice(&mut self, hurried: bool) -> bool {
         let Some(answer) = self.choice.borrow_mut().take() else {
-            return;
+            return false;
         };
-        if answer == Answer::Allow && !self.ready {
-            return;
+        match (answer, self.ready, hurried) {
+            (Answer::Allow, false, _) => false,
+            (Answer::Allow, true, true) => {
+                self.say(&tr!("Take a moment, then press Allow again."), true);
+                true
+            }
+            _ => {
+                self.reply(answer);
+                true
+            }
         }
-        self.reply(answer);
     }
 
     fn perform(&mut self, request: &ActionRequest) -> bool {
@@ -347,10 +359,17 @@ impl App for Prompt {
 
     fn event(&mut self, window: &mut Window, event: WindowEvent) {
         let now = Instant::now();
+        let mut hurried = false;
         let changed = match event {
             WindowEvent::Input(input) => {
                 if self.quiet_since.is_some() {
                     self.quiet_since = Some(now);
+                }
+                if matches!(input, Event::Key { .. } | Event::Commit(_)) {
+                    hurried = self
+                        .typed_at
+                        .is_some_and(|at| now.saturating_duration_since(at) < STILL_FOR);
+                    self.typed_at = Some(now);
                 }
                 self.ui.handle(&input)
             }
@@ -367,8 +386,8 @@ impl App for Prompt {
             _ => false,
         };
         let settled = self.settle_readiness(now);
-        self.settle_choice();
-        if settled || changed {
+        let chosen = self.settle_choice(hurried);
+        if settled || chosen || changed {
             window.request_redraw();
         }
     }
@@ -438,9 +457,12 @@ fn card(
     choice: &Rc<RefCell<Option<Answer>>>,
     answered: &Rc<Cell<bool>>,
 ) -> (Card, WidgetId, WidgetId, WidgetId) {
-    let title = visible(&described.summary);
+    let title = visible_line(&described.summary);
     let asker = match &described.agent {
-        Some(agent) => tr!("The agent “{agent}” asks for this.", agent = visible(agent)),
+        Some(agent) => tr!(
+            "The agent “{agent}” asks for this.",
+            agent = visible_line(agent)
+        ),
         None => tr!("A program asks for this."),
     };
     let mut lines: Vec<Box<dyn Widget>> = vec![
@@ -559,6 +581,7 @@ fn ask(mut request: Request) -> Result<(), WindowError> {
         status,
         shown_since: None,
         quiet_since: None,
+        typed_at: None,
         offset: 0.0,
         size: (0, 0),
         ready: false,

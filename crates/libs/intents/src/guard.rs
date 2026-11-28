@@ -274,19 +274,17 @@ pub(crate) fn allow<'a>(
     drop(theirs);
     let mut sent = line.clone();
     sent.push(b'\n');
-    let answer = converse(job, &mut ours, &sent)?;
     let expected = format!("allow {}", hex(&Sha256::digest(&line)));
-    match String::from_utf8_lossy(&answer).trim_end_matches('\n') {
-        allow if allow == expected => Ok(Some(allowed)),
-        "deny" => {
-            requesters.record(requester);
-            Err(declined(tr!("You chose Deny")))
-        }
-        "stop" => {
-            requesters.record(requester);
-            Err(declined(tr!("You stopped this agent")))
-        }
-        "" => Err(declined(tr!("The question closed without an answer"))),
-        _ => Err(declined(tr!("The answer was not about what was asked"))),
-    }
+    let refusal = match converse(job, &mut ours, &sent) {
+        Ok(answer) => match String::from_utf8_lossy(&answer).trim_end_matches('\n') {
+            allow if allow == expected => return Ok(Some(allowed)),
+            "deny" => declined(tr!("You chose Deny")),
+            "stop" => declined(tr!("You stopped this agent")),
+            "" => declined(tr!("The question closed without an answer")),
+            _ => declined(tr!("The answer was not about what was asked")),
+        },
+        Err(refusal) => refusal,
+    };
+    requesters.record(requester);
+    Err(refusal)
 }

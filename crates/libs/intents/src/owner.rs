@@ -980,6 +980,7 @@ impl Shared {
                 .map(Row::from_wire)
                 .collect(),
             references: Vec::new(),
+            asked_elsewhere: true,
             run: Box::new(move |job, _| {
                 for (call, (prepared, references)) in prepared.into_iter().enumerate() {
                     if job.cancelled() {
@@ -1055,10 +1056,19 @@ impl Shared {
             summary: &held.ready.summary,
             rows: &held.ready.rows,
         };
-        let requester = held.limits.agent().unwrap_or(&held.program).to_owned();
-        running.wait_for_person(question.is_asked());
-        let allowed = guard::allow(&question, &requester, &self.requesters, job);
-        running.wait_for_person(false);
+        let requester = match held.limits.agent() {
+            Some(agent) => format!("{}\0{agent}", held.program),
+            None => held.program.clone(),
+        };
+        let allowed = match held.ready.asked_elsewhere {
+            true => Ok(None),
+            false => {
+                running.wait_for_person(question.is_asked());
+                let allowed = guard::allow(&question, &requester, &self.requesters, job);
+                running.wait_for_person(false);
+                allowed
+            }
+        };
         let allowed = match allowed {
             Ok(allowed) => allowed.filter(|_| job.interactive()),
             Err(refusal) => return Outcome::refused(refusal),

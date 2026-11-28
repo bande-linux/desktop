@@ -181,6 +181,13 @@ impl Scene {
         chord(&mut self.server, &[KEY_TAB]);
         chord(&mut self.server, &[KEY_TAB]);
         chord(&mut self.server, &[KEY_SPACE]);
+        self.pass(Duration::from_millis(500));
+        assert!(
+            self.server.is_asking(),
+            "Allow typed in a hurry is no Allow"
+        );
+        self.pass(Duration::from_millis(1100));
+        chord(&mut self.server, &[KEY_SPACE]);
     }
 }
 

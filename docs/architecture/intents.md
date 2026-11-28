@@ -571,10 +571,11 @@ stays as it is. `ask(question, channel)` passes one end of a socket pair to a ne
 description goes in as one line of JSON (`agent`, `foreign`, `summary`, `effects`, `rows`), and
 `allow` with the SHA-256 of that line, `deny` or `stop` comes out. One question is shown at a time,
 in the order asked; the next waits until the owner destroys the one shown, which after Allow it does
-only once a critical plan has ended. An owner asks one question of each requester (the agent, or the
-calling program) at a time, and after a Deny or the system's No the next one waits 5 seconds,
-twice as long after each further one, at most 5 minutes. Destroying it while shown withdraws it. While a question waits
-for the person the job's `State` is `waiting`.
+only once a critical plan has ended. An owner asks one question of each requester (the calling
+program, with the agent it names) at a time, and after any question that is not allowed, or the
+system's No, the next one waits 5 seconds, twice as long after each further one, at most 5 minutes.
+An undo that another owner performs is asked about by that owner only. Destroying a question while
+it is shown withdraws it. While a question waits for the person the job's `State` is `waiting`.
 
 It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
 verified it, that the agent can read what other people wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
@@ -586,8 +587,11 @@ digest of the arguments, the frozen content and what was shown. A draft being se
 changed.
 
 The focus starts on the text. Allow works only after the prompt has been visible and still for a
-second and scrolled to its end (Page Down does), and becoming ready is announced. Each requester has
-one question at a time; after a Deny it waits, longer each time, and three stop an agent's run. Deny
+second and scrolled to its end (Page Down does), and becoming ready is announced; a key that
+presses it counts only a second after the key before it, so typing that runs on into the prompt
+cannot allow, and the prompt then asks for a second press. Line breaks in the summary and the
+agent's name are shown as code points. Each requester has one question at a time; after a Deny it
+waits, longer each time, and three stop an agent's run. Deny
 and Stop This Agent are always there. While a question is open no other program's intent changes a
 setting, moves a window or opens a prompt; the person's own clicks are not held. It is withdrawn
 after a time the person sets (60 seconds at first, or never), which stops while the session is

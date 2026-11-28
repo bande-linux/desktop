@@ -39,9 +39,17 @@ fn hidden(character: char) -> bool {
 }
 
 pub fn visible(text: &str) -> String {
+    shown(text, hidden)
+}
+
+pub fn visible_line(text: &str) -> String {
+    shown(text, |character| character == '\n' || hidden(character))
+}
+
+fn shown(text: &str, hides: impl Fn(char) -> bool) -> String {
     let mut shown = String::with_capacity(text.len());
     for character in text.chars() {
-        match hidden(character) {
+        match hides(character) {
             true => shown.push_str(&format!("⟨U+{:04X}⟩", u32::from(character))),
             false => shown.push(character),
         }

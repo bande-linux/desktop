@@ -339,7 +339,7 @@ impl LauncherShell {
             self.refresh_panes();
         }
         window.set_layer_anchor(Edges::ALL);
-        window.set_layer_margin(0);
+        window.set_layer_margins(0, 0, 0, 0);
         window.set_layer_size((0, 0))?;
         window.show()?;
         let surface = self.launcher.surface(window.size());
@@ -349,7 +349,7 @@ impl LauncherShell {
             left: false,
             right: false,
         });
-        window.set_layer_margin(surface.top);
+        window.set_layer_margins(surface.top, 0, 0, 0);
         window.set_layer_size(surface.size)
     }
 

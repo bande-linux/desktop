@@ -48,6 +48,8 @@ pub struct Notifications {
     region: Option<Option<Vec<Rect>>>,
     keyboard: Option<bool>,
     hide_pending: bool,
+    margins: (u32, u32),
+    reshape_pending: bool,
     next_refresh: Option<Instant>,
 }
 
@@ -140,9 +142,14 @@ impl Notifications {
         let now = Instant::now();
         let visible = self.screen.visible(now) || self.screen.animating(now);
         if visible && !window.is_visible() {
+            self.reshape(window, (0, 0));
             report("show the notifications", window.show());
             self.region = None;
             self.keyboard = None;
+        }
+        if window.is_visible() {
+            self.follow_display(window);
+            self.reshape(window, self.screen.surface_margins(now));
         }
         self.hide_pending = !visible && window.is_visible();
         let region = self.screen.input_region();
@@ -165,6 +172,30 @@ impl Notifications {
             .is_open()
             .then(|| self.screen.next_age_change(now))
             .flatten();
+        window.request_redraw();
+    }
+
+    fn follow_display(&mut self, window: &Window) {
+        let (width, height) = window.size();
+        let (left, right) = self.margins;
+        self.screen.set_size(width + left + right, height);
+    }
+
+    fn reshape(&mut self, window: &mut Window, margins: (u32, u32)) {
+        self.reshape_pending = false;
+        if margins == self.margins {
+            return;
+        }
+        let side = |margin: u32| i32::try_from(margin).unwrap_or(i32::MAX);
+        let (width, _) = window.size();
+        let display = width + self.margins.0 + self.margins.1;
+        window.set_layer_margins(0, side(margins.1), 0, side(margins.0));
+        self.margins = margins;
+        self.screen.set_margins(margins);
+        if display.saturating_sub(margins.0 + margins.1) != width {
+            report("fit the notifications", window.set_layer_size((0, 0)));
+        }
+        self.region = None;
         window.request_redraw();
     }
 
@@ -204,11 +235,12 @@ impl Notifications {
 impl App for Notifications {
     fn scene(&mut self, window: &mut Window) -> Scene {
         let now = Instant::now();
-        let (width, height) = window.size();
-        self.screen.set_size(width, height);
+        self.follow_display(window);
         self.screen.settle(now);
         if !self.screen.visible(now) && !self.screen.animating(now) {
             self.hide_pending = true;
+        } else if self.screen.surface_margins(now) != self.margins {
+            self.reshape_pending = true;
         }
         let backdrop = self.screen.backdrop(now);
         if backdrop.is_some() {
@@ -293,7 +325,7 @@ impl App for Notifications {
     }
 
     fn deadline(&self) -> Option<Instant> {
-        if self.hide_pending {
+        if self.hide_pending || self.reshape_pending {
             return Some(Instant::now());
         }
         self.next_refresh
@@ -306,6 +338,9 @@ impl App for Notifications {
             return;
         }
         self.hide_pending = false;
+        if self.reshape_pending {
+            self.sync(window);
+        }
         if self.next_refresh.is_some_and(|refresh| refresh <= now) {
             self.screen.set_today(bande_datetime::now().date(), now);
             self.screen.rebuild(now);
@@ -427,6 +462,8 @@ impl Notifications {
             region: None,
             keyboard: None,
             hide_pending: false,
+            margins: (0, 0),
+            reshape_pending: false,
             next_refresh: None,
         })
     }

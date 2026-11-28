@@ -2,6 +2,7 @@ use smithay::backend::renderer::element::Id;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Point, Rectangle};
 
+use super::minimized::split_for_minimized;
 use super::{BACKDROP_IDS, Frame, Slot};
 use crate::motion::Look;
 use crate::shell::toplevel_names;
@@ -221,14 +222,27 @@ impl State {
             let on_screen = |window: &&Window| self.screen_of(window) == screen;
             match &self.overview.app {
                 Some(app_id) => {
-                    let windows = self
+                    let of_app = |window: &&Window| &toplevel_names(window.surface()).1 == app_id;
+                    let windows: Vec<&Window> = self
                         .windows
                         .iter()
                         .filter(shown)
                         .filter(on_screen)
-                        .filter(|window| &toplevel_names(window.surface()).1 == app_id)
+                        .filter(of_app)
                         .collect();
-                    slots.extend(self.arranged(windows, workspaces.active_id(), area));
+                    let minimized: Vec<&Window> = self
+                        .windows
+                        .iter()
+                        .filter(|window| window.is_minimized() && !window.is_hidden())
+                        .filter(|window| real_rect(window).is_some())
+                        .filter(on_screen)
+                        .filter(of_app)
+                        .collect();
+                    let (above, below) =
+                        split_for_minimized(area, !windows.is_empty(), !minimized.is_empty());
+                    let space = workspaces.active_id();
+                    slots.extend(self.arranged(windows, space, above));
+                    slots.extend(self.arranged(minimized, space, below));
                 }
                 None => {
                     for space in workspaces.ids() {

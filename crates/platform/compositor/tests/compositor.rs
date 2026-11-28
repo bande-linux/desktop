@@ -90,6 +90,47 @@ fn the_browser_row_gives_the_well_to_the_compositor_and_the_rest_to_the_browser(
 }
 
 #[test]
+fn a_client_drawn_window_resizes_from_the_rounded_corner_it_shows() {
+    let mut server = headless(560, 520);
+    let bytes = RED.repeat(320 * 200);
+    let mut app = TestClient::connect(&mut server);
+    app.use_seat(&mut server);
+    app.show_window(
+        &mut server,
+        &ShmImage {
+            width: 320,
+            height: 200,
+            stride: 1280,
+            format: Format::Xrgb8888,
+            bytes: &bytes,
+        },
+    );
+    app.set_app_id(&mut server, 0, "org.example.Plain");
+    roundtrip(&mut server, &mut [&mut app]);
+    let shown = server.windows()[0].geometry().expect("mapped");
+    let corner = (f64::from(shown.loc.x), f64::from(shown.loc.y));
+    let drag = |server: &mut Compositor, from: (f64, f64)| {
+        server.move_pointer_to(from.into(), 0);
+        server.press_button(BTN_LEFT, true, 0);
+        server.move_pointer_to((from.0 - 40.0, from.1 - 30.0).into(), 10);
+        server.press_button(BTN_LEFT, false, 20);
+    };
+    drag(&mut server, (corner.0 + 2.0, corner.1 + 2.0));
+    roundtrip(&mut server, &mut [&mut app]);
+    assert!(
+        app.buttons().is_empty(),
+        "the clipped corner reached the app"
+    );
+    app.fill_configured_size(&mut server, 0);
+    let resized = server.windows()[0].geometry().expect("mapped");
+    assert_eq!((resized.size.w, resized.size.h), (360, 230));
+    let corner = (f64::from(resized.loc.x), f64::from(resized.loc.y));
+    drag(&mut server, (corner.0 - 30.0, corner.1 - 30.0));
+    app.fill_configured_size(&mut server, 0);
+    assert_eq!(server.windows()[0].geometry(), Some(resized));
+}
+
+#[test]
 fn while_locked_no_popup_grab_input_method_or_virtual_keyboard_takes_keys_from_the_lock_surface() {
     let (mut server, mut editor) = focused_app();
     let _consent = grant_consent(

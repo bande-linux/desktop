@@ -419,6 +419,10 @@ impl Edit {
         let to = match &self.to {
             Some(id) => {
                 let to = library.calendar_index(id).ok_or_else(no_calendar)?;
+                let info = &library.calendars[to].info;
+                if info.read_only {
+                    return Err(read_only(info));
+                }
                 if library.calendars[to].find(&self.known.held.uid).is_some() {
                     return Err(conflict());
                 }
@@ -1148,14 +1152,16 @@ impl PutBack {
                 || href_for(&calendar.info, earlier.uid()),
                 |stored| stored.href.clone(),
             );
-        library
-            .restore(index, &href, self.earlier.0.clone())
-            .ok_or_else(conflict)?;
-        let added = self.added.as_ref();
-        if let Some(place) = added.and_then(|added| names.place(library, added)) {
-            library.remove_object(place.calendar, place.object);
-        }
-        Ok(())
+        library.at_once(|library| {
+            library
+                .restore(index, &href, self.earlier.0.clone())
+                .ok_or_else(conflict)?;
+            let added = self.added.as_ref();
+            if let Some(place) = added.and_then(|added| names.place(library, added)) {
+                library.remove_object(place.calendar, place.object);
+            }
+            Ok(())
+        })
     }
 }
 

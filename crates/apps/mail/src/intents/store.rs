@@ -186,43 +186,8 @@ impl Post {
             connection: connection.clone(),
             _lock: lock,
         };
-        post.settle();
+        put_back_held(&post.drafts, &post.connection);
         Ok(post)
-    }
-
-    fn settle(&self) {
-        let interrupted = match self.drafts.settle() {
-            Ok(interrupted) => interrupted,
-            Err(error) => return tracing::warn!("cannot put back the held messages: {error}"),
-        };
-        for message in interrupted {
-            let subject = match message.subject.trim() {
-                "" => tr!("A message"),
-                subject => tr!("“{subject}”", subject = subject.to_owned()),
-            };
-            let told = bande_notify::client::notify(
-                &self.connection,
-                &bande_notify::client::Request {
-                    app_name: "",
-                    replaces_id: 0,
-                    app_icon: "org.bande.Mail",
-                    summary: &tr!("{subject} may have been sent", subject = subject),
-                    body: &tr!(
-                        "Mail ended while sending it. It is in Drafts on this computer and was not sent again."
-                    ),
-                    actions: &[],
-                    urgency: bande_notify::Urgency::Normal,
-                    sound: None,
-                    desktop_entry: Some("org.bande.Mail"),
-                },
-            );
-            if let Err(error) = told {
-                tracing::warn!(
-                    "cannot tell that {} may have been sent: {error}",
-                    message.message_id
-                );
-            }
-        }
     }
 
     pub(super) fn read<T>(
@@ -612,6 +577,43 @@ impl Post {
         match reached.is_empty() {
             true => Err(no_thread()),
             false => Ok((account, reached)),
+        }
+    }
+}
+
+/// Puts what was held to be sent when Mail last ended among the drafts, once a process and
+/// before anything is sent, and tells the person of those that may have gone out.
+pub fn put_back_held(drafts: &Drafts, connection: &Connection) {
+    let interrupted = match drafts.settle() {
+        Ok(interrupted) => interrupted,
+        Err(error) => return tracing::warn!("cannot put back the held messages: {error}"),
+    };
+    for message in interrupted {
+        let subject = match message.subject.trim() {
+            "" => tr!("A message"),
+            subject => tr!("“{subject}”", subject = subject.to_owned()),
+        };
+        let told = bande_notify::client::notify(
+            connection,
+            &bande_notify::client::Request {
+                app_name: "",
+                replaces_id: 0,
+                app_icon: "org.bande.Mail",
+                summary: &tr!("{subject} may have been sent", subject = subject),
+                body: &tr!(
+                    "Mail ended while sending it. It is in Drafts on this computer and was not sent again."
+                ),
+                actions: &[],
+                urgency: bande_notify::Urgency::Normal,
+                sound: None,
+                desktop_entry: Some("org.bande.Mail"),
+            },
+        );
+        if let Err(error) = told {
+            tracing::warn!(
+                "cannot tell that {} may have been sent: {error}",
+                message.message_id
+            );
         }
     }
 }

@@ -15,7 +15,7 @@ use declared::{
     Open, OpenDraft, PutBackDraft, Restore, RestoreDraft, Send, Trash, TrashDraft, Update,
     UpdateDraft,
 };
-pub use store::{MESSAGE, Program};
+pub use store::{MESSAGE, Program, put_back_held};
 
 use store::Post;
 

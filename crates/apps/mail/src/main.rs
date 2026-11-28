@@ -15,7 +15,7 @@ use bande_intents::{Owner, Refusal as Refused};
 use bande_l10n::tr;
 use bande_mail::compose::{Draft, MAX_ATTACHMENT, Outgoing, from_mailto, keep_unsent, left_unsent};
 use bande_mail::drafts::{Drafts, Shelf};
-use bande_mail::intents::{self, MESSAGE, SHOW_DRAFT, SHOW_MESSAGE, owner};
+use bande_mail::intents::{self, MESSAGE, SHOW_DRAFT, SHOW_MESSAGE, owner, put_back_held};
 use bande_mail::message::Attachment;
 use bande_mail::portal::choose_save_path;
 use bande_mail::settings::{Change, MailSettings, listen};
@@ -840,21 +840,22 @@ impl Mail {
 }
 
 fn local_drafts() -> Vec<(String, String)> {
-    let listed = Drafts::open().and_then(|drafts| drafts.list(Shelf::Drafts));
-    let kept = match listed {
-        Ok(kept) => kept,
+    let listed = Drafts::open().and_then(|drafts| drafts.headings(Shelf::Drafts));
+    let headings = match listed {
+        Ok(headings) => headings,
         Err(error) => {
             tracing::warn!("cannot list the drafts on this computer: {error}");
             return Vec::new();
         }
     };
-    kept.into_iter()
-        .map(|kept| {
-            let subject = match kept.outgoing.draft.subject.trim() {
+    headings
+        .into_iter()
+        .map(|heading| {
+            let subject = match heading.subject.trim() {
                 "" => tr!("New Message"),
                 subject => subject.to_owned(),
             };
-            let title = match kept.outgoing.by_agent {
+            let title = match heading.by_agent {
                 Some(agent) => tr!(
                     "{subject} — written by {agent}",
                     subject = subject,
@@ -862,7 +863,7 @@ fn local_drafts() -> Vec<(String, String)> {
                 ),
                 None => subject,
             };
-            (kept.token, title)
+            (heading.token, title)
         })
         .collect()
 }
@@ -920,6 +921,11 @@ impl Program for Mail {
         )?;
         let changes = Inbox::new()?;
         listen(changes.outbox());
+        match (Drafts::open(), cx.session()) {
+            (Ok(drafts), Some(session)) => put_back_held(&drafts, session),
+            (Err(error), _) => tracing::warn!("cannot read the drafts on this computer: {error}"),
+            (Ok(_), None) => {}
+        }
         view.start();
         let apps = Apps::load(data_dirs(), &config_dirs());
         let directory = std::env::current_dir().unwrap_or_default();

@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use crate::compose::{Outgoing, keep_unsent, read_unsent};
 
 const TOKEN_LENGTH: usize = 32;
+const HEAD: u64 = 64 * 1024;
 const KEPT: &str = "eml";
 const SENDING: &str = "sending";
 
@@ -33,6 +34,14 @@ impl Shelf {
 pub struct Kept {
     pub token: String,
     pub outgoing: Outgoing,
+}
+
+/// What the list of drafts shows of one, read from its header alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    pub token: String,
+    pub subject: String,
+    pub by_agent: Option<String>,
 }
 
 /// A held draft that was being sent when Mail ended, and may have gone out.
@@ -129,8 +138,8 @@ impl Drafts {
         keep_unsent(&outgoing)
     }
 
-    pub fn list(&self, shelf: Shelf) -> io::Result<Vec<Kept>> {
-        let mut kept = Vec::new();
+    fn tokens(&self, shelf: Shelf) -> io::Result<Vec<(String, PathBuf)>> {
+        let mut tokens = Vec::new();
         for entry in std::fs::read_dir(self.folder.join(shelf.folder()))? {
             let path = entry?.path();
             let token = match (path.file_stem(), path.extension()) {
@@ -139,16 +148,43 @@ impl Drafts {
                 }
                 _ => continue,
             };
-            if !is_token(&token) {
-                continue;
+            if is_token(&token) {
+                tokens.push((token, path));
             }
+        }
+        tokens.sort();
+        Ok(tokens)
+    }
+
+    /// The subjects of the drafts on `shelf`, without reading their text and attachments.
+    pub fn headings(&self, shelf: Shelf) -> io::Result<Vec<Heading>> {
+        let mut headings = Vec::new();
+        for (token, path) in self.tokens(shelf)? {
+            let mut head = Vec::new();
+            match std::fs::File::open(&path) {
+                Ok(file) => file.take(HEAD).read_to_end(&mut head)?,
+                Err(error) if missing(&error) => continue,
+                Err(error) => return Err(error),
+            };
+            let (subject, by_agent) = crate::compose::heading(&head);
+            headings.push(Heading {
+                token,
+                subject,
+                by_agent,
+            });
+        }
+        Ok(headings)
+    }
+
+    pub fn list(&self, shelf: Shelf) -> io::Result<Vec<Kept>> {
+        let mut kept = Vec::new();
+        for (token, path) in self.tokens(shelf)? {
             match read_unsent(path) {
                 Ok(outgoing) => kept.push(Kept { token, outgoing }),
                 Err(error) if missing(&error) => {}
                 Err(error) => tracing::warn!("cannot read the draft {token}: {error}"),
             }
         }
-        kept.sort_by(|a, b| a.token.cmp(&b.token));
         Ok(kept)
     }
 

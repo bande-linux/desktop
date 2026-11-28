@@ -305,6 +305,19 @@ fn recovered(raw: &[u8], unsent: PathBuf) -> Outgoing {
     }
 }
 
+/// The subject of a kept message, and the agent that wrote it, from the start of its file.
+pub fn heading(head: &[u8]) -> (String, Option<String>) {
+    let Ok((headers, _)) = mailparse::parse_headers(head) else {
+        return (String::new(), None);
+    };
+    (
+        headers.get_first_value("Subject").unwrap_or_default(),
+        headers
+            .get_first_value(BY_AGENT)
+            .map(|agent| agent.trim().to_owned()),
+    )
+}
+
 /// The unsent message kept at `path`.
 pub fn read_unsent(path: PathBuf) -> io::Result<Outgoing> {
     if std::fs::metadata(&path)?.len() > MAX_UNSENT {

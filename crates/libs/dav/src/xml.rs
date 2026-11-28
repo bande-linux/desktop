@@ -271,3 +271,33 @@ pub fn mkcalendar(name: &str, color: &str) -> String {
         escape(color)
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_multistatus;
+
+    #[test]
+    fn a_collection_someone_else_can_read_is_known_from_its_server() {
+        let shared = |properties: &str| {
+            let body = format!(
+                "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:response>\
+                 <d:href>/work/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>/me/</d:href>\
+                 </d:current-user-principal>{properties}</d:prop></d:propstat></d:response></d:multistatus>"
+            );
+            let status = parse_multistatus(&body).expect("XML");
+            status.entries[0].shared("https://fjord.example/work/")
+        };
+        let owner = |path: &str| format!("<d:owner><d:href>{path}</d:href></d:owner>");
+        assert!(!shared(""));
+        assert!(!shared(&owner("https://fjord.example/me/")));
+        assert!(shared(&owner("/ann/")));
+        assert!(!shared("<d:share-access><d:not-shared/></d:share-access>"));
+        assert!(shared("<d:share-access><d:shared-owner/></d:share-access>"));
+        assert!(shared(
+            "<d:invite><d:sharee><d:href>mailto:ann@fjord.example</d:href></d:sharee></d:invite>"
+        ));
+        assert!(shared(
+            "<cs:invite><cs:user><d:href>/ann/</d:href></cs:user></cs:invite>"
+        ));
+    }
+}

@@ -187,6 +187,12 @@ impl Calendar {
         }
     }
 
+    pub fn at_href(&self, href: &str) -> Option<usize> {
+        self.objects
+            .iter()
+            .position(|stored| stored.href == href && stored.pending != Some(Pending::Delete))
+    }
+
     pub fn find(&self, uid: &str) -> Option<usize> {
         self.objects.iter().position(|stored| {
             stored.pending != Some(Pending::Delete)
@@ -488,7 +494,8 @@ impl Library {
         }
     }
 
-    /// Makes `change` and then writes each calendar it changed once, or none when it fails.
+    /// Makes `change` and then writes each calendar it changed once, in the order it changed them
+    /// and none after one that cannot be written; none at all when `change` fails.
     pub fn at_once<R, E>(
         &mut self,
         change: impl FnOnce(&mut Self) -> Result<R, E>,
@@ -497,8 +504,15 @@ impl Library {
         let done = change(self);
         let held = self.held.take().unwrap_or_default();
         if done.is_ok() {
+            let earlier = self.unsaved.take();
             for index in held {
                 self.save(index);
+                if self.unsaved.borrow().is_some() {
+                    break;
+                }
+            }
+            if let Some(earlier) = earlier {
+                self.unsaved.borrow_mut().get_or_insert(earlier);
             }
         }
         done

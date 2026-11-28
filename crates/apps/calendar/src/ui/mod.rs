@@ -1593,12 +1593,7 @@ impl CalendarView {
     }
 
     fn stored_at(&self, calendar: usize, href: &str) -> Option<usize> {
-        self.library
-            .calendars
-            .get(calendar)?
-            .objects
-            .iter()
-            .position(|stored| stored.href == href && stored.pending != Some(Pending::Delete))
+        self.library.calendars.get(calendar)?.at_href(href)
     }
 
     pub(crate) fn undo(&mut self) -> bool {
@@ -1618,32 +1613,35 @@ impl CalendarView {
             return false;
         };
         self.close_inspector(false);
-        let mut reverse = Vec::new();
-        let mut day = None;
-        for snapshot in snapshots.into_iter().rev() {
-            let Some(calendar) = self.library.calendar_index(&snapshot.calendar) else {
-                continue;
-            };
-            let current = self.stored_at(calendar, &snapshot.href);
-            reverse.push(Snapshot {
-                data: current
-                    .map(|index| self.library.calendars[calendar].objects[index].data.clone()),
-                ..snapshot.clone()
-            });
-            let shown = match snapshot.data {
-                Some(data) => self.library.restore(calendar, &snapshot.href, data),
-                None => {
-                    if let Some(index) = current {
-                        self.library.remove_object(calendar, index);
+        let Ok((reverse, day)) = self.library.at_once(|library| {
+            let mut reverse = Vec::new();
+            let mut day = None;
+            for snapshot in snapshots.into_iter().rev() {
+                let Some(calendar) = library.calendar_index(&snapshot.calendar) else {
+                    continue;
+                };
+                let current = library.calendars[calendar].at_href(&snapshot.href);
+                reverse.push(Snapshot {
+                    data: current
+                        .map(|index| library.calendars[calendar].objects[index].data.clone()),
+                    ..snapshot.clone()
+                });
+                let shown = match snapshot.data {
+                    Some(data) => library.restore(calendar, &snapshot.href, data),
+                    None => {
+                        if let Some(index) = current {
+                            library.remove_object(calendar, index);
+                        }
+                        None
                     }
-                    None
-                }
-            };
-            day = day.or(shown
-                .and_then(|object| self.library.object(calendar, object))
-                .and_then(|object| object.events.first())
-                .map(|event| event.start.date()));
-        }
+                };
+                day = day.or(shown
+                    .and_then(|object| library.object(calendar, object))
+                    .and_then(|object| object.events.first())
+                    .map(|event| event.start.date()));
+            }
+            Ok::<_, std::convert::Infallible>((reverse, day))
+        });
         if reverse.is_empty() {
             return true;
         }

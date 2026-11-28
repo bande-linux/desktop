@@ -904,6 +904,13 @@ struct Item {
 }
 
 impl Deed {
+    fn target(self, item: &Item, stored: &Stored) -> FolderId {
+        match self {
+            Self::Move => item.target,
+            Self::Trash | Self::Restore => stored.folder,
+        }
+    }
+
     fn is_needed(self, stored: &Stored, in_place: bool, target: FolderId) -> Result<bool, Refusal> {
         match self {
             Self::Move if stored.trashed => Err(in_trash()),
@@ -1085,7 +1092,7 @@ impl Notes {
             let stored = stored
                 .filter(|stored| folders.covers(stored.folder, &deeds.limits))
                 .ok_or_else(no_note)?;
-            if folders.get(item.target).is_none() {
+            if folders.get(deed.target(item, &stored)).is_none() {
                 return Err(no_folder());
             }
             if deed.is_needed(&stored, in_place, item.target)? {
@@ -1097,7 +1104,7 @@ impl Notes {
         }
         let touched: Vec<FolderId> = needed
             .iter()
-            .flat_map(|(item, stored)| [item.target, stored.folder])
+            .flat_map(|(item, stored)| [deed.target(item, stored), stored.folder])
             .collect();
         job.still(&folders.effects(touched.iter().copied()))?;
         if deeds.keeps {

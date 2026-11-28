@@ -755,7 +755,7 @@ impl Tools<'_> {
                 (score > 0).then(|| (score, self.described(id, manifest, definition)))
             })
             .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
         let intents: Vec<Json> = scored
             .into_iter()
             .take(MOST_INTENTS)

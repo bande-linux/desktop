@@ -362,10 +362,8 @@ impl SettingsView {
             ),
         ));
         let toggle = self.agents.sandbox.then(|| {
-            let mut sandboxed = intent(&self.intents, Intent::NewAgentSandboxed);
-            let toggle = Toggle::new(&tr!("Run in a sandbox"), form.sandboxed, move |on| {
-                sandboxed(on)
-            });
+            let sandboxed = intent(&self.intents, Intent::NewAgentSandboxed);
+            let toggle = Toggle::new(&tr!("Run in a sandbox"), form.sandboxed, sandboxed);
             self.anchors
                 .push((Anchor::Item("new-agent-sandbox".to_owned()), toggle.id()));
             boxed(toggle)
@@ -521,7 +519,7 @@ impl SettingsView {
             permission.ask,
             permission.foreign,
         );
-        let mut level = intent(&self.intents, move |at: usize| {
+        let level = intent(&self.intents, move |at: usize| {
             Intent::Agent(AgentsCommand::Permit {
                 agent: name.clone(),
                 set: set.clone(),
@@ -530,7 +528,7 @@ impl SettingsView {
                 foreign,
             })
         });
-        let menu = PopUpButton::new(&permission.title, &shown, selected, move |at| level(at));
+        let menu = PopUpButton::new(&permission.title, &shown, selected, level);
         let anchor = format!("permission:{}", permission.set);
         self.anchors.push((Anchor::Item(anchor), menu.id()));
         let mut controls: Widgets = vec![boxed(menu)];
@@ -542,7 +540,7 @@ impl SettingsView {
                 permission.level.clone(),
                 permission.foreign,
             );
-            let mut asking = intent(&self.intents, move |on: bool| {
+            let asking = intent(&self.intents, move |on: bool| {
                 Intent::Agent(AgentsCommand::Permit {
                     agent: name.clone(),
                     set: set.clone(),
@@ -551,7 +549,7 @@ impl SettingsView {
                     foreign,
                 })
             });
-            let toggle = Toggle::new(&tr!("Ask"), permission.ask, move |on| asking(on));
+            let toggle = Toggle::new(&tr!("Ask"), permission.ask, asking);
             self.anchors
                 .push((Anchor::Item(format!("ask:{}", permission.set)), toggle.id()));
             controls.push(boxed(toggle));

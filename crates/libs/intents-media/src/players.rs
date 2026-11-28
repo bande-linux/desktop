@@ -431,15 +431,15 @@ impl Perform<Players> for SetVolume {
         };
         let done = owner.send(&order, undo, job)?;
         let until = Instant::now() + SETTLING;
-        while Instant::now() < until
-            && owner
-                .now(&order)
-                .ok()
-                .and_then(|player| player.volume)
-                .map(level)
-                != Some(level(wanted))
-        {
-            std::thread::sleep(SETTLING_STEP);
+        while Instant::now() < until {
+            match owner.now(&order) {
+                Ok(player) if player.volume.map(level) == Some(level(wanted)) => break,
+                Ok(_) => std::thread::sleep(SETTLING_STEP),
+                Err(refusal) => {
+                    tracing::debug!("{} went while taking the level: {refusal}", order.player);
+                    break;
+                }
+            }
         }
         Ok(done)
     }

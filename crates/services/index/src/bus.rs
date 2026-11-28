@@ -5,6 +5,9 @@ use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 
 use crate::service::Message;
+use crate::store::PhotoQuery;
+
+const PHOTOS_PATH: &str = "/org/bande/Search/Photos";
 
 struct Search {
     messages: Sender<Message>,
@@ -55,9 +58,52 @@ impl Search {
     }
 }
 
+struct Photos {
+    messages: Sender<Message>,
+}
+
+#[zbus::interface(name = "org.bande.Search.Photos")]
+impl Photos {
+    /// The paths of at most `limit` photos below `within`, newest first: taken between the two
+    /// times of `taken` (seconds since 1970), with `camera` and `lens` in theirs, and within one
+    /// place of `near` (latitude, longitude and metres) when it has one.
+    fn find(
+        &self,
+        within: String,
+        taken: (i64, i64),
+        camera: String,
+        lens: String,
+        near: Vec<(f64, f64, f64)>,
+        limit: u32,
+    ) -> Vec<String> {
+        let (reply, answer) = channel();
+        let asked = Message::FindPhotos {
+            query: PhotoQuery {
+                taken: taken.0..=taken.1,
+                camera,
+                lens,
+                near: near.first().copied(),
+            },
+            within,
+            limit: limit as usize,
+            reply,
+        };
+        if self.messages.send(asked).is_err() {
+            return Vec::new();
+        }
+        answer.recv().unwrap_or_default()
+    }
+}
+
 pub fn start(messages: Sender<Message>) -> zbus::Result<Connection> {
     Builder::session()?
         .name(BUS_NAME)?
-        .serve_at(OBJECT_PATH, Search { messages })?
+        .serve_at(
+            OBJECT_PATH,
+            Search {
+                messages: messages.clone(),
+            },
+        )?
+        .serve_at(PHOTOS_PATH, Photos { messages })?
         .build()
 }

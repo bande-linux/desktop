@@ -402,6 +402,7 @@ fn an_agent_is_added_given_notes_and_a_folder_and_undone_from_the_keyboard_in_it
     view.scene(SIZE.0, SIZE.1);
     view.apply(vec![Update::Agents(AgentsState {
         installed: true,
+        sandbox: true,
         ..AgentsState::default()
     })]);
     view.select_pane(PaneId::Agents);
@@ -479,6 +480,7 @@ fn an_agent_is_added_given_notes_and_a_folder_and_undone_from_the_keyboard_in_it
                 receipt: "notes:1".to_owned(),
             }],
             said: None,
+            sandbox: true,
         }),
         Update::Activity(vec![Receipt {
             receipt: "notes:1".to_owned(),

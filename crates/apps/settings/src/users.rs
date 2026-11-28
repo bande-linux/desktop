@@ -1172,6 +1172,14 @@ impl SettingsView {
 
     pub(crate) fn set_administrator(&mut self, login: String, on: bool) {
         self.clear_failure();
+        if let Some(account) = self
+            .accounts
+            .iter_mut()
+            .flatten()
+            .find(|account| account.login == login)
+        {
+            account.admin = on;
+        }
         self.commands
             .push(Command::Users(UsersCommand::Administrator(login, on)));
     }

@@ -4,7 +4,9 @@ use std::process::Command as Process;
 use std::sync::mpsc::{self, Sender};
 
 use bande_l10n::{text, tr};
+use bande_settings_panes::PaneId;
 
+use crate::failure::pane_failed;
 use crate::follow::{Command, Update, Updates, spawn};
 use crate::pages::{Widgets, boxed, muted_row};
 use crate::view::{Intent, SettingsView, intent};
@@ -14,6 +16,7 @@ use bande_toolkit::ui::Toggle;
 const GRANTED_DIRECTORY: &str = "/var/lib/bande/consent";
 const ASKED_FILE: &str = "bande/consent-asked";
 const HELPER: &str = "/usr/libexec/bande-consent";
+const DISMISSED: i32 = 126;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyboardAccess {
@@ -75,7 +78,7 @@ fn change(access: &KeyboardAccess, on: bool) -> std::io::Result<()> {
     let Some((capability, kind, name)) = access.parts() else {
         return Ok(());
     };
-    Process::new("pkexec")
+    let status = Process::new("pkexec")
         .args([
             HELPER,
             capability,
@@ -83,8 +86,13 @@ fn change(access: &KeyboardAccess, on: bool) -> std::io::Result<()> {
             name,
             if on { "on" } else { "off" },
         ])
-        .status()
-        .map(drop)
+        .status()?;
+    match status.code() {
+        Some(0 | DISMISSED) => Ok(()),
+        _ => Err(std::io::Error::other(format!(
+            "{HELPER} ended with {status}"
+        ))),
+    }
 }
 
 pub fn follow_keyboard_access(updates: Updates) -> Sender<(String, bool)> {
@@ -96,7 +104,14 @@ pub fn follow_keyboard_access(updates: Updates) -> Sender<(String, bool)> {
         while let Ok((line, on)) = receiver.recv() {
             let access = KeyboardAccess { line, allowed: !on };
             if let Err(error) = change(&access, on) {
-                tracing::warn!("cannot change keyboard access: {error}");
+                let failed = pane_failed(
+                    PaneId::PrivacySecurity,
+                    text!("Couldn’t make this change."),
+                    error,
+                );
+                if !updates.send(failed) {
+                    return;
+                }
             }
             if !updates.send(Update::KeyboardAccess(read_all())) {
                 return;
@@ -132,6 +147,13 @@ impl SettingsView {
     }
 
     pub(crate) fn change_keyboard_access(&mut self, line: String, on: bool) {
+        if let Some(access) = self
+            .keyboard_access
+            .iter_mut()
+            .find(|access| access.line == line)
+        {
+            access.allowed = on;
+        }
         self.commands.push(Command::KeyboardAccess(line, on));
     }
 }

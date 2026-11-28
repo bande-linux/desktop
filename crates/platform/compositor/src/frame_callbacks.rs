@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_callback::WlCallback;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::wayland::compositor::{SurfaceData, with_states};
+use smithay::wayland::compositor::{BufferAssignment, SurfaceAttributes, SurfaceData, with_states};
 
 use crate::pacing::ClientPace;
 use crate::state::Compositor;
@@ -22,7 +22,17 @@ fn with_pace<T>(states: &SurfaceData, use_pace: impl FnOnce(&mut ClientPace) -> 
 
 pub(crate) fn note_commit(surface: &WlSurface) {
     with_states(surface, |states| {
-        with_pace(states, |pace| pace.committed(Instant::now()));
+        let drawn = matches!(
+            states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .buffer,
+            Some(BufferAssignment::NewBuffer(_))
+        );
+        if drawn {
+            with_pace(states, |pace| pace.committed(Instant::now()));
+        }
     });
 }
 

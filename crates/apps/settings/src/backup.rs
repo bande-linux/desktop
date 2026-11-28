@@ -3,6 +3,7 @@ use std::thread;
 
 use bande_l10n::{text, tr, trn};
 
+use crate::failure::pane_failed;
 use crate::follow::{Command, Update, Updates, spawn};
 use crate::pages::{Widgets, boxed, muted_row};
 use crate::passwords::Concealed;
@@ -14,6 +15,7 @@ use bande_backup::client::{
 };
 use bande_datetime::{DateFormats, local_zone, now};
 use bande_fs::format_size;
+use bande_settings_panes::PaneId;
 use bande_toolkit::Spacing;
 use bande_toolkit::ui::{
     Axis, Button, ProgressBar, SecureField, Spinner, Stack, TextField, Toggle, Widget,
@@ -208,10 +210,19 @@ pub fn follow_backup(
                 following = true;
                 start_following(&following_bus, &updates, again.clone());
             }
-            let outcome = BackupProxy::new(&system)
-                .and_then(|proxy| run_one(&proxy, &session, &updates, command.clone()));
+            let outcome = BackupProxy::new(&system).and_then(|proxy| {
+                run_one(&proxy, &session, &updates, command.clone()).inspect_err(|_| {
+                    if let Ok(status) = proxy.status() {
+                        updates.send(Update::Backup(BackupUpdate::Status(status)));
+                    }
+                })
+            });
             if let Err(error) = outcome {
-                tracing::warn!("backup: {command:?}: {error}");
+                updates.send(pane_failed(
+                    PaneId::Backup,
+                    text!("Couldn’t make this change."),
+                    format!("backup: {command:?}: {error}"),
+                ));
             }
         }
     });
@@ -342,6 +353,11 @@ impl SettingsView {
             }
             BackupIntent::Command(command) => {
                 self.backup.confirming_stop = false;
+                if let (BackupCommand::OnBattery(on), Some(status)) =
+                    (&command, &mut self.backup.status)
+                {
+                    status.on_battery = *on;
+                }
                 self.commands.push(Command::Backup(command));
             }
             BackupIntent::AskStop(asking) => self.backup.confirming_stop = asking,

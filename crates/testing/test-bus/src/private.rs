@@ -12,7 +12,7 @@ const LIVE: &str = "--live";
 /// every XDG base directory, XDG_RUNTIME_DIR and GNUPGHOME, as `ci/hermetic.sh` gives tests, so
 /// nothing the benchmark starts reaches the person's own files, settings or services.
 pub struct PrivateSession {
-    _bus: Option<SessionBus>,
+    bus: Option<SessionBus>,
     _root: Option<TempDir>,
 }
 
@@ -26,7 +26,7 @@ impl PrivateSession {
     pub unsafe fn enter() -> io::Result<Self> {
         if std::env::args().any(|argument| argument == LIVE) {
             return Ok(Self {
-                _bus: None,
+                bus: None,
                 _root: None,
             });
         }
@@ -66,9 +66,14 @@ impl PrivateSession {
             std::env::set_var("DBUS_SESSION_BUS_ADDRESS", bus.address());
         }
         Ok(Self {
-            _bus: Some(bus),
+            bus: Some(bus),
             _root: Some(root),
         })
+    }
+
+    /// The private session bus, or `None` with `--live`.
+    pub fn bus(&self) -> Option<&SessionBus> {
+        self.bus.as_ref()
     }
 
     /// The arguments after the program's name, without `--live`.

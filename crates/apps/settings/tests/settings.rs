@@ -6,8 +6,9 @@ use bande_config::SoftwareUpdates;
 use bande_config::{Config, ConfigService, ConfigStore};
 use bande_intents::Receipt;
 use bande_settings::{
-    ActivityCommand, Command, Display, Mode, PaneId, Problem, ScreenSharing, SettingId,
-    SettingsClient, SettingsView, SharingCommand, SharingState, Update, Value,
+    ActivityCommand, Command, Display, LocaleState, Mode, PaneId, Problem, ScreenSharing,
+    SettingId, SettingsClient, SettingsView, SharingCommand, SharingState, SpellingCommand,
+    SpellingState, Update, Value,
 };
 use bande_test_bus::SessionBus;
 use bande_toolkit::ui::{Event, Key, Modifiers};
@@ -267,6 +268,61 @@ fn screen_sharing_without_a_password_asks_for_one_and_a_failure_stays_next_to_th
         Some(Some(accesskit::Toggled::False)),
         "the switch is off again"
     );
+}
+
+fn switch_state(view: &SettingsView, label: &str) -> Option<accesskit::Toggled> {
+    view.accessibility()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.label() == Some(label) && node.role() == accesskit::Role::Switch)
+        .and_then(|(_, node)| node.toggled())
+}
+
+#[test]
+fn a_spelling_switch_turns_before_the_service_answers_and_back_with_the_reason_when_it_fails() {
+    let label = "Correct spelling automatically";
+    let mut view = SettingsView::new(Palette::for_scheme(Scheme::Light), TextSystem::new());
+    view.apply(vec![Update::Locale(Some(LocaleState::default()))]);
+    view.select_pane(PaneId::LanguageTime);
+    view.take_commands();
+    view.scene(SIZE.0, SIZE.1);
+    let (switch, _) = view
+        .accessibility()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.label() == Some(label) && node.role() == accesskit::Role::Switch)
+        .expect("the switch");
+
+    view.perform(&accesskit::ActionRequest {
+        action: accesskit::Action::Click,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: switch,
+        data: None,
+    });
+    view.scene(SIZE.0, SIZE.1);
+    assert_eq!(
+        switch_state(&view, label),
+        Some(accesskit::Toggled::False),
+        "the next frame shows the switch off"
+    );
+    assert_eq!(
+        view.take_commands(),
+        [Command::Spelling(SpellingCommand::Switch(
+            "autocorrect".to_owned(),
+            false
+        ))]
+    );
+
+    view.apply(vec![
+        Update::PaneFailed(
+            PaneId::LanguageTime,
+            "Couldn’t make this change.".to_owned(),
+        ),
+        Update::Spelling(SpellingState::default()),
+    ]);
+    view.scene(SIZE.0, SIZE.1);
+    assert_eq!(switch_state(&view, label), Some(accesskit::Toggled::True));
+    assert!(shows(&view, "Couldn’t make this change."));
 }
 
 #[test]

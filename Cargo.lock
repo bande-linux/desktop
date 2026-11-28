@@ -651,6 +651,7 @@ name = "bande-bench"
 version = "0.2.0"
 dependencies = [
  "bande-compositor",
+ "bande-config",
  "bande-files",
  "bande-fs",
  "bande-log",
@@ -664,6 +665,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "wayland-client",
+ "zbus",
 ]
 
 [[package]]

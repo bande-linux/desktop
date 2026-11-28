@@ -1665,7 +1665,7 @@ impl SettingsView {
                 Intent::KeyboardAccess(line, on) => self.change_keyboard_access(line, on),
                 Intent::UndoActivity(receipt) => self.undo_activity(receipt),
                 Intent::Spelling(command) => self.change_spelling(command),
-                Intent::Battery(command) => self.commands.push(Command::Battery(command)),
+                Intent::Battery(command) => self.change_battery(command),
                 Intent::EditReplacement(original) => self.edit_replacement(original),
                 Intent::ReplacementText(..) => {}
                 Intent::Passwords(command) => self.password_command(command),
@@ -1718,7 +1718,12 @@ impl SettingsView {
                         Anchor::Item("other-network".to_owned())
                     });
                 }
-                Intent::SignInPages(on) => self.commands.push(Command::SignInPages(on)),
+                Intent::SignInPages(on) => {
+                    if let Some(pages) = &mut self.security.sign_in_pages {
+                        pages.on = on;
+                    }
+                    self.commands.push(Command::SignInPages(on));
+                }
                 Intent::OtherSecurity(index) => {
                     if let (Some(other), Some(security)) =
                         (&mut self.other, HIDDEN_SECURITY.get(index))
@@ -1771,9 +1776,11 @@ impl SettingsView {
                 Intent::SendReport(id) => self
                     .commands
                     .push(Command::Diagnostics(DiagnosticsCommand::Send(id))),
-                Intent::SetSendingReports(on) => self
-                    .commands
-                    .push(Command::Diagnostics(DiagnosticsCommand::SetSending(on))),
+                Intent::SetSendingReports(on) => {
+                    self.diagnostics.sending = on;
+                    self.commands
+                        .push(Command::Diagnostics(DiagnosticsCommand::SetSending(on)));
+                }
                 Intent::OpenPrivacy(address) => {
                     self.commands
                         .push(Command::Diagnostics(DiagnosticsCommand::OpenPrivacy(

@@ -58,7 +58,7 @@ impl Questions {
     }
 
     fn owners(&mut self) -> &[PathBuf] {
-        let changed = match fs::metadata(&self.manifests).and_then(|folder| folder.modified()) {
+        let changed = match newest_change(&self.manifests) {
             Ok(changed) => Some(changed),
             Err(error) => {
                 if error.kind() != io::ErrorKind::NotFound {
@@ -93,6 +93,14 @@ impl Questions {
         self.last_asker = Some(asked.program);
         self.shown = Some(asked.question);
     }
+}
+
+fn newest_change(folder: &Path) -> io::Result<SystemTime> {
+    let mut newest = fs::metadata(folder)?.modified()?;
+    for entry in fs::read_dir(folder)? {
+        newest = newest.max(fs::metadata(entry?.path())?.modified()?);
+    }
+    Ok(newest)
 }
 
 pub(crate) fn create_global(display: &DisplayHandle) {

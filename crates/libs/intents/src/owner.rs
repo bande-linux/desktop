@@ -891,9 +891,15 @@ impl Shared {
                 tr!("This cannot be undone: there is no room to keep it"),
             ));
         }
-        let program = self.requesting(caller, limits);
+        let forwarded =
+            (limits.program().is_some() || !limits.unchanged().is_empty()) && is_owner(caller);
+        let program = limits
+            .program()
+            .filter(|_| forwarded)
+            .unwrap_or(&caller.program)
+            .to_owned();
         let still = match limits.unchanged() {
-            [] => None,
+            touched if !forwarded || touched.is_empty() => None,
             touched => Some(Still {
                 touched: touched.to_vec(),
                 looks: self.looks(&of, touched)?,
@@ -951,7 +957,7 @@ impl Shared {
             _ => refusal,
         })?;
         let undo = self.unchanged_since(of, name, limits.agent())?;
-        let program = self.requesting(caller, limits);
+        let program = caller.program.clone();
         let ready = match self.entries.contains_key(&undo.intent) {
             true => {
                 let arguments = self
@@ -994,15 +1000,6 @@ impl Shared {
                 change = summary
             ))),
         }
-    }
-
-    fn requesting(&self, caller: &Caller, limits: &Limits) -> String {
-        let forwarded = limits.program().filter(|_| {
-            Manifests::installed()
-                .iter()
-                .any(|manifest| manifest.program.as_os_str() == caller.program.as_str())
-        });
-        forwarded.unwrap_or(&caller.program).to_owned()
     }
 
     fn prepare_elsewhere(
@@ -1515,6 +1512,12 @@ impl Shared {
             .map(|(_, receipt)| receipt)
             .collect())
     }
+}
+
+fn is_owner(caller: &Caller) -> bool {
+    Manifests::installed()
+        .iter()
+        .any(|manifest| manifest.program.as_os_str() == caller.program.as_str())
 }
 
 fn look(store: &dyn Store, reference: &str, properties: &[String]) -> Result<String, Refusal> {

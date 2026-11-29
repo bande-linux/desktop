@@ -32,6 +32,28 @@ const SEARCH_AREA: (i32, i32, i32, i32) = (CARD.0 + 20, CARD.1 + 14, 600, 30);
 const PANEL_AREA: (i32, i32, i32, i32) = (90, HEIGHT - 160, 110, 40);
 
 type Press = fn(&mut Session, (i32, i32));
+type Shown = ([bool; 2], [bool; 2]);
+
+#[derive(Clone, Copy)]
+enum Opens {
+    Nothing,
+    Search,
+    Panel,
+    PanelOnMain,
+}
+
+impl Opens {
+    fn on(self, display: usize) -> Shown {
+        let there = |at: usize| [at == 0, at == 1];
+        let none = [false; 2];
+        match self {
+            Self::Nothing => (none, none),
+            Self::Search => (there(display), none),
+            Self::Panel => (none, there(display)),
+            Self::PanelOnMain => (none, there(0)),
+        }
+    }
+}
 
 struct Index;
 
@@ -310,52 +332,61 @@ fn a_click_on_what_opened_a_panel_closes_it() {
     };
     session.pass(SETTLED);
     let empty = picture(&mut session);
-    let found = |session: &mut Session, expected: (bool, bool)| {
+    let found = |session: &mut Session, expected: Shown| {
         let deadline = Instant::now() + PATIENCE;
         loop {
             session.pass(SETTLED);
             let shown = picture(session);
-            let open = |area| {
-                empty
-                    .iter()
-                    .zip(&shown)
-                    .any(|(empty, shown)| differs(empty, shown, area))
-            };
+            let open = |area| [0, 1].map(|display| differs(&empty[display], &shown[display], area));
             let found = (open(SEARCH_AREA), open(PANEL_AREA));
             if found == expected || Instant::now() > deadline {
                 return found;
             }
         }
     };
-    let (nothing, search, panel) = ((false, false), (true, false), (false, true));
+    let (nothing, search, panel, main_panel) = (
+        Opens::Nothing,
+        Opens::Search,
+        Opens::Panel,
+        Opens::PanelOnMain,
+    );
     let steps = [
         ("the logo", LOGO, search),
         ("the logo again", LOGO, nothing),
         ("the logo", LOGO, search),
         ("Quick Settings while Search is open", QUICK_SETTINGS, panel),
         ("Quick Settings again", QUICK_SETTINGS, nothing),
-        ("the clock", CLOCK, panel),
+        ("the clock", CLOCK, main_panel),
         ("the clock again", CLOCK, nothing),
-        ("the clock", CLOCK, panel),
+        ("the clock", CLOCK, main_panel),
         ("the logo while Notifications are open", LOGO, search),
         ("the desktop", DESKTOP, nothing),
     ];
-    let presses: [(&str, i32, Press); 4] = [
+    let presses: [(&str, usize, Press); 4] = [
         ("a click", 0, Session::click),
         ("a press and release at once", 0, Session::click_at_once),
-        ("a click on the second display", WIDTH, Session::click),
         ("a tap", 0, Session::tap),
+        ("a click on the second display", 1, Session::click),
     ];
-    for (press, left, act) in presses {
-        for (what, (x, y), expected) in steps {
+    for (press, display, act) in presses {
+        let left = WIDTH * display as i32;
+        for (what, (x, y), opens) in steps {
             act(&mut session, (left + x, y));
+            let expected = opens.on(display);
             let found = found(&mut session, expected);
-            assert_eq!(found, expected, "(Search, a panel) after {press} on {what}");
+            assert_eq!(
+                found, expected,
+                "(Search, a panel) on each display after {press} on {what}"
+            );
         }
     }
-    for shows in [search, nothing] {
+    for opens in [search, nothing] {
         chord(&mut session.server, &[KEY_LEFTMETA]);
-        let found = found(&mut session, shows);
-        assert_eq!(found, shows, "(Search, a panel) after a tap of Super");
+        let expected = opens.on(1);
+        let found = found(&mut session, expected);
+        assert_eq!(
+            found, expected,
+            "(Search, a panel) on each display after a tap of Super"
+        );
     }
 }

@@ -59,6 +59,7 @@ const ACTIVATION_TOKEN_LIFETIME: Duration = Duration::from_secs(60);
 
 impl State {
     fn commit_layer(&mut self, surface: &WlSurface) -> bool {
+        self.carry_reopened_layer_to_pointer(surface);
         let Some(screen) = self.layer_screen(surface) else {
             return false;
         };
@@ -475,6 +476,9 @@ impl WlrLayerShellHandler for State {
             .and_then(|output| self.screen_of_output(output))
             .unwrap_or_else(|| self.screen_for_layer(&namespace));
         let mapped = MappedLayer::new(surface.clone(), namespace);
+        if output.is_none() {
+            self.place_layer_without_output(&mapped);
+        }
         let mut map = layer_map_for_output(&self.screens[screen].output);
         if map.map_layer(&mapped).is_err() {
             surface.send_close();

@@ -1,5 +1,5 @@
 use bande_spring::Spring;
-use smithay::desktop::layer_map_for_output;
+use smithay::desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -10,9 +10,11 @@ use smithay::wayland::fractional_scale::with_fractional_scale;
 use crate::logind::SessionReport;
 use crate::motion::{Look, OPENING_SCALE};
 use crate::screen::{OutputConfig, OutputSettings, Screen};
-use crate::state::{Compositor, State};
+use crate::state::{Compositor, State, is_mapped};
 
 const MAIN_SCREEN_LAYERS: [&str; 4] = ["desktop", "notifications", "greeter", "screenshot"];
+
+struct PlacedByCompositor;
 
 pub(crate) struct Departed {
     identity: String,
@@ -61,6 +63,35 @@ impl State {
             0
         } else {
             self.pointer_screen()
+        }
+    }
+
+    pub(crate) fn place_layer_without_output(&self, layer: &LayerSurface) {
+        layer.user_data().insert_if_missing(|| PlacedByCompositor);
+    }
+
+    pub(crate) fn carry_reopened_layer_to_pointer(&mut self, surface: &WlSurface) {
+        let Some(from) = self.layer_screen(surface) else {
+            return;
+        };
+        let to = self.pointer_screen();
+        let layer = layer_map_for_output(&self.screens[from].output)
+            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+            .cloned();
+        let Some(layer) = layer.filter(|layer| {
+            to != from
+                && !is_mapped(surface)
+                && layer.user_data().get::<PlacedByCompositor>().is_some()
+                && self.screen_for_layer(layer.namespace()) == to
+        }) else {
+            return;
+        };
+        layer_map_for_output(&self.screens[from].output).unmap_layer(&layer);
+        if layer_map_for_output(&self.screens[to].output)
+            .map_layer(&layer)
+            .is_err()
+        {
+            layer.layer_surface().send_close();
         }
     }
 

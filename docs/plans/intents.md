@@ -102,7 +102,7 @@ is only added to; a change that breaks a user waits for a wave where the package
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | C7 | Providers, when an application wants it | nothing | `crates/services/intents-providers` | `bande-intents-providers` | two unrelated applications serve `documents` with no line about either in Bande | L |
 | C8 | Events, timed plans, routines; keys; tiles; Settings ▸ Routines |  | `crates/services/routines`, `crates/libs/intents`, its page in `crates/apps/settings`, `crates/shell/quick-settings` | `bande-routines` | "back up every Friday" and a key for "new note" work with no agent installed | L |
-| C9 | Mandates | C5, C8 | `crates/services/agentd/src/mandates` | `bande-agent` | a hostile message gets nothing but its own thread | M |
+| C9 | Mandates | C8 | `crates/services/agentd/src/mandates` | `bande-agent` | a hostile message gets nothing but its own thread | M |
 
 ### Domains
 

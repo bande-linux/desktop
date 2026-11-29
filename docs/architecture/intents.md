@@ -8,8 +8,8 @@ This page is the specification. [Agents and the MCP server](intents/agents.md), 
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
 and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
 (`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
-approval prompt, the broker with Settings ▸ Agents, and what the domains' pages mark `done`;
-providers, the sandbox, the MCP server, events, times and routines are not.
+approval prompt, the broker with Settings ▸ Agents, the agents' sandbox, and what the domains' pages
+mark `done`; providers, the MCP server, events, times and routines are not.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -161,7 +161,7 @@ and its `type` is the view's (`view_of` in its manifest). A thing is declared in
 
 | Thing | What the token maps to | Today |
 | :--- | :--- | :--- |
-| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves | `MessageId` is a row id and a move makes a new row; `Store::locate` takes the newest message with a `Message-ID`, so it is not used |
+| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves by its `Message-ID` | |
 | `notes.note` | `NoteId`, which a move keeps | the `uuid` is unique in one folder only and comes from the server |
 | `calendar.event` | calendar id, `UID` and the recurrence instance | search targets carry the `UID` only; some lookups are positions |
 | `contacts.contact` | address book id and card `UID` | |

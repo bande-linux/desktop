@@ -73,6 +73,9 @@ msgstr "”{folder}” kan inte ges: dolda mappar och det som finns i dem visas 
 msgid "Choose a folder inside your home folder."
 msgstr "Välj en mapp i din hemmapp."
 
+msgid "The agent’s home cannot be removed: {error}"
+msgstr "Agentens hemmapp kan inte tas bort: {error}"
+
 msgid "{agent} was stopped. Start it again in Settings."
 msgstr "{agent} stoppades. Starta den igen i Inställningar."
 
@@ -249,6 +252,12 @@ msgstr "Den här anslutningen tillhör en annan agent."
 
 msgid "{agent} runs in a sandbox; start it from Settings or with bande-agent run."
 msgstr "{agent} körs i en sandlåda; starta den från Inställningar eller med bande-agent run."
+
+msgid "{agent} has not ended yet. Try again in a moment."
+msgstr "{agent} har inte avslutats än. Försök igen om en stund."
+
+msgid "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
+msgstr "Agenter behöver bubblewrap för att köras i en sandlåda. Installera paketet bubblewrap."
 
 msgid "Agents cannot run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
 msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Ta bort den och lägg till den igen utan Kör i en sandlåda."

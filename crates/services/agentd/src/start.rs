@@ -10,12 +10,29 @@ use crate::{Broker, Run};
 
 const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
 pub(crate) const SANDBOX: &str = "/usr/bin/bande-agent";
+const BWRAP: &str = "/usr/bin/bwrap";
 const TERMINAL: &str = "/usr/bin/bande-terminal";
 const SHELL: &str = "/bin/sh";
 const SCOPE_PREFIX: &str = "bande-agent-";
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
+const ALIVE: [&str; 4] = ["activating", "active", "reloading", "deactivating"];
+
+type UnitPath = zbus::zvariant::OwnedObjectPath;
+type Unit = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    UnitPath,
+    u32,
+    String,
+    UnitPath,
+);
 
 #[zbus::proxy(
     interface = "org.freedesktop.systemd1.Manager",
@@ -24,6 +41,9 @@ const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
 )]
 trait Units {
     fn stop_unit(&self, name: &str, mode: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+
+    fn list_units_by_patterns(&self, states: &[&str], patterns: &[&str])
+    -> zbus::Result<Vec<Unit>>;
 }
 
 pub fn stop_unit(session: &Connection, unit: &str) {
@@ -35,6 +55,36 @@ pub fn stop_unit(session: &Connection, unit: &str) {
             tracing::debug!("{unit} had already ended");
         }
         Err(error) => tracing::warn!("cannot stop {unit}: {error}"),
+    }
+}
+
+/// Waits, at most `ENDS_WITHIN`, until no scope started for `agent` is left, so that nothing of
+/// it still writes in its home; refuses when one is.
+pub fn wait_until_ended(session: &Connection, agent: &Agent) -> Result<(), String> {
+    let pattern = format!("{SCOPE_PREFIX}{}-*.scope", agent.token);
+    let units = match UnitsProxyBlocking::new(session) {
+        Ok(units) => units,
+        Err(error) => {
+            tracing::warn!("cannot follow the agent's scopes: {error}");
+            return Ok(());
+        }
+    };
+    let until = Instant::now() + ENDS_WITHIN;
+    loop {
+        match units.list_units_by_patterns(&ALIVE, &[&pattern]) {
+            Ok(left) if left.is_empty() => return Ok(()),
+            Ok(_) if Instant::now() >= until => {
+                return Err(tr!(
+                    "{agent} has not ended yet. Try again in a moment.",
+                    agent = agent.name.clone()
+                ));
+            }
+            Ok(_) => std::thread::sleep(LOOKED_AT_EVERY),
+            Err(error) => {
+                tracing::warn!("cannot follow the agent's scopes: {error}");
+                return Ok(());
+            }
+        }
     }
 }
 
@@ -63,13 +113,21 @@ pub fn end_run(session: &Connection, run: &Run) {
     }
 }
 
+/// Whether this computer can run agents in a sandbox: `bande-agent` and the bubblewrap it uses.
+pub fn has_sandbox() -> bool {
+    Path::new(SANDBOX).exists() && Path::new(BWRAP).exists()
+}
+
 fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
     match agent.sandboxed {
-        true if Path::new(SANDBOX).exists() => Ok(vec![
+        true if has_sandbox() => Ok(vec![
             SANDBOX.to_owned(),
             "run".to_owned(),
             agent.name.clone(),
         ]),
+        true if Path::new(SANDBOX).exists() => Err(tr!(
+            "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
+        )),
         true => Err(tr!(
             "Agents cannot run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
         )),
@@ -82,20 +140,27 @@ fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
 }
 
 /// Starts the agent once, in a scope of its own, and says whether it answered.
-pub fn connect(broker: &Broker, agent: &Agent) -> Result<String, String> {
-    let command = command_of(agent)?;
-    broker.restart(&agent.name);
+fn in_own_scope(agent: &Agent) -> Result<(String, Vec<String>), String> {
     let unit = format!("{SCOPE_PREFIX}{}-{}.scope", agent.token, handle()?);
+    let mut command: Vec<String> = [
+        "--user",
+        "--scope",
+        "--collect",
+        "--quiet",
+        "--unit",
+        &unit,
+        "--",
+    ]
+    .map(str::to_owned)
+    .into();
+    command.extend(command_of(agent)?);
+    Ok((unit, command))
+}
+
+pub fn connect(broker: &Broker, agent: &Agent) -> Result<String, String> {
+    let (unit, command) = in_own_scope(agent)?;
+    broker.restart(&agent.name);
     let started = Command::new(SYSTEMD_RUN)
-        .args([
-            "--user",
-            "--scope",
-            "--collect",
-            "--quiet",
-            "--unit",
-            &unit,
-            "--",
-        ])
         .args(&command)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -133,12 +198,12 @@ pub fn connect(broker: &Broker, agent: &Agent) -> Result<String, String> {
     }
 }
 
-/// Starts the agent in a terminal, where the person talks to it.
+/// Starts the agent in a terminal, where the person talks to it, in a scope of its own.
 pub fn open_in_terminal(broker: &Broker, agent: &Agent) -> Result<(), String> {
-    let command = command_of(agent)?;
+    let (_, command) = in_own_scope(agent)?;
     broker.restart(&agent.name);
     let mut child = Command::new(TERMINAL)
-        .arg("-e")
+        .args(["-e", SYSTEMD_RUN])
         .args(&command)
         .stdin(Stdio::null())
         .spawn()

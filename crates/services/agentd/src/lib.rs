@@ -7,6 +7,7 @@ mod agents;
 mod bus;
 mod calls;
 mod folders;
+mod home;
 mod log;
 mod sets;
 mod socket;

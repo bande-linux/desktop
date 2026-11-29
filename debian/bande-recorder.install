@@ -1,0 +1,7 @@
+debian/build/bin/bande-recorder usr/bin/
+crates/apps/recorder/data/org.bande.Recorder.desktop usr/share/applications/
+crates/apps/recorder/data/org.bande.Recorder.service usr/share/dbus-1/services/
+debian/build/intents/bande-recorder/* usr/share/bande/intents/
+debian/build/metainfo/org.bande.Recorder.metainfo.xml usr/share/metainfo/
+crates/apps/recorder/data/org.bande.Recorder.svg usr/share/icons/hicolor/scalable/apps/
+debian/build/l10n/development/bande-recorder/* usr/share/bande/l10n/bande-recorder/

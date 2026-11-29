@@ -7,6 +7,24 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "On {date}, {name} wrote:"
+msgstr "Den {date} skrev {name}:"
+
+msgid ""
+"Begin forwarded message:\n"
+"\n"
+"From: {from}\n"
+"Subject: {subject}\n"
+"Date: {date}\n"
+"To: {to}"
+msgstr ""
+"Vidarebefordrat meddelande:\n"
+"\n"
+"Från: {from}\n"
+"Ämne: {subject}\n"
+"Datum: {date}\n"
+"Till: {to}"
+
 msgid "GnuPG can’t be started: {error}"
 msgstr "GnuPG kan inte startas: {error}"
 
@@ -73,6 +91,332 @@ msgstr "Nyckeln som hittades för {email} gäller inte den adressen."
 msgid "No key was found."
 msgstr "Ingen nyckel hittades."
 
+msgid "Message"
+msgstr "Meddelande"
+
+msgid "Conversation"
+msgstr "Konversation"
+
+msgid "Draft"
+msgstr "Utkast"
+
+msgid "Attachment"
+msgstr "Bilaga"
+
+msgid "Mailbox"
+msgstr "Brevlåda"
+
+msgid "Find Messages"
+msgstr "Hitta meddelanden"
+
+msgid "Find Conversations"
+msgstr "Hitta konversationer"
+
+msgid "Get Messages"
+msgstr "Hämta meddelanden"
+
+msgid "Find Mailboxes"
+msgstr "Hitta brevlådor"
+
+msgid "Find Drafts"
+msgstr "Hitta utkast"
+
+msgid "Get Drafts"
+msgstr "Hämta utkast"
+
+msgid "New Message"
+msgstr "Nytt meddelande"
+
+msgid "new message to {to}"
+msgstr "nytt meddelande till {to}"
+
+msgid "Change Draft"
+msgstr "Ändra utkast"
+
+msgid "Delete Draft"
+msgstr "Radera utkast"
+
+msgid "Restore Draft"
+msgstr "Återställ utkast"
+
+msgid "Reply"
+msgstr "Svara"
+
+msgid "Forward"
+msgstr "Vidarebefordra"
+
+msgid "Archive Messages"
+msgstr "Arkivera meddelanden"
+
+msgid "Move Messages"
+msgstr "Flytta meddelanden"
+
+msgid "Delete Messages"
+msgstr "Radera meddelanden"
+
+msgid "Restore Messages"
+msgstr "Återställ meddelanden"
+
+msgid "Mark Messages"
+msgstr "Markera meddelanden"
+
+msgid "Show in Mail"
+msgstr "Visa i E-post"
+
+msgid "open message {message}"
+msgstr "öppna meddelande {message}"
+
+msgid "Show Draft"
+msgstr "Visa utkast"
+
+msgid "Send"
+msgstr "Skicka"
+
+msgid "Cancel Sending"
+msgstr "Avbryt sändningen"
+
+msgid "Save Attachments"
+msgstr "Spara bilagor"
+
+msgid "Mail has no account to write from. Add one in Mail."
+msgstr "E-post har inget konto att skriva från. Lägg till ett i E-post."
+
+msgid "There is no account to write from"
+msgstr "Det finns inget konto att skriva från"
+
+msgid "files of at most {size}"
+msgstr "filer på högst {size}"
+
+msgid "To"
+msgstr "Till"
+
+msgid "Subject"
+msgstr "Ämne"
+
+msgid "New message"
+msgstr "Nytt meddelande"
+
+msgid "New message “{subject}”"
+msgstr "Nytt meddelande ”{subject}”"
+
+msgid "Change a draft"
+msgstr "Ändra ett utkast"
+
+msgid "Change a draft back"
+msgstr "Ändra tillbaka ett utkast"
+
+msgid "Delete a draft"
+msgstr "Radera ett utkast"
+
+msgid "Restore a draft"
+msgstr "Återställ ett utkast"
+
+msgid "Messages"
+msgstr "Meddelanden"
+
+msgid "a mailbox of the account the messages are in"
+msgstr "en brevlåda i kontot som meddelandena finns i"
+
+msgid "The account has no Archive mailbox"
+msgstr "Kontot har ingen arkivbrevlåda"
+
+msgid "The account has no Trash mailbox"
+msgstr "Kontot har ingen papperskorg"
+
+msgid "The account has no Junk mailbox"
+msgstr "Kontot har ingen skräppostbrevlåda"
+
+msgid "The account has no Inbox"
+msgstr "Kontot har ingen inkorg"
+
+msgid "The message was moved by something else"
+msgstr "Meddelandet flyttades av något annat"
+
+msgid "Archive a message"
+msgid_plural "Archive {count} messages"
+msgstr[0] "Arkivera ett meddelande"
+msgstr[1] "Arkivera {count} meddelanden"
+
+msgid "a mailbox that holds messages"
+msgstr "en brevlåda som rymmer meddelanden"
+
+msgid "Move a message"
+msgid_plural "Move {count} messages"
+msgstr[0] "Flytta ett meddelande"
+msgstr[1] "Flytta {count} meddelanden"
+
+msgid "Delete a message"
+msgid_plural "Delete {count} messages"
+msgstr[0] "Radera ett meddelande"
+msgstr[1] "Radera {count} meddelanden"
+
+msgid "The message is not in the trash"
+msgstr "Meddelandet ligger inte i papperskorgen"
+
+msgid "Restore a message"
+msgid_plural "Restore {count} messages"
+msgstr[0] "Återställ ett meddelande"
+msgstr[1] "Återställ {count} meddelanden"
+
+msgid "one for each message"
+msgstr "en för varje meddelande"
+
+msgid "Move a message back"
+msgid_plural "Move {count} messages back"
+msgstr[0] "Flytta tillbaka ett meddelande"
+msgstr[1] "Flytta tillbaka {count} meddelanden"
+
+msgid "Mark a message"
+msgid_plural "Mark {count} messages"
+msgstr[0] "Markera ett meddelande"
+msgstr[1] "Markera {count} meddelanden"
+
+msgid "The message was changed by something else"
+msgstr "Meddelandet ändrades av något annat"
+
+msgid "read, flagged and colour"
+msgstr "läst, flaggad och färg"
+
+msgid "Mark messages as they were"
+msgstr "Markera meddelanden som de var"
+
+msgid "Show a message"
+msgstr "Visa ett meddelande"
+
+msgid "Show a draft"
+msgstr "Visa ett utkast"
+
+msgid "Attachment {number}"
+msgstr "Bilaga {number}"
+
+msgid "There is no such folder"
+msgstr "Det finns ingen sådan mapp"
+
+msgid "Folder"
+msgstr "Mapp"
+
+msgid "Saved As"
+msgstr "Sparas som"
+
+msgid "Save an attachment"
+msgid_plural "Save {count} attachments"
+msgstr[0] "Spara en bilaga"
+msgstr[1] "Spara {count} bilagor"
+
+msgid "No account of Mail sends from this address"
+msgstr "Inget konto i E-post skickar från den här adressen"
+
+msgid "From"
+msgstr "Från"
+
+msgid "Cc"
+msgstr "Kopia"
+
+msgid "Bcc"
+msgstr "Dold kopia"
+
+msgid "{name}, {size}"
+msgstr "{name}, {size}"
+
+msgid "Mail cannot send at a later time yet"
+msgstr "E-post kan inte skicka vid en senare tidpunkt än"
+
+msgid "a draft with a recipient"
+msgstr "ett utkast med en mottagare"
+
+msgid "Send a message to {to}"
+msgstr "Skicka ett meddelande till {to}"
+
+msgid "Send “{subject}” to {to}"
+msgstr "Skicka ”{subject}” till {to}"
+
+msgid "Sending was cancelled"
+msgstr "Sändningen avbröts"
+
+msgid "The message has no Message-ID"
+msgstr "Meddelandet har inget Message-ID"
+
+msgid "The message was not sent: {error}"
+msgstr "Meddelandet skickades inte: {error}"
+
+msgid "The message cannot be signed or encrypted: {error}"
+msgstr "Meddelandet kan inte signeras eller krypteras: {error}"
+
+msgid "The message is being sent already"
+msgstr "Meddelandet håller redan på att skickas"
+
+msgid "Cancel sending a message"
+msgstr "Avbryt sändningen av ett meddelande"
+
+msgid "The message is not waiting to be sent"
+msgstr "Meddelandet väntar inte på att skickas"
+
+msgid "{email} cannot be reached: {error}"
+msgstr "{email} går inte att nå: {error}"
+
+msgid "The password of {email} cannot be read: {error}"
+msgstr "Lösenordet för {email} kan inte läsas: {error}"
+
+msgid "No password is saved for {email}"
+msgstr "Inget lösenord är sparat för {email}"
+
+msgid "There is no such message"
+msgstr "Det finns inget sådant meddelande"
+
+msgid "There is no such mailbox"
+msgstr "Det finns ingen sådan brevlåda"
+
+msgid "There is no such draft"
+msgstr "Det finns inget sådant utkast"
+
+msgid "There is no such attachment"
+msgstr "Det finns ingen sådan bilaga"
+
+msgid "There is no such conversation"
+msgstr "Det finns ingen sådan konversation"
+
+msgid "The draft is being written in a window"
+msgstr "Utkastet skrivs i ett fönster"
+
+msgid "The draft is being sent and cannot be changed"
+msgstr "Utkastet håller på att skickas och kan inte ändras"
+
+msgid "The draft was changed by something else"
+msgstr "Utkastet ändrades av något annat"
+
+msgid "Another program is using the mail. Try again."
+msgstr "Ett annat program använder e-posten. Försök igen."
+
+msgid "The message is not on its server any more"
+msgstr "Meddelandet finns inte kvar på sin server"
+
+msgid "{mailbox} in {account}"
+msgstr "{mailbox} i {account}"
+
+msgid "A message"
+msgstr "Ett meddelande"
+
+msgid "“{subject}”"
+msgstr "”{subject}”"
+
+msgid "{subject} may have been sent"
+msgstr "{subject} kan ha skickats"
+
+msgid "Mail ended while sending it. It is in Drafts on this computer and was not sent again."
+msgstr "E-post avslutades medan det skickades. Det finns bland utkasten på den här datorn och skickades inte igen."
+
+msgid "Inbox"
+msgstr "Inkorg"
+
+msgid "This draft cannot be changed in a way that can be undone"
+msgstr "Det här utkastet kan inte ändras så att det går att ångra"
+
+msgid "This draft is too large to be changed in a way that can be undone"
+msgstr "Det här utkastet är för stort för att ändras så att det går att ångra"
+
+msgid "read"
+msgstr "läsa"
+
 msgid "Mail"
 msgstr "E-post"
 
@@ -91,6 +435,9 @@ msgstr "Det gick inte att öppna meddelandet: {error}"
 msgid "Attach Files"
 msgstr "Bifoga filer"
 
+msgid "{subject} — written by {agent}"
+msgstr "{subject} – skrivet av {agent}"
+
 msgid "{name} is larger than {limit} and was not attached."
 msgstr "{name} är större än {limit} och bifogades inte."
 
@@ -103,17 +450,14 @@ msgstr "{name} kunde inte läsas och bifogades inte."
 msgid "Message Viewer"
 msgstr "Meddelandevisare"
 
+msgid "Drafts on This Computer"
+msgstr "Utkast på den här datorn"
+
 msgid "File"
 msgstr "Arkiv"
 
-msgid "New Message"
-msgstr "Nytt meddelande"
-
 msgid "Add Account…"
 msgstr "Lägg till konto…"
-
-msgid "Mailbox"
-msgstr "Brevlåda"
 
 msgid "Get Mail"
 msgstr "Hämta e-post"
@@ -142,23 +486,11 @@ msgstr "Markera alla som lästa"
 msgid "New Mailbox…"
 msgstr "Ny brevlåda…"
 
-msgid "Message"
-msgstr "Meddelande"
-
-msgid "Send"
-msgstr "Skicka"
-
 msgid "Discard Draft"
 msgstr "Släng utkast"
 
-msgid "Reply"
-msgstr "Svara"
-
 msgid "Reply All"
 msgstr "Svara alla"
-
-msgid "Forward"
-msgstr "Vidarebefordra"
 
 msgid "Mark as Read or Unread"
 msgstr "Markera som läst eller oläst"
@@ -489,14 +821,8 @@ msgstr "Konto"
 msgid "Security"
 msgstr "Säkerhet"
 
-msgid "From"
-msgstr "Från"
-
 msgid "To or Cc"
 msgstr "Till eller kopia"
-
-msgid "Subject"
-msgstr "Ämne"
 
 msgid "does not expire"
 msgstr "går inte ut"
@@ -611,9 +937,6 @@ msgstr "Meddelandelista"
 
 msgid "Organize by conversation"
 msgstr "Ordna efter konversation"
-
-msgid "Messages"
-msgstr "Meddelanden"
 
 msgid "Show plain text when a message has it"
 msgstr "Visa oformaterad text när meddelandet har sådan"
@@ -837,9 +1160,6 @@ msgstr "Exportera publik nyckel"
 msgid "The public key was exported."
 msgstr "Den publika nyckeln exporterades."
 
-msgid "Inbox"
-msgstr "Inkorg"
-
 msgid "Drafts"
 msgstr "Utkast"
 
@@ -956,24 +1276,6 @@ msgstr[1] "{count} meddelanden kunde inte återställas"
 
 msgid "Mail did not find it in {mailbox} on the server. It may have been moved or deleted there."
 msgstr "E-post hittade det inte i {mailbox} på servern. Det kan ha flyttats eller raderats där."
-
-msgid "On {date}, {name} wrote:"
-msgstr "Den {date} skrev {name}:"
-
-msgid ""
-"Begin forwarded message:\n"
-"\n"
-"From: {from}\n"
-"Subject: {subject}\n"
-"Date: {date}\n"
-"To: {to}"
-msgstr ""
-"Vidarebefordrat meddelande:\n"
-"\n"
-"Från: {from}\n"
-"Ämne: {subject}\n"
-"Datum: {date}\n"
-"Till: {to}"
 
 msgid "Mail can’t reach the server."
 msgstr "E-post når inte servern."

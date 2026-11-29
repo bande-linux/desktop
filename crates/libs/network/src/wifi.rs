@@ -13,8 +13,8 @@ use crate::{
 };
 
 const AUTOCONNECT: &str = "autoconnect";
-const METERED: &str = "metered";
-const METERED_YES: i32 = 1;
+pub(crate) const METERED: &str = "metered";
+pub(crate) const METERED_YES: i32 = 1;
 const METERED_UNKNOWN: i32 = 0;
 const ASSIGNED_MAC: &str = "assigned-mac-address";
 const CLONED_MAC: &str = "cloned-mac-address";

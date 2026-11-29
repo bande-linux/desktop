@@ -327,6 +327,17 @@ impl Bluetooth {
         visible
     }
 
+    /// Searches for nearby devices without letting them find this computer, or stops searching.
+    pub fn set_searching(&self, searching: bool) -> zbus::Result<()> {
+        let Some(adapter) = self.adapter()? else {
+            return Ok(());
+        };
+        match searching {
+            true => adapter.start_discovery(),
+            false => adapter.stop_discovery(),
+        }
+    }
+
     /// Lets nearby devices find this computer again after the adapter's timeout ended it.
     pub fn stay_discoverable(&self) -> zbus::Result<()> {
         match self.adapter()? {

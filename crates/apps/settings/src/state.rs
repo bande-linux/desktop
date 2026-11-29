@@ -21,7 +21,7 @@ pub struct WifiState {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NetworkState {
     pub ethernets: Vec<bande_network::Ethernet>,
-    pub vpns: Vec<bande_network::Vpn>,
+    pub vpns: Vec<bande_network::Profile>,
 }
 
 pub use bande_bluetooth::Radio as BluetoothState;

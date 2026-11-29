@@ -146,6 +146,7 @@ struct Inspector {
     notes: Option<WidgetId>,
     problem: Option<WidgetId>,
     shows: Option<Held>,
+    note: Option<String>,
     typed: HashSet<Field>,
 }
 
@@ -901,9 +902,15 @@ impl TasksView {
         let selected = self
             .selected_task()
             .map(|(found, task)| (found, task.clone()));
+        let note = selected
+            .as_ref()
+            .and_then(|(found, task)| self.note(*found, task));
         if let Some((found, task)) = &selected
             && self.inspector.form.is_some()
             && self.inspector.shows == self.selected
+            && (self.inspector.note == note
+                || self.settle_at.is_some()
+                || !self.inspector.typed.is_empty())
         {
             let values = self.values(*found, task);
             self.fill(&values);
@@ -920,8 +927,21 @@ impl TasksView {
             return;
         };
         let values = self.values(found, &task);
+        let form = self.inspector_form(&values, note.as_deref());
+        if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host) {
+            let id = match old {
+                Some(old) => host.replace(old, form),
+                None => Some(host.insert(form, Rect::default())),
+            };
+            self.inspector.form = id;
+        }
+        self.inspector.shows = Held::of(&self.library, found);
+        self.inspector.note = note;
+    }
+
+    fn note(&self, found: Found, task: &TaskObject) -> Option<String> {
         let info = &self.library.lists[found.list].info;
-        let note = match (task.read_only, info.read_only) {
+        match (task.read_only, info.read_only) {
             (true, _) => Some(tr!(
                 "This task belongs to an event, so it is changed in Calendar."
             )),
@@ -934,16 +954,7 @@ impl TasksView {
                 list = list_name(&self.library, info)
             )),
             (false, false) => None,
-        };
-        let form = self.inspector_form(&values, note.as_deref());
-        if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host) {
-            let id = match old {
-                Some(old) => host.replace(old, form),
-                None => Some(host.insert(form, Rect::default())),
-            };
-            self.inspector.form = id;
         }
-        self.inspector.shows = Held::of(&self.library, found);
     }
 
     /// What the inspector shows of a task.
@@ -1585,7 +1596,9 @@ impl TasksView {
         for (at, place) in changed {
             if let Some(mut task) = self.library.task(at).cloned() {
                 task.todo.order = Some(place);
-                self.library.put(at.list, task);
+                if self.library.put(at.list, task).is_none() {
+                    tracing::warn!("cannot keep where a task was put");
+                }
             }
         }
         self.library.write_held();
@@ -1713,8 +1726,10 @@ impl TasksView {
         self.remember_step(step);
         self.library.hold();
         for uid in &uids {
-            if let Some(at) = self.library.find(&held.list, uid) {
-                self.library.move_task(at, list);
+            if let Some(at) = self.library.find(&held.list, uid)
+                && self.library.move_task(at, list).is_none()
+            {
+                tracing::warn!("cannot move a task to another list");
             }
         }
         if let Some(mut task) = self
@@ -1724,7 +1739,9 @@ impl TasksView {
             .filter(|task| task.todo.parent.is_some())
         {
             task.todo.parent = None;
-            self.library.put(list, task);
+            if self.library.put(list, task).is_none() {
+                tracing::warn!("cannot take the moved task out of its parent");
+            }
         }
         self.library.write_held();
         self.selected = Some(Held {

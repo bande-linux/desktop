@@ -601,10 +601,7 @@ impl MailView {
 
     pub(crate) fn empty_list_text(&self) -> (String, String) {
         match (self.search.trim(), self.filter) {
-            ("", Filter::All) => (
-                tr!("{mailbox} Is Empty", mailbox = self.title()),
-                self.sync_line(),
-            ),
+            ("", Filter::All) => (tr!("No Messages"), self.sync_line()),
             ("", Filter::Unread) => (tr!("No Unread Messages"), String::new()),
             ("", Filter::Flagged) => (tr!("No Flagged Messages"), String::new()),
             (search, _) => (

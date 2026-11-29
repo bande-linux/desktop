@@ -643,8 +643,8 @@ msgid_plural "{count} unread"
 msgstr[0] "{count} oläst"
 msgstr[1] "{count} olästa"
 
-msgid "{mailbox} Is Empty"
-msgstr "{mailbox} är tom"
+msgid "No Messages"
+msgstr "Inga meddelanden"
 
 msgid "No Unread Messages"
 msgstr "Inga olästa meddelanden"

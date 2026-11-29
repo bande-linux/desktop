@@ -166,6 +166,7 @@ Build-Depends: debhelper-compat (= 14),
  librust-rustix-1+rand-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+stdio-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+system-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
+ librust-rustix-1+termios-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+thread-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+time-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustls-0.23-dev (>= 0.23.46-~~) <!pkg.bande.vendor>,
@@ -242,6 +243,7 @@ Build-Depends: debhelper-compat (= 14),
  librust-vello-cpu-0.3+default-dev (>= 0.3.0-~~) <!pkg.bande.vendor>,
  librust-vello-gpu-0.3-dev (>= 0.3.0-~~) <!pkg.bande.vendor>,
  librust-vello-gpu-0.3+wgpu-dev (>= 0.3.0-~~) <!pkg.bande.vendor>,
+ librust-vte-0.15-dev (>= 0.15.0-~~) <!pkg.bande.vendor>,
  librust-wayland-backend-0.3-dev (>= 0.3.17-~~) <!pkg.bande.vendor>,
  librust-wayland-backend-0.3+default-dev (>= 0.3.17-~~) <!pkg.bande.vendor>,
  librust-wayland-backend-0.3+log-dev (>= 0.3.17-~~) <!pkg.bande.vendor>,
@@ -318,7 +320,8 @@ Build-Depends-Arch: pkgconf,
  gstreamer1.0-plugins-good <!nocheck>,
  gpg <!nocheck>,
  gpg-agent <!nocheck>,
- gpgsm <!nocheck>
+ gpgsm <!nocheck>,
+ bubblewrap <!nocheck>
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 Homepage: https://github.com/bande-linux/desktop
@@ -447,6 +450,7 @@ Depends: ${shlibs:Depends},
  init-system-helpers (>= 1.66),
  systemd,
  ${misc:Depends}
+Recommends: bubblewrap
 Suggests: bande-terminal
 Description: Bande broker for the agents the person adds
  Lets programs the person adds in Settings, under Agents, use what the
@@ -458,6 +462,9 @@ Description: Bande broker for the agents the person adds
  Agent programs connect through bande-mcp, a Model Context Protocol
  server on standard input and output, or through the command line with
  the Agent Skill in /usr/share/bande/skills/bande-desktop.
+ .
+ bande-agent runs an agent in a sandbox, with bubblewrap, that reaches
+ only the broker, the folders it was given and the host its model is on.
 
 Package: bande-power
 Architecture: any

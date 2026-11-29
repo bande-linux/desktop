@@ -8,7 +8,7 @@ use zbus::message::Header;
 
 use crate::agents::Agent;
 use crate::sets::{Level, SETS};
-use crate::{Broker, PATH, folders, locked, log, socket, start};
+use crate::{Broker, PATH, folders, home, locked, log, socket, start};
 
 const MOST_LOGGED: usize = 1000;
 
@@ -108,7 +108,7 @@ impl Agents {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         self.work(&header, move |broker, _| {
-            if sandboxed && !Path::new(start::SANDBOX).exists() {
+            if sandboxed && !start::has_sandbox() {
                 return Err(tr!(
                     "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
                 ));
@@ -120,11 +120,14 @@ impl Agents {
         .await
     }
 
-    /// Stops the agent and forgets its permissions; what it did stays, under its name.
+    /// Stops the agent, forgets its permissions and deletes its private home; what it did stays,
+    /// under its name.
     async fn remove(&self, name: String, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         self.work(&header, move |broker, _| {
-            broker.agent(&name)?;
+            let agent = broker.agent(&name)?;
             broker.stop(&name);
+            start::wait_until_ended(&broker.session, &agent)?;
+            home::forget(&agent.token)?;
             locked(&broker.agents).remove(&name)?;
             broker.restart(&name);
             broker.changed();
@@ -252,14 +255,14 @@ impl Agents {
         .await
     }
 
-    /// Makes the socket of one sandboxed run, for `bande-agent run` only. The run ends when its
-    /// caller leaves the bus.
-    #[zbus(out_args("socket", "run", "command", "host", "folders"))]
+    /// Makes the socket of one sandboxed run, for `bande-agent run` only, and names the agent's
+    /// private home. The run ends when its caller leaves the bus.
+    #[zbus(out_args("socket", "run", "command", "host", "folders", "home"))]
     async fn run(
         &self,
         name: String,
         #[zbus(header)] header: Header<'_>,
-    ) -> fdo::Result<(String, String, String, String, Vec<String>)> {
+    ) -> fdo::Result<(String, String, String, String, Vec<String>, String)> {
         let sender = header
             .sender()
             .map(|sender| sender.to_string())
@@ -279,6 +282,7 @@ impl Agents {
                     agent = agent.name
                 ));
             }
+            let home = home::of(&agent.token)?;
             let scope = start::scope_of(process);
             let (run, socket) = socket::listen_for_run(&broker, &agent.name, scope)?;
             if let Err(error) = watch_run(&broker, &sender, &run) {
@@ -298,6 +302,7 @@ impl Agents {
                 agent.command,
                 agent.host,
                 folders,
+                home.to_string_lossy().into_owned(),
             ))
         })
         .await

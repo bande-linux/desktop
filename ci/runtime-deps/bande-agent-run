@@ -1,0 +1,4 @@
+/bin/sh dash required
+/usr/bin/bande-agent bande-agent depends
+/usr/bin/bwrap bubblewrap optional
+/usr/share/zoneinfo/ tzdata optional

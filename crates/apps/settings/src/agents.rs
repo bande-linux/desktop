@@ -19,6 +19,7 @@ use crate::widgets::{Caption, Card, Header, Row, Text, Tone};
 
 const BUS: &str = "org.bande.Agents";
 const SANDBOX: &str = "/usr/bin/bande-agent";
+const BWRAP: &str = "/usr/bin/bwrap";
 const PATH: &str = "/org/bande/Agents";
 const LOGGED: u32 = 200;
 const SHOWN_PER_AGENT: usize = 20;
@@ -131,6 +132,10 @@ fn installed(session: &Connection) -> bool {
         .is_ok_and(|names| names.iter().any(|name| name.as_str() == BUS))
 }
 
+fn can_sandbox() -> bool {
+    Path::new(SANDBOX).exists() && Path::new(BWRAP).exists()
+}
+
 fn read(agents: &Proxy<'_>) -> zbus::Result<(Vec<Agent>, Vec<Logged>)> {
     let listed: String = agents.call("Agents", &())?;
     let logged: String = agents.call("Log", &("", LOGGED))?;
@@ -221,7 +226,7 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
         }
         updates.send(Update::Agents(AgentsState {
             installed: true,
-            sandbox: Path::new(SANDBOX).exists(),
+            sandbox: can_sandbox(),
             ..AgentsState::default()
         }));
         let agents = match Proxy::new(&session, BUS, PATH, BUS) {
@@ -255,7 +260,7 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
             let state = match read(&agents) {
                 Ok((agents, log)) => AgentsState {
                     installed: true,
-                    sandbox: Path::new(SANDBOX).exists(),
+                    sandbox: can_sandbox(),
                     agents,
                     log,
                     said,

@@ -497,6 +497,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-agent-run"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-l10n",
+ "bande-log",
+ "bande-notify",
+ "bande-xdg",
+ "libc",
+ "rustix 1.1.6",
+ "signal-hook",
+ "tempfile",
+ "tracing",
+ "vte",
+ "zbus",
+]
+
+[[package]]
 name = "bande-agentd"
 version = "0.2.0"
 dependencies = [

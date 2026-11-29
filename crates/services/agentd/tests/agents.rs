@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command};
@@ -286,5 +287,21 @@ fn a_person_adds_an_agent_gives_it_notes_and_a_folder_sees_what_it_did_and_undoe
         agent.reader.read_line(&mut line).unwrap(),
         0,
         "Stop closes the agent's connection"
+    );
+
+    let saved: Json =
+        serde_json::from_slice(&fs::read(at("state/bande/agents/agents.json")).unwrap()).unwrap();
+    let token = saved[0]["token"].as_str().unwrap();
+    let kept = at("data/bande/agent-homes").join(token);
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(kept.join("key"), "secret").unwrap();
+    let cache = kept.join("go/pkg/mod");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("module"), "kept").unwrap();
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o555)).unwrap();
+    ask(&agents, "Remove", &("Organiser",));
+    assert!(
+        !kept.exists(),
+        "a new agent of the same name gets a home of its own"
     );
 }

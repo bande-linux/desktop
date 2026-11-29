@@ -202,7 +202,7 @@ impl MusicApp {
         }
     }
 
-    fn shelf<'a>(cx: &'a mut Cx<Self>, window: Option<WindowId>) -> Option<&'a mut Shelf> {
+    fn shelf(cx: &mut Cx<Self>, window: Option<WindowId>) -> Option<&mut Shelf> {
         let window = window.or_else(|| cx.focused())?;
         let (shown, shelf) = cx.window(window)?;
         shown.request_redraw();
@@ -274,7 +274,7 @@ impl Program for MusicApp {
                 Entry::submenu(
                     &tr!("Playback"),
                     vec![
-                        item(toggle, TOGGLE, "Ctrl+P", loaded),
+                        item(toggle, TOGGLE, "Space", loaded),
                         item(text!("Next"), NEXT, "Ctrl+Right", queue),
                         item(text!("Previous"), PREVIOUS, "Ctrl+Left", queue),
                     ],
@@ -315,7 +315,10 @@ impl Program for MusicApp {
 
     fn open(&mut self, cx: &mut Cx<Self>, arguments: Vec<String>, _directory: &Path) {
         let mut shown = false;
-        for argument in arguments.iter().filter(|argument| !argument.starts_with("--")) {
+        for argument in arguments
+            .iter()
+            .filter(|argument| !argument.starts_with("--"))
+        {
             shown |= self.play_argument(cx, argument);
         }
         if shown {

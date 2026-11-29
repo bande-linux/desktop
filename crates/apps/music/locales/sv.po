@@ -7,14 +7,166 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Music"
-msgstr "Mall"
+msgid "Song"
+msgstr "Låt"
 
-msgid "Hello from a Bande app"
-msgstr "Hej från en Bande-app"
+msgid "Album"
+msgstr "Album"
+
+msgid "Artist"
+msgstr "Artist"
+
+msgid "Playlist"
+msgstr "Spellista"
+
+msgid "Find Songs"
+msgstr "Sök låtar"
+
+msgid "Find Albums"
+msgstr "Sök album"
+
+msgid "Find Artists"
+msgstr "Sök artister"
+
+msgid "Find Playlists"
+msgstr "Sök spellistor"
+
+msgid "Play Music"
+msgstr "Spela musik"
+
+msgid "play {album}"
+msgstr "spela {album}"
+
+msgid "Add to Queue"
+msgstr "Lägg till i kön"
+
+msgid "New Playlist"
+msgstr "Ny spellista"
+
+msgid "Change Playlist"
+msgstr "Ändra spellista"
+
+msgid "Music"
+msgstr "Musik"
+
+msgid "{title} — {artist}"
+msgstr "{title} – {artist}"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Play"
+msgstr "Spela"
+
+msgid "Songs"
+msgstr "Låtar"
+
+msgid "Albums"
+msgstr "Album"
+
+msgid "Artists"
+msgstr "Artister"
+
+msgid "Playlists"
+msgstr "Spellistor"
+
+msgid "File"
+msgstr "Arkiv"
 
 msgid "New Window"
 msgstr "Nytt fönster"
 
-msgid "File"
-msgstr "Arkiv"
+msgid "Find"
+msgstr "Sök"
+
+msgid "Playback"
+msgstr "Uppspelning"
+
+msgid "Next"
+msgstr "Nästa"
+
+msgid "Previous"
+msgstr "Föregående"
+
+msgid "View"
+msgstr "Visa"
+
+msgid "There is no such song, album, artist or playlist"
+msgstr "Det finns ingen sådan låt, album, artist eller spellista"
+
+msgid "The playlist was changed by something else"
+msgstr "Spellistan ändrades av något annat"
+
+msgid "The playlist could not be saved: {error}"
+msgstr "Spellistan kunde inte sparas: {error}"
+
+msgid "one line that is not empty"
+msgstr "en rad som inte är tom"
+
+msgid "Music could not start or is quitting. Try again in a moment."
+msgstr "Musik kunde inte starta eller håller på att avslutas. Försök igen om en stund."
+
+msgid "{count} song"
+msgid_plural "{count} songs"
+msgstr[0] "{count} låt"
+msgstr[1] "{count} låtar"
+
+msgid "songs, an album, an artist or a playlist"
+msgstr "låtar, ett album, en artist eller en spellista"
+
+msgid "Play {songs}"
+msgstr "Spela {songs}"
+
+msgid "Play the album {album}"
+msgstr "Spela albumet {album}"
+
+msgid "Play {artist}"
+msgstr "Spela {artist}"
+
+msgid "Play the playlist {playlist}"
+msgstr "Spela spellistan {playlist}"
+
+msgid "There is nothing to play"
+msgstr "Det finns inget att spela"
+
+msgid "Add {songs} to the queue"
+msgstr "Lägg till {songs} i kön"
+
+msgid "Put back the queue of {songs}"
+msgstr "Återställ kön med {songs}"
+
+msgid "Nothing new may be made here"
+msgstr "Inget nytt får skapas här"
+
+msgid "New playlist {name}"
+msgstr "Ny spellista {name}"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "Added"
+msgstr "Tillagda"
+
+msgid "Taken out"
+msgstr "Borttagna"
+
+msgid "Change the playlist {name}"
+msgstr "Ändra spellistan {name}"
+
+msgid "Put back a playlist"
+msgstr "Återställ en spellista"
+
+msgid "Library"
+msgstr "Bibliotek"
+
+msgid "Search"
+msgstr "Sök"
+
+msgid "Nothing is playing"
+msgstr "Inget spelas"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Length"
+msgstr "Längd"

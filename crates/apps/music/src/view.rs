@@ -7,8 +7,8 @@ use bande_app::View;
 use bande_l10n::tr;
 use bande_search::fold;
 use bande_toolkit::ui::{
-    BUTTON_HEIGHT, Button, Cell, Column, Context, Event, FreeLayout, Key, Label, Row,
-    SearchField, TEXT_FIELD_HEIGHT, Table, Ui, Widget, WidgetId,
+    BUTTON_HEIGHT, Button, Cell, Column, Context, Event, FreeLayout, Key, Label, Row, SearchField,
+    TEXT_FIELD_HEIGHT, Table, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{Appearance, Rect, Scene, TextSystem, Window, WindowEvent};
 
@@ -263,25 +263,39 @@ impl Shelf {
         self.shown = shown;
         let songs = || {
             vec![
-                Column::new(&tr!("Title"), TITLE_WIDTH).flexible().unsortable(),
+                Column::new(&tr!("Title"), TITLE_WIDTH)
+                    .flexible()
+                    .unsortable(),
                 Column::new(&tr!("Artist"), ARTIST_WIDTH).unsortable(),
                 Column::new(&tr!("Album"), ALBUM_WIDTH).unsortable(),
-                Column::new(&tr!("Length"), LENGTH_WIDTH).numeric().unsortable(),
+                Column::new(&tr!("Length"), LENGTH_WIDTH)
+                    .numeric()
+                    .unsortable(),
             ]
         };
-        let count = || Column::new(&tr!("Songs"), COUNT_WIDTH).numeric().unsortable();
+        let count = || {
+            Column::new(&tr!("Songs"), COUNT_WIDTH)
+                .numeric()
+                .unsortable()
+        };
         let columns = match &self.shown {
             Shown::Section(Section::Albums) => vec![
-                Column::new(&tr!("Album"), TITLE_WIDTH).flexible().unsortable(),
+                Column::new(&tr!("Album"), TITLE_WIDTH)
+                    .flexible()
+                    .unsortable(),
                 Column::new(&tr!("Artist"), ARTIST_WIDTH).unsortable(),
                 count(),
             ],
             Shown::Section(Section::Artists) => vec![
-                Column::new(&tr!("Artist"), TITLE_WIDTH).flexible().unsortable(),
+                Column::new(&tr!("Artist"), TITLE_WIDTH)
+                    .flexible()
+                    .unsortable(),
                 count(),
             ],
             Shown::Section(Section::Playlists) => vec![
-                Column::new(&tr!("Playlist"), TITLE_WIDTH).flexible().unsortable(),
+                Column::new(&tr!("Playlist"), TITLE_WIDTH)
+                    .flexible()
+                    .unsortable(),
                 count(),
             ],
             _ => songs(),
@@ -343,7 +357,8 @@ impl Shelf {
                 }
                 true => {}
                 false => {
-                    let kept: Vec<usize> = selected.into_iter().filter(|row| *row < count).collect();
+                    let kept: Vec<usize> =
+                        selected.into_iter().filter(|row| *row < count).collect();
                     table.select_rows(&kept);
                 }
             }

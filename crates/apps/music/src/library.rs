@@ -105,10 +105,8 @@ pub fn new_token() -> io::Result<String> {
     let mut bytes = [0u8; TOKEN_BYTES];
     let mut filled = 0;
     while filled < bytes.len() {
-        filled += rustix::rand::getrandom(
-            &mut bytes[filled..],
-            rustix::rand::GetRandomFlags::empty(),
-        )?;
+        filled +=
+            rustix::rand::getrandom(&mut bytes[filled..], rustix::rand::GetRandomFlags::empty())?;
     }
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
@@ -215,10 +213,7 @@ impl Library {
         for (index, track) in tracks.iter().enumerate() {
             let artist = track.album_artist().map(str::to_owned);
             if let Some(name) = &track.tags.album {
-                let key = (
-                    fold(artist.as_deref().unwrap_or_default()),
-                    fold(name),
-                );
+                let key = (fold(artist.as_deref().unwrap_or_default()), fold(name));
                 albums
                     .entry(key)
                     .or_insert_with(|| Album {
@@ -385,9 +380,7 @@ pub fn read_playlist(file: &Path, text: &str) -> (String, Vec<PathBuf>) {
         if let Some(named) = line.strip_prefix(PLAYLIST_NAME) {
             name = Some(named.trim().to_owned()).filter(|named| !named.is_empty());
         } else if !line.is_empty() && !line.starts_with('#') {
-            entries.push(
-                bande_xdg::path_from_file_uri(line).unwrap_or_else(|| folder.join(line)),
-            );
+            entries.push(bande_xdg::path_from_file_uri(line).unwrap_or_else(|| folder.join(line)));
         }
     }
     let name = name.unwrap_or_else(|| {

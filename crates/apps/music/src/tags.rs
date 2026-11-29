@@ -52,7 +52,11 @@ impl Tags {
         );
         fill(
             &mut self.artist,
-            clipped(list.get::<gst::tags::Artist>().as_ref().map(|tag| tag.get())),
+            clipped(
+                list.get::<gst::tags::Artist>()
+                    .as_ref()
+                    .map(|tag| tag.get()),
+            ),
         );
         fill(
             &mut self.album,
@@ -163,7 +167,10 @@ pub fn serve() -> ExitCode {
             Ok(Some((asked, files))) => {
                 let tags = files.first().and_then(read);
                 drop(files);
-                if channel.send(&(asked, tags), &[], SendFlags::empty()).is_err() {
+                if channel
+                    .send(&(asked, tags), &[], SendFlags::empty())
+                    .is_err()
+                {
                     return ExitCode::FAILURE;
                 }
             }

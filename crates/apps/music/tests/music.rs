@@ -122,7 +122,12 @@ impl Home {
 fn arguments(pairs: &[(&str, Value<'static>)]) -> Dict {
     pairs
         .iter()
-        .map(|(name, value)| ((*name).to_owned(), value.try_clone().unwrap().try_into().unwrap()))
+        .map(|(name, value)| {
+            (
+                (*name).to_owned(),
+                value.try_clone().unwrap().try_into().unwrap(),
+            )
+        })
         .collect()
 }
 
@@ -175,8 +180,22 @@ fn a_new_album_plays_through_intents_and_answers_media_keys() {
     assert!(none.things.is_empty());
 
     let album = home.at("Music/Ada/Night Songs");
-    write_song(&album.join("02 b.wav"), "Second Light", "Ada", "Night Songs", 2, 3);
-    write_song(&album.join("01 a.wav"), "First Light", "Ada", "Night Songs", 1, 3);
+    write_song(
+        &album.join("02 b.wav"),
+        "Second Light",
+        "Ada",
+        "Night Songs",
+        2,
+        3,
+    );
+    write_song(
+        &album.join("01 a.wav"),
+        "First Light",
+        "Ada",
+        "Night Songs",
+        1,
+        3,
+    );
     let found = eventually("the new album is found", || {
         let asked = arguments(&[("text", Value::from("night"))]);
         let page = client.find(NAME, "music.find_album", &asked, "", 10).ok()?;
@@ -194,8 +213,16 @@ fn a_new_album_plays_through_intents_and_answers_media_keys() {
             10,
         )
         .unwrap();
-    let titles: Vec<String> = songs.things.iter().map(|song| text(song, "title")).collect();
-    assert_eq!(titles, ["First Light", "Second Light"], "in the album's order");
+    let titles: Vec<String> = songs
+        .things
+        .iter()
+        .map(|song| text(song, "title"))
+        .collect();
+    assert_eq!(
+        titles,
+        ["First Light", "Second Light"],
+        "in the album's order"
+    );
 
     let prepared = client
         .prepare(

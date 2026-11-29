@@ -74,8 +74,13 @@ fn covered<T: Referent>(limits: &Limits, reference: &Ref<T>) -> bool {
 }
 
 fn words(text: Option<&Text<256>>) -> Vec<String> {
-    text.map(|text| fold(&text.0).split_whitespace().map(str::to_owned).collect())
-        .unwrap_or_default()
+    text.map(|text| {
+        fold(&text.0)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn has_words(text: &str, words: &[String]) -> bool {
@@ -346,11 +351,7 @@ impl Describe<Track> for Music {
     }
 }
 
-fn found<T, I>(
-    things: I,
-    limits: &Limits,
-    words: &[String],
-) -> Found<T>
+fn found<T, I>(things: I, limits: &Limits, words: &[String]) -> Found<T>
 where
     T: Referent,
     I: Iterator<Item = (String, String)>,
@@ -371,7 +372,11 @@ impl Find<Music> for FindAlbum {
     fn find(self, music: &Music, limits: &Limits) -> Result<Found<Album>, Refusal> {
         let library = music.library();
         let albums = library.albums.iter().map(|album| {
-            let text = format!("{} {}", album.name, album.artist.as_deref().unwrap_or_default());
+            let text = format!(
+                "{} {}",
+                album.name,
+                album.artist.as_deref().unwrap_or_default()
+            );
             (album.token.clone(), text)
         });
         Ok(found(albums, limits, &words(self.text.as_ref())))
@@ -517,8 +522,15 @@ impl Perform<Music> for Start {
                 .then(|| library.playlist(playlist.token()))
                 .flatten()
                 .ok_or_else(gone)?;
-            let summary = tr!("Play the playlist {playlist}", playlist = found.name.clone());
-            (library.playlist_tracks(found), summary, Some(playlist.as_str()))
+            let summary = tr!(
+                "Play the playlist {playlist}",
+                playlist = found.name.clone()
+            );
+            (
+                library.playlist_tracks(found),
+                summary,
+                Some(playlist.as_str()),
+            )
         } else {
             return Err(gone());
         };
@@ -531,7 +543,11 @@ impl Perform<Music> for Start {
         }
         Ok(Plan {
             effects: vec![Effect::Change],
-            rows: vec![Row::new(RowKind::Count, tr!("Songs"), queue.len().to_string())],
+            rows: vec![Row::new(
+                RowKind::Count,
+                tr!("Songs"),
+                queue.len().to_string(),
+            )],
             summary,
             references: reference.map(str::to_owned).into_iter().collect(),
             prepared: queue,
@@ -554,7 +570,11 @@ impl Perform<Music> for Append {
         Ok(Plan {
             effects: vec![Effect::Change],
             summary: tr!("Add {songs} to the queue", songs = songs(queue.len())),
-            rows: vec![Row::new(RowKind::Count, tr!("Songs"), queue.len().to_string())],
+            rows: vec![Row::new(
+                RowKind::Count,
+                tr!("Songs"),
+                queue.len().to_string(),
+            )],
             references: Vec::new(),
             prepared: queue,
         })
@@ -582,15 +602,16 @@ impl Perform<Music> for PutBackQueue {
             .filter(|track| covered(limits, *track))
             .filter_map(|track| library.track(track.token()))
             .collect();
-        let at = self
-            .at
-            .and_then(|at| usize::try_from(at).ok())
-            .unwrap_or(0);
+        let at = self.at.and_then(|at| usize::try_from(at).ok()).unwrap_or(0);
         let queue = queued(&library, &indices);
         Ok(Plan {
             effects: vec![Effect::Change],
             summary: tr!("Put back the queue of {songs}", songs = songs(queue.len())),
-            rows: vec![Row::new(RowKind::Count, tr!("Songs"), queue.len().to_string())],
+            rows: vec![Row::new(
+                RowKind::Count,
+                tr!("Songs"),
+                queue.len().to_string(),
+            )],
             references: Vec::new(),
             prepared: (queue, at),
         })
@@ -631,7 +652,11 @@ fn write(written: Written, music: &Music, job: &Job) -> Result<Done<Playlist>, R
         .catalog()
         .write_playlist(Some(&written.token), &written.name, &written.entries)
         .map_err(|error| unsaved(&error))?;
-    let playlist = music.describe(&reference, &Wanted::of(&["name", "count"]), &Limits::default())?;
+    let playlist = music.describe(
+        &reference,
+        &Wanted::of(&["name", "count"]),
+        &Limits::default(),
+    )?;
     Ok(Done::undone_by(playlist, undo))
 }
 
@@ -711,10 +736,18 @@ impl Perform<Music> for UpdatePlaylist {
         entries.extend(added.iter().cloned());
         let mut rows = vec![Row::new(RowKind::Text, tr!("Name"), name.clone())];
         if !added.is_empty() {
-            rows.push(Row::new(RowKind::Count, tr!("Added"), added.len().to_string()));
+            rows.push(Row::new(
+                RowKind::Count,
+                tr!("Added"),
+                added.len().to_string(),
+            ));
         }
         if taken_out > 0 {
-            rows.push(Row::new(RowKind::Count, tr!("Taken out"), taken_out.to_string()));
+            rows.push(Row::new(
+                RowKind::Count,
+                tr!("Taken out"),
+                taken_out.to_string(),
+            ));
         }
         Ok(Plan {
             effects: vec![Effect::Change],

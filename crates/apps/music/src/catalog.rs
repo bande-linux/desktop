@@ -173,8 +173,7 @@ impl Catalog {
         entries: &[PathBuf],
     ) -> io::Result<String> {
         let folder = playlists_folder().ok_or(io::ErrorKind::NotFound)?;
-        let (token, file) = match token.and_then(|token| self.library().playlist(token).cloned())
-        {
+        let (token, file) = match token.and_then(|token| self.library().playlist(token).cloned()) {
             Some(playlist) => (playlist.token, playlist.file),
             None => {
                 let token = match token {
@@ -200,8 +199,9 @@ impl Catalog {
             .map(|playlist| playlist.file.clone())
             .unwrap_or_else(|| folder.join(format!("{token}.{PLAYLIST_EXTENSION}")));
         let done = match text {
-            Some(text) => fs::create_dir_all(&folder)
-                .and_then(|()| bande_xdg::replace_file(&file, text)),
+            Some(text) => {
+                fs::create_dir_all(&folder).and_then(|()| bande_xdg::replace_file(&file, text))
+            }
             None => match fs::remove_file(&file) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
                 removed => removed,
@@ -222,10 +222,9 @@ impl Catalog {
             .into_iter()
             .map(|read| (read.path.clone(), read))
             .collect();
-        let mut reader = Reader::default();
         let mut first = true;
         loop {
-            self.scan(&mut cache, &mut reader, watch.as_ref(), first);
+            self.scan(&mut cache, watch.as_ref(), first);
             if first {
                 self.settle();
                 first = false;
@@ -237,13 +236,7 @@ impl Catalog {
         }
     }
 
-    fn scan(
-        &self,
-        cache: &mut HashMap<String, Read>,
-        reader: &mut Reader,
-        watch: Option<&FolderWatch>,
-        first: bool,
-    ) {
+    fn scan(&self, cache: &mut HashMap<String, Read>, watch: Option<&FolderWatch>, first: bool) {
         let Some(folder) = music_folder() else {
             return self.publish(PathBuf::new(), Vec::new());
         };
@@ -267,6 +260,7 @@ impl Catalog {
                 .collect();
             self.publish(folder.clone(), cached);
         }
+        let mut reader = Reader::default();
         let mut fresh = 0;
         let mut read = Vec::with_capacity(found.len());
         for file in &found {

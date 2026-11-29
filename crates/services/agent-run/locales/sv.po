@@ -1,0 +1,47 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "“{host}” is not a host. Type the host its model is on, such as localhost:11434."
+msgstr "”{host}” är ingen värd. Skriv värden som dess modell finns på, till exempel localhost:11434."
+
+msgid "{host} is an address. Type the name of the host its model is on, or localhost for this computer."
+msgstr "{host} är en adress. Skriv namnet på värden som dess modell finns på, eller localhost för den här datorn."
+
+msgid "The agent cannot be started: {error}"
+msgstr "Agenten kan inte startas: {error}"
+
+msgid "{agent} is sending to {host}"
+msgstr "{agent} skickar till {host}"
+
+msgid "What {agent} reads goes to {host}, under whichever account its program uses."
+msgstr "Det {agent} läser går till {host}, under det konto som dess program använder."
+
+msgid "Agents"
+msgstr "Agenter"
+
+msgid "Your home folder is not known."
+msgstr "Din hemmapp är okänd."
+
+msgid "The agent’s home cannot be made: {error}"
+msgstr "Agentens hemmapp kan inte skapas: {error}"
+
+msgid "XDG_RUNTIME_DIR is not set."
+msgstr "XDG_RUNTIME_DIR är inte satt."
+
+msgid "Usage: bande-agent run <name>"
+msgstr "Användning: bande-agent run <namn>"
+
+msgid "The sandbox cannot be made: {error}"
+msgstr "Sandlådan kan inte skapas: {error}"
+
+msgid "{folder} is no longer the folder the agent was given. Give it again in Settings."
+msgstr "{folder} är inte längre mappen som agenten fick. Ge den igen i Inställningar."
+
+msgid "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
+msgstr "Agenter behöver bubblewrap för att köras i en sandlåda. Installera paketet bubblewrap."

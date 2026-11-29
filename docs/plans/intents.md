@@ -11,9 +11,10 @@ by itself.
 | `bande-intents`, its harness, the settings owner, command line, rows in Search, Activity | built |
 | Broker, Settings ▸ Agents, the agents' log in Activity | built; not yet: Stop and `undo` with a job cancelling the owners' jobs (`Client` gives no job to cancel), the status item, a choice of how long the log is kept, stems and synonyms in `intents`, pictures in `get`, `today` and `tomorrow`; Stop This Agent is told from a Deny by the prompt's sentence until `bande-intents` names the answer |
 | MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built; checked with scripted clients only, not with real agent programs |
-| Sandbox, routines | not built |
+| Sandbox `bande-agent run` with its proxy and terminal filter | built; not yet run against the real broker with the package installed |
+| Routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session, processes, network, media, notifications, clipboard and documents in Text Editor |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session, processes, network, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
 | Apps that serve without a window | Notes, Calendar, Contacts, Mail, Clock and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
 | Undo of event creation, history of a note | not built |
@@ -99,10 +100,9 @@ is only added to; a change that breaks a user waits for a wave where the package
 
 | Id | Work | Needs | Owns | Debian package | Done when | Size |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| C5 | Sandbox `bande-agent run` and its network proxy | nothing | `crates/services/agent-run` | `bande-agent` | escape tests (session and system bus, Wayland, accessibility, keyring, CUPS, PipeWire, devices, processes, paths, links, network, an OSC 52 write) fail closed | L |
 | C7 | Providers, when an application wants it | nothing | `crates/services/intents-providers` | `bande-intents-providers` | two unrelated applications serve `documents` with no line about either in Bande | L |
 | C8 | Events, timed plans, routines; keys; tiles; Settings ▸ Routines |  | `crates/services/routines`, `crates/libs/intents`, its page in `crates/apps/settings`, `crates/shell/quick-settings` | `bande-routines` | "back up every Friday" and a key for "new note" work with no agent installed | L |
-| C9 | Mandates | C5, C8 | `crates/services/agentd/src/mandates` | `bande-agent` | a hostile message gets nothing but its own thread | M |
+| C9 | Mandates | C8 | `crates/services/agentd/src/mandates` | `bande-agent` | a hostile message gets nothing but its own thread | M |
 
 ### Domains
 
@@ -119,7 +119,7 @@ Search or a menu use it.
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
 | D10 | `software` |  | `crates/apps/software` | M |
 | D13 | `devices`, `print`, `scanners` |  | `crates/libs/intents-devices`, its part of `crates/apps/settings` | M |
-| D15 | `backups` | | `crates/libs/intents-backups` | M |
+| D15 | `backups.find_version` and `restore`: the backup service lists one file's versions without mounting, and stops a run without ejecting the disk | | `crates/libs/intents-backups`, `crates/services/backup` | S |
 | D17 | `users`, `reports` |  | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
 | D19 | `sharing`, `screen` | D17 | `crates/services/screen-sharing`, `crates/shell/screenshot`, its part of `crates/apps/settings` | M |
@@ -153,7 +153,7 @@ mail. An agent that reads, shows and changes needs no prompt.
 
 | Wave | At once | Then |
 | :--- | :--- | :--- |
-| 3 | C5; A2 | gate 2 |
+| 3 | A2 | gate 2 |
 | 4 | D15; D18; A4; A6; A7; A11a | |
 | 5 | A9; D9; D10; D13; D20; D22; C8; A3; A11b | |
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |

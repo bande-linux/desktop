@@ -131,7 +131,10 @@ impl Broker {
 impl Connection {
     /// What stops the call that waits on this connection; the broker keeps any job it began.
     pub fn stopper(&self) -> Option<UnixStream> {
-        self.stream.try_clone().ok()
+        self.stream
+            .try_clone()
+            .inspect_err(|error| tracing::warn!("a call cannot be cancelled: {error}"))
+            .ok()
     }
 
     fn exchange(&mut self, line: &Json) -> Result<Json, Json> {

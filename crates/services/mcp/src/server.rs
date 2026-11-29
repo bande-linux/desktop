@@ -86,20 +86,23 @@ impl Server {
     }
 
     fn call(&self, id: &Json, params: &Json) {
+        let key = id.to_string();
+        let invalid = |message: String| {
+            locked(&self.waiting).remove(&key);
+            self.error(id, INVALID_PARAMS, message);
+        };
         let Some(name) = params["name"].as_str() else {
-            self.error(id, INVALID_PARAMS, tr!("Name the tool to call"));
+            invalid(tr!("Name the tool to call"));
             return;
         };
         let arguments = match &params["arguments"] {
             Json::Null => json!({}),
             Json::Object(_) => params["arguments"].clone(),
             _ => {
-                self.error(id, INVALID_PARAMS, tr!("The arguments are an object"));
+                invalid(tr!("The arguments are an object"));
                 return;
             }
         };
-        let key = id.to_string();
-        locked(&self.waiting).insert(key.clone(), None);
         let answered = self.broker.connect().and_then(|mut connection| {
             match locked(&self.waiting).get_mut(&key) {
                 Some(stopper) => *stopper = connection.stopper(),
@@ -146,7 +149,19 @@ impl Server {
             );
             return None;
         }
-        let method = message["method"].as_str()?.to_owned();
+        let Some(method) = message["method"].as_str().map(str::to_owned) else {
+            if let Some(id) = message.get("id")
+                && message.get("result").is_none()
+                && message.get("error").is_none()
+            {
+                self.error(
+                    id,
+                    INVALID_REQUEST,
+                    tr!("Each line is one JSON-RPC message"),
+                );
+            }
+            return None;
+        };
         let params = message.get("params").cloned().unwrap_or(json!({}));
         let Some(id) = message.get("id").cloned() else {
             if method == "notifications/cancelled" {
@@ -171,6 +186,10 @@ impl Server {
                 return None;
             }
         };
+        let key = id.to_string();
+        if method == "tools/call" {
+            locked(&self.waiting).insert(key.clone(), None);
+        }
         let server = Arc::clone(self);
         let started = std::thread::Builder::new()
             .name("request".to_owned())
@@ -178,6 +197,7 @@ impl Server {
         match started {
             Ok(handle) => Some(handle),
             Err(error) => {
+                locked(&self.waiting).remove(&key);
                 tracing::warn!("cannot answer a request: {error}");
                 None
             }

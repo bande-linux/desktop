@@ -96,10 +96,14 @@ impl Client {
                 file = path.display().to_string()
             ))
         };
-        let said: Json = fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .ok_or_else(|| broken(&path))?;
+        let bytes = fs::read(&path).map_err(|error| {
+            Refusal::failed(tr!(
+                "{file} cannot be read: {error}",
+                file = path.display().to_string(),
+                error = error
+            ))
+        })?;
+        let said: Json = serde_json::from_slice(&bytes).map_err(|_| broken(&path))?;
         let (Some(command), Some(config), Some(key)) = (
             said["command"].as_str(),
             said["config"].as_str(),
@@ -159,7 +163,7 @@ impl Client {
 
     /// Shows the change and writes it after a yes.
     fn offer(&self, name: &str) -> Result<String, Refusal> {
-        let config = self.configured(name)?;
+        self.configured(name)?;
         let file = self.config.display().to_string();
         let entry = json!({ SERVER: server(name) });
         let mut out = io::stdout();
@@ -183,7 +187,7 @@ impl Client {
         if answer != "y" && answer != tr!(context = "the answer yes", "y") {
             return Ok(tr!("{file} was left as it was.", file = file));
         }
-        let contents = format!("{config:#}\n");
+        let contents = format!("{:#}\n", self.configured(name)?);
         if let Some(folder) = self.config.parent() {
             fs::create_dir_all(folder).map_err(|error| Refusal::failed(error.to_string()))?;
         }
@@ -262,7 +266,16 @@ fn add(
     .join("\n");
     if let Some(client) = client {
         text.push('\n');
-        text.push_str(&client.offer(&name)?);
+        match client.offer(&name) {
+            Ok(offered) => text.push_str(&offered),
+            Err(refusal) => {
+                text.push_str(&refusal.message);
+                return Err(Refusal {
+                    message: text,
+                    ..refusal
+                });
+            }
+        }
     }
     Ok(text)
 }
@@ -337,6 +350,20 @@ impl Session {
             _ => Ok(said),
         }
     }
+
+    fn finished(&mut self, tool: &str, arguments: Json) -> Result<Json, Refusal> {
+        let mut said = self.call(tool, arguments)?;
+        loop {
+            let Some(job) = said["job"]
+                .as_str()
+                .filter(|_| said["state"].is_string())
+                .map(str::to_owned)
+            else {
+                return Ok(said);
+            };
+            said = self.call("job", json!({ "job": job }))?;
+        }
+    }
 }
 
 impl Drop for Session {
@@ -385,7 +412,7 @@ fn test(name: &str) -> Result<String, Refusal> {
             .map(|kind| kind["things"].as_array().map_or(0, Vec::len))
             .sum();
         done.push(tr!("Found: {count}", count = things.to_string()));
-        let made = session.call(
+        let made = session.finished(
             "run",
             json!({ "intent": "notes.create", "arguments": {
                 "title": tr!("Test of {agent}", agent = name),
@@ -394,7 +421,7 @@ fn test(name: &str) -> Result<String, Refusal> {
         )?;
         let receipt = made["receipt"].as_str().unwrap_or_default().to_owned();
         done.push(made["summary"].as_str().unwrap_or_default().to_owned());
-        let undone = session.call("undo", json!({ "receipt": receipt }))?;
+        let undone = session.finished("undo", json!({ "receipt": receipt }))?;
         done.push(undone["summary"].as_str().unwrap_or_default().to_owned());
         Ok(())
     })();

@@ -73,6 +73,9 @@ msgstr "”{folder}” kan inte ges: dolda mappar och det som finns i dem visas 
 msgid "Choose a folder inside your home folder."
 msgstr "Välj en mapp i din hemmapp."
 
+msgid "The agent’s home cannot be removed: {error}"
+msgstr "Agentens hemmapp kan inte tas bort: {error}"
+
 msgid "{agent} was stopped. Start it again in Settings."
 msgstr "{agent} stoppades. Starta den igen i Inställningar."
 

@@ -19,6 +19,7 @@ use crate::widgets::{Caption, Card, Header, Row, Text, Tone};
 
 const BUS: &str = "org.bande.Agents";
 const SANDBOX: &str = "/usr/bin/bande-agent";
+const BWRAP: &str = "/usr/bin/bwrap";
 const PATH: &str = "/org/bande/Agents";
 const LOGGED: u32 = 200;
 const SHOWN_PER_AGENT: usize = 20;
@@ -221,7 +222,7 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
         }
         updates.send(Update::Agents(AgentsState {
             installed: true,
-            sandbox: Path::new(SANDBOX).exists(),
+            sandbox: Path::new(SANDBOX).exists() && Path::new(BWRAP).exists(),
             ..AgentsState::default()
         }));
         let agents = match Proxy::new(&session, BUS, PATH, BUS) {
@@ -255,7 +256,7 @@ pub fn follow_agents(session: &Connection, updates: Updates) -> Sender<AgentsCom
             let state = match read(&agents) {
                 Ok((agents, log)) => AgentsState {
                     installed: true,
-                    sandbox: Path::new(SANDBOX).exists(),
+                    sandbox: Path::new(SANDBOX).exists() && Path::new(BWRAP).exists(),
                     agents,
                     log,
                     said,

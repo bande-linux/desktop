@@ -10,6 +10,7 @@ use crate::{Broker, Run};
 
 const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
 pub(crate) const SANDBOX: &str = "/usr/bin/bande-agent";
+const BWRAP: &str = "/usr/bin/bwrap";
 const TERMINAL: &str = "/usr/bin/bande-terminal";
 const SHELL: &str = "/bin/sh";
 const SCOPE_PREFIX: &str = "bande-agent-";
@@ -63,9 +64,14 @@ pub fn end_run(session: &Connection, run: &Run) {
     }
 }
 
+/// Whether this computer can run agents in a sandbox: `bande-agent` and the bubblewrap it uses.
+pub fn has_sandbox() -> bool {
+    Path::new(SANDBOX).exists() && Path::new(BWRAP).exists()
+}
+
 fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
     match agent.sandboxed {
-        true if Path::new(SANDBOX).exists() => Ok(vec![
+        true if has_sandbox() => Ok(vec![
             SANDBOX.to_owned(),
             "run".to_owned(),
             agent.name.clone(),

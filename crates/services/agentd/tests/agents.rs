@@ -275,4 +275,13 @@ fn a_person_adds_an_agent_gives_it_notes_and_a_folder_sees_what_it_did_and_undoe
         0,
         "Stop closes the agent's connection"
     );
+
+    let kept = at("data/bande/agent-homes/Organiser");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(kept.join("key"), "secret").unwrap();
+    ask(&agents, "Remove", &("Organiser",));
+    assert!(
+        !kept.exists(),
+        "a new agent of the same name gets a home of its own"
+    );
 }

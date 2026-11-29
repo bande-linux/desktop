@@ -22,11 +22,10 @@ pub use sandbox::{HELPER, Sandbox};
 
 const BROKER: &str = "org.bande.Agents";
 const BROKER_PATH: &str = "/org/bande/Agents";
-const HOMES: &str = "bande/agent-homes";
 const RUNS: &str = "bande";
 const ICON: &str = "network-transmit-symbolic";
 
-type Run = (String, String, String, String, Vec<String>);
+type Run = (String, String, String, String, Vec<String>, String);
 
 fn refused(error: zbus::Error) -> String {
     match error {
@@ -36,20 +35,6 @@ fn refused(error: zbus::Error) -> String {
             error = error.to_string()
         ),
     }
-}
-
-fn home_name(agent: &str) -> String {
-    agent
-        .bytes()
-        .enumerate()
-        .map(|(index, byte)| match byte {
-            b'.' if index == 0 => "%2E".to_owned(),
-            byte if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b' ') => {
-                char::from(byte).to_string()
-            }
-            byte => format!("%{byte:02X}"),
-        })
-        .collect()
 }
 
 fn private_folder(folder: &Path) -> std::io::Result<()> {
@@ -91,16 +76,13 @@ fn tell_first_connection(session: &Connection, agent: &str, host: &Host) {
 
 fn run_agent(agent: &str) -> Result<u8, String> {
     let session = bande_bus::session().map_err(refused)?;
-    let (socket, run, command, host, folders): Run = session
+    let (socket, run, command, host, folders, home): Run = session
         .call_method(Some(BROKER), BROKER_PATH, Some(BROKER), "Run", &(agent,))
         .and_then(|reply| reply.body().deserialize())
         .map_err(refused)?;
     let host = Host::parse(&host)?;
     let person_home = std::env::home_dir().ok_or_else(|| tr!("Your home folder is not known."))?;
-    let home = bande_xdg::data_home()
-        .ok_or_else(|| tr!("Your home folder is not known."))?
-        .join(HOMES)
-        .join(home_name(agent));
+    let home = PathBuf::from(home);
     private_folder(&home).map_err(|error| {
         tr!(
             "The agent’s home cannot be made: {error}",
@@ -116,9 +98,7 @@ fn run_agent(agent: &str) -> Result<u8, String> {
         folders: folders.into_iter().map(PathBuf::from).collect(),
         home,
         person_home,
-        run: runtime
-            .join(RUNS)
-            .join(format!("sandbox-{}", home_name(&run))),
+        run: runtime.join(RUNS).join(format!("sandbox-{run}")),
     };
     let (told, agent) = (session.clone(), agent.to_owned());
     let first = move || {

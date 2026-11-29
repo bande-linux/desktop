@@ -4,19 +4,27 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bande_inbox::Outbox;
-use bande_l10n::tr;
 use bande_media::Playback;
 use zbus::blocking::Connection;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.bande_player";
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER_INTERFACE: &str = "org.mpris.MediaPlayer2.Player";
 const PROPERTIES_INTERFACE: &str = "org.freedesktop.DBus.Properties";
-const TRACK_PATH: &str = "/org/bande/Player/Track";
 const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 const SEEK_DRIFT: Duration = Duration::from_millis(1500);
 
+/// Who serves: its MPRIS bus name, its desktop file id, its translated name and the object path of
+/// the track it plays.
+#[derive(Debug, Clone, Copy)]
+pub struct Identity {
+    pub bus_name: &'static str,
+    pub desktop_entry: &'static str,
+    pub name: fn() -> String,
+    pub track_path: &'static str,
+}
+
+/// What another program asked the player to do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Remote {
     Toggle,
@@ -30,6 +38,7 @@ pub enum Remote {
     Quit,
 }
 
+/// What the player plays, as MPRIS shows it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NowPlaying {
     pub playback: Option<Playback>,
@@ -54,7 +63,7 @@ impl NowPlaying {
         }
     }
 
-    fn metadata(&self) -> HashMap<String, OwnedValue> {
+    fn metadata(&self, track_path: &str) -> HashMap<String, OwnedValue> {
         let mut metadata = HashMap::new();
         let mut put = |key: &str, value: Value<'_>| {
             if let Ok(value) = OwnedValue::try_from(value) {
@@ -62,7 +71,7 @@ impl NowPlaying {
             }
         };
         let track = match self.path.is_some() {
-            true => TRACK_PATH,
+            true => track_path,
             false => NO_TRACK,
         };
         if let Ok(track) = ObjectPath::try_from(track) {
@@ -92,6 +101,7 @@ impl NowPlaying {
 
 struct Root {
     remote: Outbox<Remote>,
+    identity: Identity,
 }
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
@@ -121,12 +131,12 @@ impl Root {
 
     #[zbus(property)]
     fn identity(&self) -> String {
-        tr!("Player")
+        (self.identity.name)()
     }
 
     #[zbus(property)]
     fn desktop_entry(&self) -> String {
-        "org.bande.Player".to_owned()
+        self.identity.desktop_entry.to_owned()
     }
 
     #[zbus(property)]
@@ -143,6 +153,7 @@ impl Root {
 struct Player {
     remote: Outbox<Remote>,
     now: Arc<Mutex<NowPlaying>>,
+    track_path: &'static str,
 }
 
 impl Player {
@@ -203,7 +214,7 @@ impl Player {
 
     #[zbus(property)]
     fn metadata(&self) -> HashMap<String, OwnedValue> {
-        self.read(NowPlaying::metadata, HashMap::new())
+        self.read(|now| now.metadata(self.track_path), HashMap::new())
     }
 
     #[zbus(property)]
@@ -257,13 +268,20 @@ impl Player {
     }
 }
 
+/// The player's MPRIS objects on the session bus, under its bus name.
 pub struct Mpris {
     connection: Connection,
     now: Arc<Mutex<NowPlaying>>,
+    track_path: &'static str,
 }
 
 impl Mpris {
-    pub fn serve(connection: Connection, remote: Outbox<Remote>) -> zbus::Result<Self> {
+    /// Serves `identity` on `connection`, sending what others ask to `remote`.
+    pub fn serve(
+        connection: Connection,
+        identity: Identity,
+        remote: Outbox<Remote>,
+    ) -> zbus::Result<Self> {
         let now = Arc::new(Mutex::new(NowPlaying {
             rate: 1.0,
             volume: 1.0,
@@ -275,6 +293,7 @@ impl Mpris {
                 OBJECT_PATH,
                 Root {
                     remote: remote.clone(),
+                    identity,
                 },
             )?;
             server.at(
@@ -282,13 +301,19 @@ impl Mpris {
                 Player {
                     remote,
                     now: Arc::clone(&now),
+                    track_path: identity.track_path,
                 },
             )?;
         }
-        connection.request_name(BUS_NAME)?;
-        Ok(Self { connection, now })
+        connection.request_name(identity.bus_name)?;
+        Ok(Self {
+            connection,
+            now,
+            track_path: identity.track_path,
+        })
     }
 
+    /// Shows what plays now, announcing what changed and a seek.
     pub fn update(&self, playing: Option<NowPlaying>) {
         let playing = playing.unwrap_or_default();
         let Ok(mut now) = self.now.lock() else {
@@ -318,7 +343,7 @@ impl Mpris {
                 }
             };
             put("PlaybackStatus", Value::from(now.status()));
-            put("Metadata", Value::from(now.metadata()));
+            put("Metadata", Value::from(now.metadata(self.track_path)));
             put("Rate", Value::from(now.rate));
             put("Volume", Value::from(now.volume));
             put("CanSeek", Value::from(now.seekable));

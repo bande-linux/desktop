@@ -1,4 +1,3 @@
-mod mpris;
 mod pane;
 mod positions;
 
@@ -13,8 +12,8 @@ use bande_app_menu::Entry;
 use bande_inbox::Inbox;
 use bande_l10n::{Text, text, tr};
 use bande_media::Track;
+use bande_media_mpris::{Identity, Mpris, Remote};
 
-use mpris::{Mpris, Remote};
 use pane::Pane;
 use positions::Positions;
 
@@ -25,6 +24,13 @@ static INFO: Info = Info {
     name: || tr!("Player"),
     keys: Keys::Standard,
     settings: None,
+};
+
+static MPRIS: Identity = Identity {
+    bus_name: "org.mpris.MediaPlayer2.bande_player",
+    desktop_entry: "org.bande.Player",
+    name: || tr!("Player"),
+    track_path: "/org/bande/Player/Track",
 };
 
 const WINDOW_SIZE: (u32, u32) = (720, 480);
@@ -175,7 +181,7 @@ impl Player {
             Ok(inbox) => inbox,
             Err(error) => return tracing::warn!("cannot serve media controls: {error}"),
         };
-        match Mpris::serve(connection, inbox.outbox()) {
+        match Mpris::serve(connection, MPRIS, inbox.outbox()) {
             Ok(mpris) => {
                 self.mpris = Some(mpris);
                 self.remote = Some(inbox);

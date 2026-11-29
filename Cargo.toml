@@ -173,6 +173,7 @@ bande-login = { path = "crates/services/login" }
 bande-lookup = { path = "crates/apps/lookup" }
 bande-mail-core = { path = "crates/libs/mail-core" }
 bande-media = { path = "crates/libs/media" }
+bande-media-mpris = { path = "crates/libs/media-mpris" }
 bande-media-view = { path = "crates/libs/media-view" }
 bande-network = { path = "crates/libs/network" }
 bande-notes = { path = "crates/apps/notes" }

@@ -124,7 +124,7 @@ pub struct Start {
 #[intent(id = "backups.stop", title = text!("Stop Backup"), effects = [Disrupt])]
 pub struct Stop {}
 
-/// The backup service, reached on the system bus for each call.
+/// The backup service, reached on the system bus for each call, and the files owner.
 pub struct Backups {
     connection: Connection,
     seen: Mutex<HashMap<String, Seen>>,
@@ -175,12 +175,12 @@ impl Backups {
     }
 
     fn versions(&self, paths: &[&str]) -> Result<Vec<client::Version>, Refusal> {
-        present()?;
+        let status = set_up()?;
         let system = bande_bus::system()?;
         let proxy = BackupProxy::new(&system)?;
         let mut versions = Vec::new();
         for some in paths.chunks(MOST_PATHS) {
-            versions.extend(proxy.versions(some).map_err(unreached)?);
+            versions.extend(proxy.versions(some).map_err(unread(&status))?);
         }
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         if seen.len() > MOST_SEEN {
@@ -311,15 +311,35 @@ fn set_up() -> Result<Status, Refusal> {
     }
 }
 
+fn away(status: &Status) -> Refusal {
+    Refusal::unavailable(match status.on_network {
+        true => tr!("{disk} can’t be reached", disk = status.disk_name.clone()),
+        false => tr!("{disk} isn’t connected", disk = status.disk_name.clone()),
+    })
+}
+
 fn present() -> Result<Status, Refusal> {
     let status = set_up()?;
-    if status.phase == phase::DISK_AWAY {
-        return Err(Refusal::unavailable(match status.on_network {
-            true => tr!("{disk} can’t be reached", disk = status.disk_name.clone()),
-            false => tr!("{disk} isn’t connected", disk = status.disk_name.clone()),
-        }));
+    match status.phase == phase::DISK_AWAY {
+        true => Err(away(&status)),
+        false => Ok(status),
     }
-    Ok(status)
+}
+
+fn unread(status: &Status) -> impl Fn(zbus::Error) -> Refusal {
+    move |error| {
+        let away_now = match &error {
+            zbus::Error::FDO(error) => matches!(**error, zbus::fdo::Error::FileNotFound(_)),
+            zbus::Error::MethodError(name, _, _) => {
+                name.as_str() == "org.freedesktop.DBus.Error.FileNotFound"
+            }
+            _ => false,
+        };
+        match away_now {
+            true => away(status),
+            false => unreached(error),
+        }
+    }
 }
 
 fn zoned(seconds: i64) -> Option<Zoned> {
@@ -523,6 +543,7 @@ fn restored_name(folder: &OwnedFd) -> Result<(String, OwnedFd), Refusal> {
 }
 
 fn write_restored(restoring: &Restoring, written: &mut Vec<Written>) -> Result<(), Refusal> {
+    let status = set_up()?;
     let system = Builder::system()?.method_timeout(RESTORE_LIMIT).build()?;
     let proxy = BackupProxy::new(&system)?;
     for (file, version) in &restoring.files {
@@ -539,7 +560,7 @@ fn write_restored(restoring: &Restoring, written: &mut Vec<Written>) -> Result<(
         .map_err(failed)?;
         proxy
             .restore(&file.path, &restoring.snapshot, made.as_fd().into())
-            .map_err(unreached)?;
+            .map_err(unread(&status))?;
     }
     Ok(())
 }

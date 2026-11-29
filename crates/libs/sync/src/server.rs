@@ -376,6 +376,13 @@ impl<'a, B: Backend> Server<'a, B> {
         Ok(found)
     }
 
+    pub fn is_ours(&self) -> Result<()> {
+        match self.backend.stat(&format!("{OWN}/id"))? {
+            Some(There::File(_)) => Ok(()),
+            _ => Err(Fault::Away),
+        }
+    }
+
     pub fn digest(&self, path: &str) -> Result<(Digest, Version)> {
         let mut sink = Hashing::new(std::io::sink());
         let version = self.backend.read(path, &mut sink)?;
@@ -506,7 +513,7 @@ impl<'a, B: Backend> Server<'a, B> {
         agreed: Option<&Agreed>,
         folder: &str,
         target: Option<&str>,
-    ) -> Result<bool> {
+    ) -> Result<Option<String>> {
         self.hold()?;
         let name = self.own_name(folder, path)?;
         let taking = Taking {
@@ -534,7 +541,13 @@ impl<'a, B: Backend> Server<'a, B> {
             Some(agreed) => self.is_known(&name, agreed)?,
             None => self.is_empty_folder(&name)?,
         };
-        self.end_taking(&taking, known)
+        Ok(self.end_taking(&taking, known)?.then_some(name))
+    }
+
+    /// Puts back what was set aside for a write that did not happen.
+    pub fn bring_back(&self, kept: &str, path: &str) -> Result<()> {
+        self.put_back(kept, path)?;
+        self.store.dropped(kept)
     }
 
     pub fn recover(&self) -> Result<Recovered> {
@@ -818,10 +831,13 @@ impl<'a, B: Backend> Server<'a, B> {
 
     fn replace_in_turn(&self, temporary: &str, path: &str, agreed: &Agreed) -> Result<()> {
         if !self.capabilities.links || !self.capabilities.replaces {
-            if !self.take_away(path, Some(agreed), "replaced", None)? {
+            let Some(kept) = self.take_away(path, Some(agreed), "replaced", None)? else {
                 return Err(Fault::Changed);
-            }
-            return self.backend.rename(temporary, path, false);
+            };
+            return match self.backend.rename(temporary, path, false) {
+                Err(fault) if !fault.stops() => self.bring_back(&kept, path).and(Err(fault)),
+                placed => placed,
+            };
         }
         self.hold()?;
         let kept = self.own_name("replaced", path)?;
@@ -868,10 +884,12 @@ impl<'a, B: Backend> Server<'a, B> {
     }
 
     pub fn remove(&self, path: &str, agreed: &Agreed) -> Result<bool> {
-        self.take_away(path, Some(agreed), "deleted", None)
+        Ok(self
+            .take_away(path, Some(agreed), "deleted", None)?
+            .is_some())
     }
 
-    pub fn set_aside(&self, path: &str, agreed: &Agreed) -> Result<bool> {
+    pub fn set_aside(&self, path: &str, agreed: &Agreed) -> Result<Option<String>> {
         self.take_away(path, Some(agreed), "replaced", None)
     }
 
@@ -898,8 +916,9 @@ impl<'a, B: Backend> Server<'a, B> {
                 return Ok(true);
             }
             return match self.take_away(path, None, "deleted", None) {
+                Ok(kept) => Ok(kept.is_some()),
                 Err(Fault::Changed) => Ok(true),
-                other => other,
+                Err(fault) => Err(fault),
             };
         }
         match self.backend.remove_folder(path) {
@@ -911,7 +930,9 @@ impl<'a, B: Backend> Server<'a, B> {
 
     pub fn rename(&self, from: &str, to: &str, agreed: &Agreed) -> Result<bool> {
         if from.to_lowercase() == to.to_lowercase() {
-            return self.take_away(from, Some(agreed), "deleted", Some(to));
+            return Ok(self
+                .take_away(from, Some(agreed), "deleted", Some(to))?
+                .is_some());
         }
         self.hold()?;
         match self.backend.rename(from, to, false) {

@@ -1123,9 +1123,9 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
     }
 
     fn gone_there(&self, path: &str) -> Result<()> {
-        let item = self.server.look(path)?;
-        match item {
-            None | Some(There::Folder) => Ok(()),
+        match self.server.look(path)? {
+            None => self.server.is_ours(),
+            Some(There::Folder) => Ok(()),
             Some(_) => Err(Fault::Changed),
         }
     }
@@ -1225,15 +1225,20 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             && doubtful
             && self.server.capabilities.conditions
         {
-            if !self.server.set_aside(path, agreed)? {
+            let Some(kept) = self.server.set_aside(path, agreed)? else {
                 return Err(Fault::Changed);
-            }
+            };
             let agreed = Agreed {
                 version: None,
                 ..agreed.clone()
             };
             self.agree(path, Record::File(agreed))?;
-            self.put(path, None, seen)?;
+            if let Err(fault) = self.put(path, None, seen) {
+                if !fault.stops() {
+                    self.server.bring_back(&kept, path)?;
+                }
+                return Err(fault);
+            }
         } else {
             self.put(path, replaces.as_ref(), seen)?;
         }
@@ -1410,6 +1415,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         let folders = placed
             .iter()
             .map(|fetched| parent(&fetched.stage.path).to_owned())
+            .chain((!placed.is_empty()).then(|| OWN.to_owned()))
             .collect::<BTreeSet<_>>();
         let mut unflushed = BTreeSet::new();
         for folder in folders {
@@ -1422,7 +1428,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         for fetched in placed {
             over.push(fetched.stage.name);
             let path = fetched.stage.path;
-            if unflushed.contains(parent(&path)) {
+            if unflushed.contains(parent(&path)) || unflushed.contains(OWN) {
                 self.again = true;
                 continue;
             }
@@ -1654,7 +1660,8 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
 
     fn place(&self, staged: &str, path: &str) -> Result<()> {
         self.disk.rename(staged, path)?;
-        self.disk.flush(parent(path))
+        self.disk.flush(parent(path))?;
+        self.disk.flush(OWN)
     }
 
     fn replace(

@@ -1,0 +1,21 @@
+[package]
+name = "bande-intents-devices"
+description = "The devices and print domains of Bande Intents: Bluetooth devices through BlueZ, and printers and print jobs through the print service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bande-bluetooth.workspace = true
+bande-bus.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
+bande-printers.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

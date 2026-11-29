@@ -31,6 +31,12 @@ msgstr "Säkerhetskopiering är inte inställd. Välj en skiva i Inställningar 
 msgid "A backup cannot be started at a later time yet"
 msgstr "En säkerhetskopiering kan ännu inte startas vid en senare tidpunkt"
 
+msgid "{disk} can’t be reached"
+msgstr "Det går inte att nå {disk}"
+
+msgid "{disk} isn’t connected"
+msgstr "{disk} är inte ansluten"
+
 msgid "Back up to {disk} now"
 msgstr "Säkerhetskopiera till {disk} nu"
 

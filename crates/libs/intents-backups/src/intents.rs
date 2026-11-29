@@ -10,7 +10,7 @@ use zbus::blocking::Connection;
 
 const DOMAIN: &str = "backups";
 const ONLY: &str = "only";
-const RUNNING: &str = "running";
+const LAST: &str = "last";
 const HOURLY: i64 = 3600;
 const RUNNING_PHASES: [&str; 4] = [
     phase::PREPARING,
@@ -113,7 +113,8 @@ fn last(status: &Status) -> Option<Zoned> {
 }
 
 fn next(status: &Status) -> Option<Zoned> {
-    if [phase::NO_DISK, phase::DISK_AWAY].contains(&status.phase.as_str()) || runs(status) {
+    let unknown = [phase::NO_DISK, phase::DISK_AWAY, phase::WAITING_FOR_POWER];
+    if unknown.contains(&status.phase.as_str()) || runs(status) {
         return None;
     }
     let due = i64::try_from(status.last_success)
@@ -127,7 +128,7 @@ fn next(status: &Status) -> Option<Zoned> {
 impl Store for Backups {
     fn look(&self, reference: &str, _properties: &[String]) -> Result<String, Refusal> {
         match reference == only().as_str() {
-            true => Ok(runs(&status()?).to_string()),
+            true => Ok(status()?.last_success.to_string()),
             false => Err(Refusal::not_found(reference.to_owned())),
         }
     }
@@ -183,6 +184,12 @@ impl Perform<Backups> for Start {
             )));
         }
         let status = set_up()?;
+        if status.phase == phase::DISK_AWAY {
+            return Err(Refusal::unavailable(match status.on_network {
+                true => tr!("{disk} can’t be reached", disk = status.disk_name.clone()),
+                false => tr!("{disk} isn’t connected", disk = status.disk_name.clone()),
+            }));
+        }
         let summary = tr!("Back up to {disk} now", disk = status.disk_name.clone());
         Ok(plan(Effect::Change, summary, &status, runs(&status)))
     }
@@ -191,7 +198,7 @@ impl Perform<Backups> for Start {
         if running || runs(&set_up()?) {
             return Ok(Done::new(()));
         }
-        let undo = Undo::by(Stop {})?.touching(&only(), &[RUNNING]);
+        let undo = Undo::by(Stop {})?.touching(&only(), &[LAST]);
         job.keep(undo.clone())?;
         let system = bande_bus::system()?;
         BackupProxy::new(&system)?
@@ -213,6 +220,9 @@ impl Perform<Backups> for Stop {
     }
 
     fn perform((): (), _owner: &Backups, _job: &Job) -> Result<Done<()>, Refusal> {
+        if !runs(&status()?) {
+            return Ok(Done::new(()));
+        }
         let system = Connection::system()?;
         BackupProxy::new(&system)?.release().map_err(unreached)?;
         Ok(Done::new(()))

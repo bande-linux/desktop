@@ -167,6 +167,22 @@ pub fn queue_name(title: &str) -> String {
     }
 }
 
+/// The page ranges written as `1-3,7`, or `None` when they are not ranges of pages.
+pub fn parse_ranges(text: &str) -> Option<Vec<(i32, i32)>> {
+    let mut ranges = Vec::new();
+    for part in text
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        let first: i32 = first.trim().parse().ok().filter(|page| *page > 0)?;
+        let last: i32 = last.trim().parse().ok().filter(|page| *page >= first)?;
+        ranges.push((first, last));
+    }
+    Some(ranges)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NearbyPrinter {
     pub name: String,

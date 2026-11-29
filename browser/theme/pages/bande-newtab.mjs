@@ -147,7 +147,7 @@ function tile(entry) {
     event.preventDefault();
     if (event.button == 2) {
       const { clientX, clientY } = event;
-      const openOnRelease = () => openMenu(entry, more, clientX, clientY);
+      const openOnRelease = release => release.button == 2 && openMenu(entry, more, clientX, clientY);
       window.addEventListener("pointerup", openOnRelease, { once: true });
       return;
     }

@@ -57,7 +57,10 @@ fn no_job() -> Refusal {
     Refusal::not_found(tr!("That print job is not there"))
 }
 
-fn listed(client: &PrintClient<'_>, wanted: &Ref<Printer>) -> Result<Option<PrinterInfo>, Refusal> {
+fn listed_printer(
+    client: &PrintClient<'_>,
+    wanted: &Ref<Printer>,
+) -> Result<Option<PrinterInfo>, Refusal> {
     Ok(client
         .printers()
         .map_err(refusal)?
@@ -73,7 +76,7 @@ fn printer(
     if !limits.covers(DOMAIN, wanted.as_str()) {
         return Err(no_printer());
     }
-    listed(client, wanted)?.ok_or_else(no_printer)
+    listed_printer(client, wanted)?.ok_or_else(no_printer)
 }
 
 fn reached(
@@ -90,7 +93,7 @@ fn reached(
             watching.watch().map_err(refusal)?;
             let until = Instant::now() + SEARCH;
             while Instant::now() < until {
-                if let Some(found) = listed(&watching, wanted)? {
+                if let Some(found) = listed_printer(&watching, wanted)? {
                     return Ok((found, Some(session)));
                 }
                 std::thread::sleep(crate::SEARCH_STEP);

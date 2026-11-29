@@ -430,6 +430,8 @@ Depends: ${shlibs:Depends},
  init-system-helpers (>= 1.66),
  ${misc:Depends}
 Recommends: bande-power,
+ bande-printd,
+ bluez,
  default-logind | logind,
  network-manager
 Suggests: bande-backup,

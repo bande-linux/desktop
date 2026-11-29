@@ -14,7 +14,7 @@ by itself.
 | Sandbox `bande-agent run` with its proxy and terminal filter | built; not yet run against the real broker with the package installed |
 | Routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, music, recordings, dictionary, session, processes, network, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, music, recordings, dictionary, session, processes, network, devices and print, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
 | Apps that serve without a window | Notes, Calendar, Contacts, Mail, Clock, Music, Recorder and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
 | Undo of event creation, history of a note | not built |

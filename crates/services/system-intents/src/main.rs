@@ -8,6 +8,7 @@ const STAY_AWAKE: &str = "--stay-awake";
 
 fn owner() -> Owner {
     Owner::new(BUS, PROGRAM)
+        .with(bande_intents_devices::devices())
         .with(bande_intents_lookup::calculator())
         .with(bande_intents_lookup::dictionary())
         .with(bande_intents_backups::backups())

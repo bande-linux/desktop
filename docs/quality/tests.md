@@ -142,6 +142,8 @@ Paths are under `crates/`.
 | `libs/intents/src/receipts.rs` | Durability: a job cut short, also inside a character, is undone by the steps that were kept whole. |
 | `libs/app/tests/intents.rs` | An app serves its intents without a window and then opens one. |
 | `services/settings-intents/tests/settings.rs` | `bande settings set` and `bande undo` after the owner restarted; the owners' harness: killed at every step, a state folder it cannot write, another program's plan, limits, a sandboxed caller. |
+| `services/system-intents/tests/devices.rs` | The devices owner stands the owners' harness with `devices.connect` against a fake BlueZ on a private system bus; the command line finds devices by kind and nearby, and an unpaired device is not connected. |
+| `services/system-intents/tests/print.rs` | A print job of a fake print service is found by its printer, with the printer's state, and cancelled through the command line. |
 | `services/system-intents/tests/backups.rs` | The backups owner over a backup service of the test on the system bus stands the owners' harness with `backups.start`; `bande backups get` names its disk. |
 | `services/system-intents/tests/session.rs` | The owners' harness on staying awake, against a service manager and a power service of the test; a sum computed by the `bande` command line. |
 | `shell/launcher/tests/offers.rs` | An intent run from a row in Search, its notice and Undo. |

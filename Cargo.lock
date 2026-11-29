@@ -1340,6 +1340,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-backups"
+version = "0.2.0"
+dependencies = [
+ "bande-backup",
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "jiff",
+ "zbus",
+]
+
+[[package]]
 name = "bande-intents-lookup"
 version = "0.2.0"
 dependencies = [
@@ -2355,8 +2367,10 @@ dependencies = [
 name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
+ "bande-backup",
  "bande-cli",
  "bande-intents",
+ "bande-intents-backups",
  "bande-intents-lookup",
  "bande-intents-media",
  "bande-intents-network",

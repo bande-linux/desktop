@@ -160,6 +160,7 @@ bande-intents = { path = "crates/libs/intents" }
 bande-intents-lookup = { path = "crates/libs/intents-lookup" }
 bande-intents-session = { path = "crates/libs/intents-session" }
 bande-intents-macros = { path = "crates/libs/intents-macros" }
+bande-intents-backups = { path = "crates/libs/intents-backups" }
 bande-intents-media = { path = "crates/libs/intents-media" }
 bande-intents-network = { path = "crates/libs/intents-network" }
 bande-keyboard = { path = "crates/libs/keyboard" }

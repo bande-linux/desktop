@@ -634,9 +634,10 @@ impl Program for Tasks {
                 if let Some(name) = self.zone.drain().last()
                     && let Some(view) = self.view(cx)
                 {
-                    view.set_zone(
-                        TimeZone::get(name).unwrap_or_else(|_| bande_datetime::local_zone()),
-                    );
+                    view.set_zone(TimeZone::get(name).unwrap_or_else(|error| {
+                        tracing::warn!("cannot read the time zone {name}: {error}");
+                        bande_datetime::local_zone()
+                    }));
                 }
             }
             _ => {

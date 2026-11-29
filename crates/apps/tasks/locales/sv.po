@@ -79,6 +79,9 @@ msgstr "Hög"
 msgid "The list “{list}” cannot be changed"
 msgstr "Listan ”{list}” kan inte ändras"
 
+msgid "The list “{list}” is no longer on the server"
+msgstr "Listan ”{list}” finns inte längre på servern"
+
 msgid "a day it is due"
 msgstr "en dag den förfaller"
 

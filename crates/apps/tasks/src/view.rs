@@ -267,6 +267,16 @@ fn dot(colour: Color) -> Option<Image> {
     Image::from_svg(svg.as_bytes(), DOT_PIXELS, DOT_PIXELS)
 }
 
+fn shown_list_name(library: &Library, info: &ListInfo) -> String {
+    match info.gone {
+        true => tr!(
+            "{list} — no longer on the server",
+            list = list_name(library, info)
+        ),
+        false => list_name(library, info),
+    }
+}
+
 fn priority_marks(priority: Priority) -> &'static str {
     match priority {
         Priority::High => "!!! ",
@@ -405,9 +415,10 @@ impl TasksView {
         let task = self.selected_task();
         let list = self.current_list();
         match command {
-            MARK_DONE | DELETE_TASK | NEW_SUBTASK => {
-                task.is_some_and(|(found, task)| self.writable(found, task))
-            }
+            MARK_DONE | DELETE_TASK => task.is_some_and(|(found, task)| self.writable(found, task)),
+            NEW_SUBTASK => task.is_some_and(|(found, task)| {
+                self.writable(found, task) && self.takes_tasks(found.list)
+            }),
             MOVE_UP | MOVE_DOWN => {
                 matches!(self.shown, Shown::List(_))
                     && task.is_some_and(|(found, task)| self.writable(found, task))
@@ -416,7 +427,7 @@ impl TasksView {
             RENAME_LIST => list.is_some_and(|list| !self.library.lists[list].info.read_only),
             DELETE_LIST => list.is_some_and(|list| {
                 let info = &self.library.lists[list].info;
-                (self.library.lists.len() > 1 || info.gone) && !info.read_only
+                info.gone || (self.library.lists.len() > 1 && !info.read_only)
             }),
             REMOVE_ACCOUNT => {
                 list.is_some_and(|list| self.library.lists[list].info.account != LOCAL_ACCOUNT)
@@ -427,6 +438,11 @@ impl TasksView {
 
     fn writable(&self, found: Found, task: &TaskObject) -> bool {
         !task.read_only && !self.library.lists[found.list].info.read_only
+    }
+
+    fn takes_tasks(&self, list: usize) -> bool {
+        let info = &self.library.lists[list].info;
+        !info.read_only && !info.gone
     }
 
     fn current_list(&self) -> Option<usize> {
@@ -690,13 +706,7 @@ impl TasksView {
                             .count()
                     });
                 let colour = hex_colour(&info.colour).unwrap_or(accent);
-                let name = match info.gone {
-                    true => tr!(
-                        "{list} — no longer on the server",
-                        list = list_name(&self.library, info)
-                    ),
-                    false => list_name(&self.library, info),
-                };
+                let name = shown_list_name(&self.library, info);
                 rows.push(Row::new(
                     format!("{LIST}{}", info.id),
                     vec![
@@ -983,7 +993,7 @@ impl TasksView {
                 .library
                 .lists
                 .iter()
-                .map(|list| list_name(&self.library, &list.info))
+                .map(|list| shown_list_name(&self.library, &list.info))
                 .collect(),
             list: found.list,
             link: todo.url.clone(),
@@ -1069,7 +1079,9 @@ impl TasksView {
             lines.push(FormLine::Wide(boxed(Label::new(note).secondary())));
         }
         lines.push(FormLine::Heading(tr!("When")));
-        let today = self.formats.numeric_date(Zoned::now().date());
+        let today = self
+            .formats
+            .numeric_date(Zoned::now().with_time_zone(self.zone.clone()).date());
         let due = field(&tr!("Due"), &today, &values.due, Field::Due);
         self.inspector.due = Some(due.id());
         lines.push(FormLine::Row(tr!("Due"), boxed(due)));
@@ -1355,12 +1367,15 @@ impl TasksView {
                     let home = earlier
                         .iter()
                         .find(|(home, it)| *it == uid && *home != list)
-                        .and_then(|(home, _)| self.library.list_index(home));
+                        .map(|(home, _)| self.library.list_index(home));
                     match home {
-                        Some(home) => {
+                        Some(Some(home)) => {
                             if self.library.move_task(found, home).is_none() {
                                 tracing::warn!("cannot move the task back");
                             }
+                        }
+                        Some(None) => {
+                            tracing::warn!("cannot move the task back to a list that is gone");
                         }
                         None => {
                             if let Err(error) = self.library.trash(&[found]) {
@@ -1386,20 +1401,19 @@ impl TasksView {
                 .map(|(found, task)| (found.list, task.todo.uid.clone())),
             false => None,
         };
-        let takes_tasks = |list: &usize| {
-            let info = &self.library.lists[*list].info;
-            !info.read_only && !info.gone
+        let takes_tasks = |list: &usize| self.takes_tasks(*list);
+        let list = match &under {
+            Some((list, _)) => Some(*list).filter(takes_tasks),
+            None => self
+                .current_list()
+                .filter(takes_tasks)
+                .or_else(|| {
+                    self.selected_task()
+                        .map(|(found, _)| found.list)
+                        .filter(takes_tasks)
+                })
+                .or_else(|| (0..self.library.lists.len()).find(takes_tasks)),
         };
-        let list = under
-            .as_ref()
-            .map(|(list, _)| *list)
-            .or_else(|| self.current_list().filter(takes_tasks))
-            .or_else(|| {
-                self.selected_task()
-                    .map(|(found, _)| found.list)
-                    .filter(takes_tasks)
-            })
-            .or_else(|| (0..self.library.lists.len()).find(takes_tasks));
         let Some(list) = list else {
             return;
         };

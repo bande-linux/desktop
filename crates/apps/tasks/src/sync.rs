@@ -65,7 +65,7 @@ pub fn remote_lists(
         .collect()
 }
 
-/// Takes the lists an account's server has; whether one is new, to sync it too.
+/// Takes the lists an account's server has; whether one is new or back, to sync it too.
 pub fn take_lists(
     library: &mut Library,
     account: &str,

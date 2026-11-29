@@ -48,6 +48,22 @@ fn read_only(library: &Library, info: &ListInfo) -> Refusal {
     ))
 }
 
+fn gone(library: &Library, info: &ListInfo) -> Refusal {
+    Refusal::failed(tr!(
+        "The list “{list}” is no longer on the server",
+        list = list_name(library, info)
+    ))
+}
+
+fn taking_tasks(library: &Library, index: usize) -> Result<usize, Refusal> {
+    let info = &library.lists[index].info;
+    match (info.read_only, info.gone) {
+        (true, _) => Err(read_only(library, info)),
+        (false, true) => Err(gone(library, info)),
+        (false, false) => Ok(index),
+    }
+}
+
 fn moment(value: DateOrDateTime) -> Moment {
     match value {
         DateOrDateTime::Date(day) => Moment::Date(day),
@@ -292,11 +308,7 @@ fn in_list(
             usable(true).or_else(|| usable(false)).ok_or_else(no_list)?
         }
     };
-    let info = &library.lists[index].info;
-    match info.read_only || info.gone {
-        true => Err(read_only(library, info)),
-        false => Ok(index),
-    }
+    taking_tasks(library, index)
 }
 
 fn parent_uid(
@@ -365,12 +377,7 @@ impl Perform<Tasks> for Create {
         owner.read(move |library| {
             let index = match (&self.list, &self.parent) {
                 (None, Some(parent)) => {
-                    let list = task_at(library, &names, parent, &limits)?.list;
-                    let info = &library.lists[list].info;
-                    match info.read_only {
-                        true => return Err(read_only(library, info)),
-                        false => list,
-                    }
+                    taking_tasks(library, task_at(library, &names, parent, &limits)?.list)?
                 }
                 (list, _) => in_list(library, list.as_ref(), &limits)?,
             };

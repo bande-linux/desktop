@@ -412,7 +412,7 @@ impl Library {
     /// Takes the lists the server of `account` has now: adds those that are new, follows those
     /// that changed there and forgets those that are gone, but for what was not sent yet: a list
     /// not made there yet stays, and one with unsent tasks stays as gone until they are moved
-    /// or discarded. Returns whether a list was added.
+    /// or discarded. Returns whether a list was added or is on the server again, to sync it.
     pub fn set_lists(&mut self, account: &str, lists: Vec<ListInfo>) -> bool {
         if self.account(account).is_none() {
             return false;
@@ -444,6 +444,7 @@ impl Library {
                     let back = std::mem::take(&mut kept.gone);
                     if back {
                         (kept.ctag, kept.sync_token) = (None, None);
+                        added = true;
                     }
                     let changed = made
                         || back

@@ -2,10 +2,11 @@ mod menus;
 mod notices;
 mod picker;
 
+use std::cell::RefCell;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use accesskit::TreeUpdate;
 use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, Settings, View, WindowId};
@@ -14,12 +15,12 @@ use bande_inbox::Inbox;
 use bande_intents::{Owner, Refusal as Refused};
 use bande_l10n::tr;
 use bande_mail::compose::{Draft, MAX_ATTACHMENT, Outgoing, from_mailto, keep_unsent, left_unsent};
-use bande_mail::drafts::{Drafts, Shelf};
+use bande_mail::drafts::{Drafts, Heading, Shelf};
 use bande_mail::intents::{self, MESSAGE, SHOW_DRAFT, SHOW_MESSAGE, owner, put_back_held};
 use bande_mail::message::Attachment;
 use bande_mail::portal::choose_save_path;
 use bande_mail::settings::{Change, MailSettings, listen};
-use bande_mail::store::{AccountId, Store};
+use bande_mail::store::{AccountId, MessageId, Store};
 use bande_mail::ui::{
     COMPOSE_SIZE, ComposeRequest, ComposeView, MESSAGE_SIZE, MailView, MessageView, Mode, Place,
     Request, SETTINGS_SIZE, SettingsView,
@@ -247,6 +248,14 @@ struct Mail {
     picker: Picker,
     changes: Inbox<Change>,
     notices: Notices,
+    drafts: RefCell<Listed>,
+}
+
+/// The drafts on this computer as the File menu lists them, and when their folder last changed.
+#[derive(Default)]
+struct Listed {
+    changed: Option<SystemTime>,
+    drafts: Vec<(String, String)>,
 }
 
 fn save_attachment(name: String, data: Vec<u8>, announcer: Announcer) {
@@ -405,6 +414,31 @@ impl Mail {
             Some(main) => self.serve(cx, main),
             None => self.reopen(cx),
         }
+    }
+
+    fn local_drafts(&self) -> Vec<(String, String)> {
+        let drafts = match Drafts::open() {
+            Ok(drafts) => drafts,
+            Err(error) => {
+                tracing::warn!("cannot list the drafts on this computer: {error}");
+                return Vec::new();
+            }
+        };
+        let changed = std::fs::metadata(drafts.folder())
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        let mut listed = self.drafts.borrow_mut();
+        if changed.is_none() || listed.changed != changed {
+            listed.drafts = match drafts.headings(Shelf::Drafts) {
+                Ok(headings) => headings.into_iter().map(heading).collect(),
+                Err(error) => {
+                    tracing::warn!("cannot list the drafts on this computer: {error}");
+                    Vec::new()
+                }
+            };
+            listed.changed = changed;
+        }
+        listed.drafts.clone()
     }
 
     fn intents_changed(&mut self, cx: &mut Cx<Self>, accounts: Vec<AccountId>) {
@@ -839,33 +873,20 @@ impl Mail {
     }
 }
 
-fn local_drafts() -> Vec<(String, String)> {
-    let listed = Drafts::open().and_then(|drafts| drafts.headings(Shelf::Drafts));
-    let headings = match listed {
-        Ok(headings) => headings,
-        Err(error) => {
-            tracing::warn!("cannot list the drafts on this computer: {error}");
-            return Vec::new();
-        }
+fn heading(heading: Heading) -> (String, String) {
+    let subject = match heading.subject.trim() {
+        "" => tr!("New Message"),
+        subject => subject.to_owned(),
     };
-    headings
-        .into_iter()
-        .map(|heading| {
-            let subject = match heading.subject.trim() {
-                "" => tr!("New Message"),
-                subject => subject.to_owned(),
-            };
-            let title = match heading.by_agent {
-                Some(agent) => tr!(
-                    "{subject} — written by {agent}",
-                    subject = subject,
-                    agent = agent
-                ),
-                None => subject,
-            };
-            (heading.token, title)
-        })
-        .collect()
+    let title = match heading.by_agent {
+        Some(agent) => tr!(
+            "{subject} — written by {agent}",
+            subject = subject,
+            agent = agent
+        ),
+        None => subject,
+    };
+    (heading.token, title)
 }
 
 fn composing(cx: &Cx<Mail>, path: &Path) -> Option<WindowId> {
@@ -882,6 +903,16 @@ impl intents::Program for Running {
             .0
             .run(move |mail, cx| mail.intents_changed(cx, accounts))?;
         Ok(ran.is_some())
+    }
+
+    fn selected(&self) -> Result<Option<MessageId>, Refused> {
+        let selected = self
+            .0
+            .run(|mail, cx| match mail.main.and_then(|main| cx.view(main)) {
+                Some(Pane::Main(view)) => view.selected(),
+                _ => None,
+            })?;
+        Ok(selected.flatten())
     }
 
     fn is_open(&self, path: PathBuf) -> Result<bool, Refused> {
@@ -944,6 +975,7 @@ impl Program for Mail {
             picker: Picker::new()?,
             changes,
             notices: Notices::start(APP_ID, cx.session())?,
+            drafts: RefCell::default(),
         };
         mail.open_arguments(cx, arguments, &directory);
         if let Some(main) = main {
@@ -976,7 +1008,7 @@ impl Program for Mail {
             viewer: self.main.is_some(),
             windowed: cx.windows().next().is_some(),
             composing: matches!(focused, Some(Pane::Compose(_))),
-            drafts: local_drafts(),
+            drafts: self.local_drafts(),
         };
         Menus {
             menus: view

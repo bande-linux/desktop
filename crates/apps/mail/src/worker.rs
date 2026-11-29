@@ -26,6 +26,7 @@ const IDLE_RENEW: Duration = Duration::from_secs(25 * 60);
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 const LAST_RETRY: Duration = Duration::from_secs(5 * 60);
 const BODY_ROUNDS: usize = 50;
+const SHARING_LOOKED_AT_EVERY: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -205,6 +206,7 @@ impl Worker {
                     idling: Arc::new(AtomicBool::new(false)),
                     retry: FIRST_RETRY,
                     signed_out: false,
+                    sharing_looked_at: None,
                 }
                 .run();
             });
@@ -260,6 +262,7 @@ struct Runner {
     idling: Arc<AtomicBool>,
     retry: Duration,
     signed_out: bool,
+    sharing_looked_at: Option<Instant>,
 }
 
 fn connect(account: &Account, password: &str, network: &Network) -> Result<Session> {
@@ -508,11 +511,22 @@ impl Runner {
                 }
             }
         }
-        let login = self.account.user.clone();
+        let login = self.sharing_login();
         let (session, store) = self.connected()?;
-        sync_folders(session, store, account, &login)?;
+        sync_folders(session, store, account, login.as_deref())?;
         self.emit(Event::Changed(account));
         Ok(())
+    }
+
+    /// The login to look up who else can read the mailboxes with, when it is time to look again.
+    fn sharing_login(&mut self) -> Option<String> {
+        let due = self
+            .sharing_looked_at
+            .is_none_or(|at| at.elapsed() >= SHARING_LOOKED_AT_EVERY);
+        due.then(|| {
+            self.sharing_looked_at = Some(Instant::now());
+            self.account.user.clone()
+        })
     }
 
     fn flush(&mut self) -> Result<Option<Vec<String>>> {
@@ -569,9 +583,9 @@ impl Runner {
         self.status(Status::Syncing);
         self.flush()?;
         let account = self.account.id;
-        let login = self.account.user.clone();
+        let login = self.sharing_login();
         let (session, store) = self.connected()?;
-        sync_folders(session, store, account, &login)?;
+        sync_folders(session, store, account, login.as_deref())?;
         self.emit(Event::Changed(self.account.id));
         let mut mailboxes = self
             .store

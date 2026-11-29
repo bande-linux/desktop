@@ -17,20 +17,20 @@ Part of [Bande Intents](../../intents.md). Main noun `message`; `mail.thread`, `
 | `mail.find` | `text`, `from`, `to` (`text`), `mailbox`, `after`, `before`, `unread`, `flagged`, `answered`, `with_attachments`, `larger_than` | foreign |  | done | A |
 | `mail.find_thread` | `text`, `message` | foreign |  | done | A |
 | `mail.get` | `messages`, `properties` | foreign; does not mark read |  | done | A |
-| `mail.find_mailbox` | `text`, `account` | `read` |  | done | A |
+| `mail.find_mailbox` | `text`, `account` | `read` |  | done; without `account` | A |
 | `mail.find_draft` | `text`, `to`, `scheduled` | `read`; foreign when the person or an agent wrote it |  | done | A |
 | `mail.get_draft` | `drafts`, `properties` | as `find_draft` |  | done | A |
 | `mail.find_rule` | `text` | `read` |  | app (`store.rs`) | B |
 | `mail.get_away`, `mail.stop_away` | `account` | `read`; `send` |  | new | B |
 | `mail.get_signature` | `account` | `read` |  | app | B |
-| `mail.create_draft` | `account`, `to`, `cc`, `bcc`, `subject`, `body`, `attachments` (`list<ref<files.file>, 50>`), `sign`, `encrypt` | `change` | `mail.trash_draft` | done | A |
+| `mail.create_draft` | `account`, `to`, `cc`, `bcc`, `subject`, `body`, `attachments` (`list<ref<files.file>, 50>`), `sign`, `encrypt` | `change` | `mail.trash_draft` | done; without `account`, and a draft has no `account` | A |
 | `mail.update_draft` | `draft` and the same | `change` | the earlier draft | done | A |
 | `mail.trash_draft`, `mail.restore_draft` | `draft` | `change` | each other | done | A |
 | `mail.create_reply` | `message`, `to_all`, `cc`, `bcc`, `body`, `attachments`, `sign`, `encrypt` | `change` | `mail.trash_draft` | done | A |
 | `mail.create_forward` | `message`, `to`, `cc`, `bcc`, `body`, `attachments`, `sign`, `encrypt` | `change` | `mail.trash_draft` | done | A |
 | `mail.archive`, `mail.move`, `mail.trash` | `messages`; `mailbox` for `mail.move` only | as `update` | move back | done | A |
 | `mail.open` | `message` | `show`, without remote images |  | done | A |
-| `mail.send` | `draft`, `at` | `send` | within the delay, as `change` | done | A |
+| `mail.send` | `draft`, `at` | `send` | within the delay, as `change` | done; without `at` | A |
 | `mail.create_files` | `attachments`, `within` | `change`; shared: `send` | `files.trash` | done | A |
 | `mail.update` | `messages`, `read`, `flagged`, `colour`, `junk` | `change`; shared mailbox: `send` | the earlier values | done | A |
 | `mail.open_draft` | `draft` | `show` |  | done | A |
@@ -57,7 +57,8 @@ takes a draft and nothing else. From approval on the draft is frozen with copies
 it is held for ten seconds, when `mail.cancel_send` or Cancel takes it back, and never retried by
 itself. From the start of sending a mail is marked as being sent, with its `Message-ID`, before SMTP
 begins: after a crash it is never sent again or reopened by itself, it is among the drafts again,
-and the person is told it may have been sent. A colour flags a message, `none` takes the flag off. `mail.get` returns what is on the
+and the person is told it may have been sent. A deleted draft is kept for 30 days. A colour flags a
+message, `none` takes the flag off. `mail.get` returns what is on the
 machine and fetches a missing body from the person's own server. "Block this sender" is a rule that
 moves to Junk; no rule forwards. Accounts are [`accounts`](accounts.md); server settings, keys and
 trusted senders have no intent. Snooze and templates do not exist.

@@ -30,7 +30,15 @@ impl Finds<Post> for Find {
             Some(mailbox) => Some(post.mailbox(mailbox, limits)?.id),
             None => None,
         };
+        let only = match self.current {
+            true => match post.selected()? {
+                Some(selected) => Some(selected),
+                None => return Ok(Found::new(Vec::new())),
+            },
+            false => None,
+        };
         let query = Query {
+            only,
             text: text(self.text),
             from: text(self.from),
             to: text(self.to),

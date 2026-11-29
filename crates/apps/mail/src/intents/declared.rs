@@ -362,7 +362,8 @@ pub struct CancelSend {
 #[intent(
     id = "mail.create_files",
     title = text!("Save Attachments"),
-    effects = [Change, Send]
+    effects = [Change, Send],
+    undo
 )]
 pub struct CreateFiles {
     pub attachments: Refs<Attachment>,

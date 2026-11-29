@@ -233,7 +233,7 @@ fn back(post: &Post, token: &str, refusal: Refusal) -> Refusal {
     if let Err(error) = post.drafts.shelve(token, Shelf::Outbox, Shelf::Drafts) {
         tracing::warn!("cannot put back the message that was not sent: {error}");
     }
-    if let Err(error) = post.drafts.sent(token) {
+    if let Err(error) = post.drafts.unmark(token) {
         tracing::warn!("cannot forget that the message was being sent: {error}");
     }
     refusal

@@ -2,11 +2,13 @@ use std::io::{self, Read};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
 use crate::compose::{Outgoing, keep_unsent, read_unsent};
 
 const TOKEN_LENGTH: usize = 32;
 const HEAD: u64 = 64 * 1024;
+const KEPT_IN_TRASH: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const KEPT: &str = "eml";
 const SENDING: &str = "sending";
 
@@ -193,8 +195,17 @@ impl Drafts {
         if !is_token(token) {
             return Ok(false);
         }
-        match std::fs::rename(self.path(token, from), self.path(token, to)) {
-            Ok(()) => Ok(true),
+        let path = self.path(token, to);
+        match std::fs::rename(self.path(token, from), &path) {
+            Ok(()) => {
+                if to != Shelf::Drafts
+                    && let Err(error) = std::fs::File::open(&path)
+                        .and_then(|file| file.set_modified(SystemTime::now()))
+                {
+                    tracing::warn!("cannot note when the draft {token} was moved: {error}");
+                }
+                Ok(true)
+            }
             Err(error) if missing(&error) => Ok(false),
             Err(error) => Err(error),
         }
@@ -228,6 +239,11 @@ impl Drafts {
     /// Forgets a held draft that was sent.
     pub fn sent(&self, token: &str) -> io::Result<()> {
         self.remove(token, Shelf::Outbox)?;
+        self.unmark(token)
+    }
+
+    /// Forgets that the held draft was being sent.
+    pub fn unmark(&self, token: &str) -> io::Result<()> {
         match std::fs::remove_file(self.marker(token)) {
             Err(error) if !missing(&error) => Err(error),
             _ => Ok(()),
@@ -235,13 +251,23 @@ impl Drafts {
     }
 
     /// Puts what an earlier run held back among the drafts, once a process: nothing is sent
-    /// again by itself. Gives those that were being sent.
+    /// again by itself. Gives those that were being sent. Drafts in the trash for 30 days are
+    /// removed.
     pub fn settle(&self) -> io::Result<Vec<Interrupted>> {
         let mut settled = SETTLED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *settled {
             return Ok(Vec::new());
+        }
+        for (token, path) in self.tokens(Shelf::Trash)? {
+            let old = std::fs::metadata(&path)?
+                .modified()?
+                .elapsed()
+                .is_ok_and(|kept| kept > KEPT_IN_TRASH);
+            if old {
+                self.remove(&token, Shelf::Trash)?;
+            }
         }
         let mut interrupted = Vec::new();
         for held in self.list(Shelf::Outbox)? {
@@ -252,7 +278,7 @@ impl Drafts {
             };
             self.shelve(&held.token, Shelf::Outbox, Shelf::Drafts)?;
             if let Some(message_id) = message_id {
-                std::fs::remove_file(self.marker(&held.token))?;
+                self.unmark(&held.token)?;
                 interrupted.push(Interrupted {
                     token: held.token,
                     subject: held.outgoing.draft.subject,

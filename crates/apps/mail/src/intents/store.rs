@@ -39,6 +39,9 @@ pub trait Program: std::marker::Send + Sync + 'static {
     /// servers: `false` when no window is open, so nothing was sent.
     fn changed(&self, accounts: Vec<AccountId>) -> Result<bool, Refusal>;
 
+    /// The message selected in the window, if one is open.
+    fn selected(&self) -> Result<Option<MessageId>, Refusal>;
+
     /// Whether the draft kept at `path` is being written in a window.
     fn is_open(&self, path: PathBuf) -> Result<bool, Refusal>;
 
@@ -188,6 +191,10 @@ impl Post {
         };
         put_back_held(&post.drafts, &post.connection);
         Ok(post)
+    }
+
+    pub(super) fn selected(&self) -> Result<Option<MessageId>, Refusal> {
+        self.program.selected()
     }
 
     pub(super) fn read<T>(

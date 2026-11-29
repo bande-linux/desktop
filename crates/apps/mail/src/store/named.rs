@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS shared_mailboxes (
 /// What a search of the messages asks for; absent is no filter.
 #[derive(Debug, Clone, Default)]
 pub struct Query {
+    /// The one message to look at, when it is known.
+    pub only: Option<MessageId>,
     pub text: String,
     pub from: String,
     pub to: String,
@@ -86,7 +88,8 @@ impl Store {
                 Box::new(like_pattern(&query.to)),
             );
         }
-        let filters_of: [(&str, Option<Box<dyn rusqlite::ToSql>>); 8] = [
+        let filters_of: [(&str, Option<Box<dyn rusqlite::ToSql>>); 9] = [
+            (" AND m.id = ?", query.only.map(|it| Box::new(it) as _)),
             (
                 " AND m.mailbox = ?",
                 query.mailbox.map(|it| Box::new(it) as _),

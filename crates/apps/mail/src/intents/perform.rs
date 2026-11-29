@@ -171,7 +171,7 @@ fn keep(making: Making, post: &Post, job: &Job) -> Result<Done<Draft>, Refusal> 
 
 fn with_body(body: Option<&bande_intents::RichText>, rest: &str, signature: &str) -> String {
     let written = body.map(plain).unwrap_or_default();
-    signed(&format!("{}{rest}", written.trim_end()), signature)
+    format!("{}{}", written.trim_end(), signed(rest, signature))
 }
 
 impl Perform<Post> for CreateDraft {
@@ -1112,6 +1112,32 @@ fn plain_name(name: &str, index: usize) -> String {
     }
 }
 
+fn write_attachments(saving: &Saving, written: &mut Vec<Written>) -> Result<(), Refusal> {
+    for (index, attachment) in saving.attachments.iter().enumerate() {
+        let temporary = format!(".bande-mail-{}", Drafts::new_token());
+        let file = rustix::fs::openat(
+            saving.folder.as_fd(),
+            temporary.as_str(),
+            rustix::fs::OFlags::CREATE
+                | rustix::fs::OFlags::EXCL
+                | rustix::fs::OFlags::WRONLY
+                | rustix::fs::OFlags::CLOEXEC
+                | rustix::fs::OFlags::NOFOLLOW,
+            rustix::fs::Mode::from_raw_mode(0o600),
+        )
+        .map_err(failed)?;
+        written.push(Written {
+            temporary,
+            name: plain_name(&attachment.name, index),
+            replaces: None,
+        });
+        std::fs::File::from(file)
+            .write_all(&attachment.data)
+            .map_err(failed)?;
+    }
+    Ok(())
+}
+
 impl Perform<Post> for CreateFiles {
     type Prepared = Saving;
     type Output = Vec<Ref<File>>;
@@ -1165,31 +1191,13 @@ impl Perform<Post> for CreateFiles {
 
     fn perform(saving: Saving, post: &Post, _job: &Job) -> Result<Done<Vec<Ref<File>>>, Refusal> {
         let mut written = Vec::new();
-        for (index, attachment) in saving.attachments.iter().enumerate() {
-            let temporary = format!(".bande-mail-{}", Drafts::new_token());
-            let file = rustix::fs::openat(
+        let registered = write_attachments(&saving, &mut written).and_then(|()| {
+            Client::passing(&post.connection, &saving.limits)?.register_files(
+                &Manifests::installed(),
                 saving.folder.as_fd(),
-                temporary.as_str(),
-                rustix::fs::OFlags::CREATE
-                    | rustix::fs::OFlags::EXCL
-                    | rustix::fs::OFlags::WRONLY
-                    | rustix::fs::OFlags::CLOEXEC
-                    | rustix::fs::OFlags::NOFOLLOW,
-                rustix::fs::Mode::from_raw_mode(0o600),
+                &written,
             )
-            .map_err(failed)?;
-            std::fs::File::from(file)
-                .write_all(&attachment.data)
-                .map_err(failed)?;
-            written.push(Written {
-                temporary,
-                name: plain_name(&attachment.name, index),
-                replaces: None,
-            });
-        }
-        let client = Client::passing(&post.connection, &saving.limits)?;
-        let registered =
-            client.register_files(&Manifests::installed(), saving.folder.as_fd(), &written);
+        });
         let references = match registered {
             Ok(references) => references,
             Err(refusal) => {

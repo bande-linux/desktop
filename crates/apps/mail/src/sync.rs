@@ -55,17 +55,21 @@ pub fn flush(session: &mut Session, store: &Store, account: AccountId) -> Result
     Ok(Some(flushed))
 }
 
+/// Reads the mailboxes of the account, and with `login` also who else can read each.
 pub fn sync_folders(
     session: &mut Session,
     store: &mut Store,
     account: AccountId,
-    login: &str,
+    login: Option<&str>,
 ) -> Result<()> {
     let folders = session.list()?;
     if folders.is_empty() {
         return Err(Error::Protocol("the server lists no mailboxes".to_owned()));
     }
     store.replace_mailboxes(account, &folders)?;
+    let Some(login) = login else {
+        return Ok(());
+    };
     let namespaces = session.known_namespaces()?;
     let mut shared = Vec::new();
     for folder in &folders {

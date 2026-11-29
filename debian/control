@@ -427,7 +427,8 @@ Depends: ${shlibs:Depends},
  init-system-helpers (>= 1.66),
  ${misc:Depends}
 Recommends: bande-power,
- default-logind | logind
+ default-logind | logind,
+ network-manager
 Suggests: bande-lookup,
  upower
 Description: Bande system operations for Search, the command line and scripts

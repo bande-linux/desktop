@@ -13,7 +13,7 @@ by itself.
 | MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built; checked with scripted clients only, not with real agent programs |
 | Sandbox, routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session, processes, media, notifications, clipboard and documents in Text Editor |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session, processes, network, media, notifications, clipboard and documents in Text Editor |
 | Apps that serve without a window | Notes, Calendar, Contacts, Mail, Clock and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
 | Undo of event creation, history of a note | not built |
@@ -118,8 +118,7 @@ Search or a menu use it.
 | D8 | `apps`, `windows`, `desktop` |  | `crates/libs/intents-apps`, `crates/platform` | M |
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
 | D10 | `software` |  | `crates/apps/software` | M |
-| D12 | `network` | | `crates/libs/intents-network`, `crates/libs/network`, its part of `crates/apps/settings` | M |
-| D13 | `devices`, `print`, `scanners` | D12 | `crates/libs/intents-devices`, its part of `crates/apps/settings` | M |
+| D13 | `devices`, `print`, `scanners` |  | `crates/libs/intents-devices`, its part of `crates/apps/settings` | M |
 | D15 | `backups` | | `crates/libs/intents-backups` | M |
 | D17 | `users`, `reports` |  | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
@@ -155,12 +154,12 @@ mail. An agent that reads, shows and changes needs no prompt.
 | Wave | At once | Then |
 | :--- | :--- | :--- |
 | 3 | C5; A2 | gate 2 |
-| 4 | D12; D15; D18; A4; A6; A7; A11a | |
+| 4 | D15; D18; A4; A6; A7; A11a | |
 | 5 | A9; D9; D10; D13; D20; D22; C8; A3; A11b | |
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |
 | 7 | A8; C7 and A5 as decided | |
 
-`crates/apps/settings` is changed by one package at a time: D12, D13, C8, A1b, D17,
+`crates/apps/settings` is changed by one package at a time: D13, C8, A1b, D17,
 D19, A10, A8. `crates/platform`: A9, D8. `crates/libs/content`: A7.
 `crates/shell/quick-settings`: C8. `crates/apps/{mail,calendar,contacts,notes}`: A1b.
 

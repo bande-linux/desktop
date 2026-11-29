@@ -16,9 +16,6 @@ msgstr "{host} är en adress. Skriv namnet på värden som dess modell finns på
 msgid "The agent cannot be started: {error}"
 msgstr "Agenten kan inte startas: {error}"
 
-msgid "The agent’s home cannot be made: {error}"
-msgstr "Agentens hemmapp kan inte skapas: {error}"
-
 msgid "{agent} is sending to {host}"
 msgstr "{agent} skickar till {host}"
 
@@ -30,6 +27,9 @@ msgstr "Agenter"
 
 msgid "Your home folder is not known."
 msgstr "Din hemmapp är okänd."
+
+msgid "The agent’s home cannot be made: {error}"
+msgstr "Agentens hemmapp kan inte skapas: {error}"
 
 msgid "XDG_RUNTIME_DIR is not set."
 msgstr "XDG_RUNTIME_DIR är inte satt."

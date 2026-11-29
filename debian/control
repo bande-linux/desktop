@@ -1207,6 +1207,28 @@ Description: calculator for the Bande desktop
  radians, hexadecimal, octal and binary with bitwise operations and word
  sizes, Reverse Polish Notation and a paper tape.
 
+Package: bande-music
+Architecture: any
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Section: sound
+Depends: ${shlibs:Depends},
+ fonts-inter,
+ fonts-manrope,
+ fonts-jetbrains-mono,
+ bande-player (= ${binary:Version}),
+ gstreamer1.0-plugins-base,
+ ${misc:Depends}
+Recommends: gstreamer1.0-plugins-good,
+ gstreamer1.0-pulseaudio,
+ gstreamer1.0-libav
+Description: music library for the Bande desktop
+ The music library of the Bande desktop: the songs in the Music folder by
+ song, album, artist and playlist, with a queue, search and media keys.
+ Tags are read from the files in a confined process, and playlists are
+ kept as M3U files. Search, the command line and agents can find and
+ play music through Bande Intents.
+
 Package: bande-player
 Architecture: any
 Built-Using: ${cargo:Built-Using}
@@ -1378,6 +1400,7 @@ Recommends: bande-greeter (>= ${source:Version}),
  bande-calculator (>= ${source:Version}),
  bande-viewer (>= ${source:Version}),
  bande-player (>= ${source:Version}),
+ bande-music (>= ${source:Version}),
  bande-clock (>= ${source:Version}),
  bande-disks (>= ${source:Version}),
  bande-text-editor (>= ${source:Version}),

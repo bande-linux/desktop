@@ -1686,6 +1686,7 @@ dependencies = [
 name = "bande-music"
 version = "0.2.0"
 dependencies = [
+ "accesskit",
  "bande-app",
  "bande-app-menu",
  "bande-content",
@@ -1697,6 +1698,7 @@ dependencies = [
  "bande-search",
  "bande-test-bus",
  "bande-test-intents",
+ "bande-test-wayland",
  "bande-toolkit",
  "bande-watch",
  "bande-xdg",

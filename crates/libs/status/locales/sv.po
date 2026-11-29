@@ -52,6 +52,15 @@ msgstr "Det gick inte att ansluta till {name}"
 msgid "Bluetooth"
 msgstr "Bluetooth"
 
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Wi-Fi can’t be turned on"
+msgstr "Det går inte att slå på Wi-Fi"
+
+msgid "Wi-Fi is turned off by a switch or key on this computer."
+msgstr "Wi-Fi är avstängt med en knapp eller tangent på den här datorn."
+
 msgid "{program} in {app}"
 msgstr "{program} i {app}"
 
@@ -156,12 +165,3 @@ msgstr "Datum och tid"
 
 msgid "The Wi-Fi networks nearby are in a country where the time differs from this computer’s clock."
 msgstr "Wi-Fi-näten i närheten finns i ett land där tiden skiljer sig från datorns klocka."
-
-msgid "Wi-Fi"
-msgstr "Wi-Fi"
-
-msgid "Wi-Fi can’t be turned on"
-msgstr "Det går inte att slå på Wi-Fi"
-
-msgid "Wi-Fi is turned off by a switch or key on this computer."
-msgstr "Wi-Fi är avstängt med en knapp eller tangent på den här datorn."

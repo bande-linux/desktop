@@ -28,6 +28,9 @@ msgstr "Ångra ”{change}”"
 msgid "Choose a Folder to Keep Out of Search"
 msgstr "Välj en mapp att utesluta från sökning"
 
+msgid "Couldn’t make this change."
+msgstr "Det gick inte att göra ändringen."
+
 msgid "today at {time}"
 msgstr "i dag {time}"
 
@@ -536,9 +539,6 @@ msgstr "{service} svarar inte. Försök igen om en stund."
 
 msgid "Only an administrator can change this."
 msgstr "Bara en administratör kan ändra detta."
-
-msgid "Couldn’t make this change."
-msgstr "Det gick inte att göra ändringen."
 
 msgid "This computer can’t sleep, so it stays on when idle."
 msgstr "Den här datorn kan inte vila, så den förblir på när den inte används."
@@ -1898,6 +1898,9 @@ msgstr "Det gick inte att ändra ljudinställningarna."
 msgid "Couldn’t turn Wi-Fi on or off."
 msgstr "Det gick inte att slå på eller av Wi-Fi."
 
+msgid "Wi-Fi is turned off by a switch or key on this computer."
+msgstr "Wi-Fi är avstängt med en knapp eller tangent på den här datorn."
+
 msgid "Couldn’t change the network settings."
 msgstr "Det gick inte att ändra nätverksinställningarna."
 
@@ -2614,6 +2617,3 @@ msgstr "Skriv ett namn på surfzonen med högst 32 tecken."
 
 msgid "Use a password of 8 to 63 letters, digits and symbols."
 msgstr "Använd ett lösenord med 8 till 63 bokstäver, siffror och symboler."
-
-msgid "Wi-Fi is turned off by a switch or key on this computer."
-msgstr "Wi-Fi är avstängt med en knapp eller tangent på den här datorn."

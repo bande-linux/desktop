@@ -323,7 +323,7 @@ impl Perform<Devices> for FindPrinter {
     }
 }
 
-struct Queued {
+pub struct Queued {
     reference: Ref<print::Job>,
     title: String,
     printer: String,
@@ -431,33 +431,33 @@ impl Find<Devices> for FindJob {
 }
 
 impl Perform<Devices> for CancelJob {
-    type Prepared = Ref<print::Job>;
+    type Prepared = Queued;
     type Output = ();
 
-    fn prepare(self, owner: &Devices, limits: &Limits) -> Result<Plan<Ref<print::Job>>, Refusal> {
-        job(&client(owner)?, &self.job, limits)?;
+    fn prepare(self, owner: &Devices, limits: &Limits) -> Result<Plan<Queued>, Refusal> {
+        let found = job(&client(owner)?, &self.job, limits)?;
         Ok(Plan {
             effects: vec![Effect::Disrupt],
             summary: tr!("Cancel a print job"),
             rows: vec![Row::new(
                 RowKind::Thing,
                 tr!("Print Job"),
-                self.job.to_string(),
+                found.title.clone(),
             )],
             references: vec![self.job.to_string()],
-            prepared: self.job,
+            prepared: found,
         })
     }
 
-    fn perform(
-        reference: Ref<print::Job>,
-        owner: &Devices,
-        _job: &Job,
-    ) -> Result<Done<()>, Refusal> {
+    fn perform(prepared: Queued, owner: &Devices, _job: &Job) -> Result<Done<()>, Refusal> {
         let client = client(owner)?;
         let found = queued(&client)?
             .into_iter()
-            .find(|job| job.reference.as_str() == reference.as_str())
+            .find(|job| {
+                job.reference.as_str() == prepared.reference.as_str()
+                    && job.title == prepared.title
+                    && job.printer == prepared.printer
+            })
             .ok_or_else(no_job)?;
         match found.cancel {
             Cancel::Service(id) => client.cancel(id).map_err(refusal)?,
@@ -504,7 +504,9 @@ impl Perform<Devices> for Start {
         };
         let capabilities = client.capabilities(&target.id).map_err(refusal)?;
         let paper = match &self.paper {
-            Some(paper) if !capabilities.media.contains(&paper.0) => {
+            Some(paper)
+                if !capabilities.media.is_empty() && !capabilities.media.contains(&paper.0) =>
+            {
                 return Err(Refusal::invalid("paper", capabilities.media));
             }
             Some(paper) => paper.0.clone(),
@@ -519,19 +521,10 @@ impl Perform<Devices> for Start {
         if self.colour == Some(true) && !capabilities.color {
             return Err(Refusal::invalid("colour", vec![tr!("no")]));
         }
-        let most = || {
-            Refusal::invalid(
-                "copies",
-                vec![tr!("at most {most}", most = capabilities.maximum_copies)],
-            )
-        };
         let copies = self
             .copies
             .map_or(Ok(1), |copies| i32::try_from(copies.0))
-            .map_err(|_| most())?;
-        if copies > capabilities.maximum_copies.max(1) {
-            return Err(most());
-        }
+            .map_err(|error| Refusal::failed(error.to_string()))?;
         let (mut opened, _) = Client::passing(&owner.connection, limits)?.open_files(
             &Manifests::installed(),
             &[self.file.as_str().to_owned()],
@@ -544,7 +537,7 @@ impl Perform<Devices> for Start {
             return Err(Refusal::invalid("file", vec![tr!("a PDF file")]));
         }
         let mut rows = vec![
-            Row::new(RowKind::Thing, tr!("File"), self.file.to_string()),
+            Row::new(RowKind::Thing, tr!("File"), file.name.clone()),
             Row::new(RowKind::Thing, tr!("Printer"), target.name.clone()),
             Row::new(RowKind::Count, tr!("Copies"), copies.to_string()),
         ];

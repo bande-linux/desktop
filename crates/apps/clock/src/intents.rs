@@ -25,7 +25,7 @@ const LABEL: &str = "label";
 type Labelled = Text<LABEL_LIMIT>;
 
 pub fn unreadable(error: &str) -> Refusal {
-    Refusal::unavailable(tr!("Clock's alarms cannot be read: {error}", error = error))
+    Refusal::unavailable(tr!("Clock's alarms can’t be read: {error}", error = error))
 }
 
 pub fn unsaved(error: &std::io::Error) -> Refusal {

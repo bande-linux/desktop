@@ -24,10 +24,10 @@ pub fn folder(session: &Connection, manifests: &Manifests, path: &Path) -> Resul
         .ok()
         .filter(|below| !below.as_os_str().is_empty())
         .ok_or_else(|| {
-            tr!("Choose a folder inside your home folder; the home folder itself cannot be given.")
+            tr!("Choose a folder inside your home folder; the home folder itself can’t be given.")
         })?;
     let (manifest, _) = manifests.intent(FIND).ok_or_else(|| {
-        tr!("Files cannot be given now, since Bande’s file service is not installed.")
+        tr!("Files can’t be given now, since Bande’s file service is not installed.")
     })?;
     let client = Client::new(session);
     let mut within: Option<String> = None;
@@ -59,7 +59,7 @@ pub fn folder(session: &Connection, manifests: &Manifests, path: &Path) -> Resul
             }
         };
         within = Some(found.ok_or_else(|| {
-            tr!("“{folder}” cannot be given: hidden folders and what is in them are never shown to agents.", folder = path.display().to_string())
+            tr!("“{folder}” can’t be given: hidden folders and what is in them are never shown to agents.", folder = path.display().to_string())
         })?);
     }
     let reference = within.ok_or_else(|| tr!("Choose a folder inside your home folder."))?;

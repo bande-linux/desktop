@@ -311,7 +311,7 @@ msgid_plural "{count} unread"
 msgstr[0] "{count} oläst"
 msgstr[1] "{count} olästa"
 
-msgid "{mailbox} is empty"
+msgid "{mailbox} Is Empty"
 msgstr "{mailbox} är tom"
 
 msgid "No Unread Messages"
@@ -320,11 +320,11 @@ msgstr "Inga olästa meddelanden"
 msgid "No Flagged Messages"
 msgstr "Inga flaggade meddelanden"
 
-msgid "No messages match “{search}”"
-msgstr "Inga meddelanden matchar ”{search}”"
+msgid "No Results"
+msgstr "Inga resultat"
 
-msgid "Search looks in the sender, recipients, subject and text."
-msgstr "Sökningen letar i avsändare, mottagare, ämne och text."
+msgid "No message matches “{search}”. Search looks in the sender, recipients, subject and text."
+msgstr "Inget meddelande matchar ”{search}”. Sökningen letar i avsändare, mottagare, ämne och text."
 
 msgid "No Message Selected"
 msgstr "Inget meddelande markerat"

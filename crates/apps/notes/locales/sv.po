@@ -157,7 +157,7 @@ msgstr "en anteckning"
 msgid "The note is being written in now"
 msgstr "Det skrivs i anteckningen just nu"
 
-msgid "What is typed in Notes cannot be kept: {error}"
+msgid "What is typed in Notes can’t be kept: {error}"
 msgstr "Det som skrivs i Anteckningar kan inte sparas: {error}"
 
 msgid "New note: {title}"

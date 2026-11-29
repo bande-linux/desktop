@@ -1075,7 +1075,7 @@ impl Tools<'_> {
         accept(arguments, &["receipt", "job", "again"])?;
         if text(arguments, "job")?.is_some() {
             return Err(Refusal::unavailable(tr!(
-                "A job cannot be stopped from here yet. Wait for it with job, then undo its receipt."
+                "A job can’t be stopped from here yet. Wait for it with job, then undo its receipt."
             ))
             .into());
         }

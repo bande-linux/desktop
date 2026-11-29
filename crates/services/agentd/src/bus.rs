@@ -27,7 +27,7 @@ fn program(bus: &zbus::blocking::Connection, sender: &str) -> Option<(u32, PathB
 }
 
 fn refused() -> fdo::Error {
-    fdo::Error::AccessDenied(tr!("A program in a sandbox cannot change agents"))
+    fdo::Error::AccessDenied(tr!("A program in a sandbox can’t change agents"))
 }
 
 fn shown(agent: &Agent, connected: bool) -> Json {
@@ -110,7 +110,7 @@ impl Agents {
         self.work(&header, move |broker, _| {
             if sandboxed && !Path::new(start::SANDBOX).exists() {
                 return Err(tr!(
-                    "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
+                    "Agents can’t run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
                 ));
             }
             locked(&broker.agents).add(&name, &command, sandboxed, &host)?;

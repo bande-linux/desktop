@@ -67,7 +67,7 @@ pub fn write(folder: &Path, token: &str, entry: &Entry) -> Result<(), String> {
     written.map_err(|error| {
         tracing::warn!("cannot log for an agent: {error}");
         tr!(
-            "What the agent does cannot be logged: {error}",
+            "What the agent does can’t be logged: {error}",
             error = error
         )
     })

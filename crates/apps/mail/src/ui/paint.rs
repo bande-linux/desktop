@@ -602,14 +602,17 @@ impl MailView {
     pub(crate) fn empty_list_text(&self) -> (String, String) {
         match (self.search.trim(), self.filter) {
             ("", Filter::All) => (
-                tr!("{mailbox} is empty", mailbox = self.title()),
+                tr!("{mailbox} Is Empty", mailbox = self.title()),
                 self.sync_line(),
             ),
             ("", Filter::Unread) => (tr!("No Unread Messages"), String::new()),
             ("", Filter::Flagged) => (tr!("No Flagged Messages"), String::new()),
             (search, _) => (
-                tr!("No messages match “{search}”", search = search.to_owned()),
-                tr!("Search looks in the sender, recipients, subject and text."),
+                tr!("No Results"),
+                tr!(
+                    "No message matches “{search}”. Search looks in the sender, recipients, subject and text.",
+                    search = search.to_owned()
+                ),
             ),
         }
     }

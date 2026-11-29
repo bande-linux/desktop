@@ -110,7 +110,7 @@ pub struct Tokens {
 
 fn unavailable(error: rusqlite::Error) -> Refusal {
     Refusal::unavailable(tr!(
-        "References to files cannot be kept: {error}",
+        "References to files can’t be kept: {error}",
         error = error.to_string()
     ))
 }

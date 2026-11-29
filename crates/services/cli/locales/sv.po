@@ -16,7 +16,7 @@ msgstr "Ingen klient beskrivs som ”{client}”. En klients paket lägger {file
 msgid "{file} does not describe a client: it needs “command”, “config” and “key”."
 msgstr "{file} beskriver ingen klient: den behöver ”command”, ”config” och ”key”."
 
-msgid "{file} cannot be read: {error}"
+msgid "{file} can’t be read: {error}"
 msgstr "{file} kan inte läsas: {error}"
 
 msgid "{file} is not plain JSON, so it is left as it is. Add the server to it yourself."
@@ -35,7 +35,7 @@ msgstr "j"
 msgid "{file} was left as it was."
 msgstr "{file} lämnades som den var."
 
-msgid "{file} cannot be written: {error}"
+msgid "{file} can’t be written: {error}"
 msgstr "{file} kan inte skrivas: {error}"
 
 msgid "{file} now starts the agent's server."
@@ -50,10 +50,10 @@ msgstr "{agent} är tillagd. Ge den behörigheter i Inställningar, under Agente
 msgid "For an agent with a shell, the skill is in {folder}"
 msgstr "För en agent med skal finns färdigheten i {folder}"
 
-msgid "{program} cannot be started: {error}. Install bande-agent."
+msgid "{program} can’t be started: {error}. Install bande-agent."
 msgstr "{program} kan inte startas: {error}. Installera bande-agent."
 
-msgid "The server cannot be talked to"
+msgid "The server can’t be talked to"
 msgstr "Det går inte att tala med servern"
 
 msgid "The server stopped: {error}"
@@ -77,7 +77,7 @@ msgstr "Test av {agent}"
 msgid "Made by “bande agent test” and undone at once."
 msgstr "Gjord av ”bande agent test” och ångrad direkt."
 
-msgid "The skill cannot be copied to {folder}: {error}"
+msgid "The skill can’t be copied to {folder}: {error}"
 msgstr "Färdigheten kan inte kopieras till {folder}: {error}"
 
 msgid "The skill is in {folder}"

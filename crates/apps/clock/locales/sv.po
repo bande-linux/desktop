@@ -142,7 +142,7 @@ msgstr "Fortsätt timer: {length}"
 msgid "Stop timer: {length}"
 msgstr "Stoppa timer: {length}"
 
-msgid "Clock's alarms cannot be read: {error}"
+msgid "Clock's alarms can’t be read: {error}"
 msgstr "Klockas alarm kan inte läsas: {error}"
 
 msgid "Clock could not be saved: {error}"

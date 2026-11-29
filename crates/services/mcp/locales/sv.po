@@ -7,10 +7,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Bande's agent broker cannot be reached: {error}"
+msgid "Bande's agent broker can’t be reached: {error}"
 msgstr "Bandes agentförmedlare kan inte nås: {error}"
 
-msgid "Bande's agent broker cannot be started: {error}. Is bande-agent installed?"
+msgid "Bande's agent broker can’t be started: {error}. Is bande-agent installed?"
 msgstr "Bandes agentförmedlare kan inte startas: {error}. Är bande-agent installerat?"
 
 msgid "The agent broker did not answer"

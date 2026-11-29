@@ -666,8 +666,13 @@ impl State {
             .filter(|index| !self.windows[*index].fixed_size())
         {
             let output = self.screen_rect(self.screen_of(&self.windows[index]));
-            let (_, was_maximized) = self.windows[index].placed_states();
-            let tile = self.windows[index].tile.map(|(tile, _)| tile);
+            let (was_full_screen, was_maximized) = self.windows[index].placed_states();
+            let tile = self.windows[index]
+                .tile
+                .map(|(tile, _)| tile)
+                .or(self.windows[index]
+                    .tile_before_full_screen
+                    .filter(|_| was_full_screen));
             self.place(index, xdg_toplevel::State::Fullscreen, Some(output));
             self.windows[index].tile_before_full_screen = tile;
             self.windows[index].resize = None;

@@ -138,7 +138,7 @@ impl Broker {
         put("domains", Value::from(domains));
         if limits.len() != 2 {
             return Err(tr!(
-                "The permissions of {agent} cannot be passed on.",
+                "The permissions of {agent} can’t be passed on.",
                 agent = agent.name.clone()
             ));
         }
@@ -156,7 +156,7 @@ impl Broker {
     fn link(&self, agent: &str, stream: &UnixStream) -> Result<u64, String> {
         let stream = stream
             .try_clone()
-            .map_err(|error| tr!("The connection cannot be kept: {error}", error = error))?;
+            .map_err(|error| tr!("The connection can’t be kept: {error}", error = error))?;
         let mut links = locked(&self.links);
         self.admitted(agent)?;
         links.next += 1;

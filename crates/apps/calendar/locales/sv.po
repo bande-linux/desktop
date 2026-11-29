@@ -46,10 +46,10 @@ msgstr "visa händelse {event}"
 msgid "The event was changed by something else"
 msgstr "Händelsen har ändrats av något annat"
 
-msgid "The calendar “{calendar}” cannot be changed"
+msgid "The calendar “{calendar}” can’t be changed"
 msgstr "Kalendern ”{calendar}” kan inte ändras"
 
-msgid "The earlier event cannot be read"
+msgid "The earlier event can’t be read"
 msgstr "Den tidigare händelsen kan inte läsas"
 
 msgid "event"

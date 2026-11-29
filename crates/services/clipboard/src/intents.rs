@@ -144,7 +144,7 @@ impl Clipboard {
             Some(id) => history.promote(id, now()).ok_or_else(gone)?,
             None => {
                 if !history.record(copy.contents.clone(), now()) {
-                    return Err(Refusal::failed(tr!("This cannot be copied")));
+                    return Err(Refusal::failed(tr!("This can’t be copied")));
                 }
                 copy.contents
             }

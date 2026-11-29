@@ -81,7 +81,7 @@ fn not_open() -> Refusal {
 }
 
 fn cannot(player: String) -> Refusal {
-    Refusal::unavailable(tr!("{player} cannot do that now", player = player))
+    Refusal::unavailable(tr!("{player} can’t do that now", player = player))
 }
 
 fn installed_apps() -> Vec<DesktopEntry> {

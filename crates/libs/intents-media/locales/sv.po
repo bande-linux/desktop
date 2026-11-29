@@ -49,7 +49,7 @@ msgstr "Ingen spelare är öppen"
 msgid "That player is not open"
 msgstr "Den spelaren är inte öppen"
 
-msgid "{player} cannot do that now"
+msgid "{player} can’t do that now"
 msgstr "{player} kan inte göra det nu"
 
 msgid "Play in {player}"

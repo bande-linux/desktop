@@ -240,7 +240,7 @@ impl Perform<Sessions> for Pause {
             How::Sleep => {
                 let manager = ManagerProxyBlocking::new(&system)?;
                 if !logind::sleep(&manager, false)? {
-                    return Err(Refusal::unavailable(tr!("This computer cannot sleep now")));
+                    return Err(Refusal::unavailable(tr!("This computer can’t sleep now")));
                 }
             }
         }

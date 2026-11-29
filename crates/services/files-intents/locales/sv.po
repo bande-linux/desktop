@@ -105,7 +105,7 @@ msgstr "Hämta dokument"
 msgid "This is not a document"
 msgstr "Detta är inget dokument"
 
-msgid "The document cannot be read"
+msgid "The document can’t be read"
 msgstr "Dokumentet kan inte läsas"
 
 msgid "This is not a folder"
@@ -159,7 +159,7 @@ msgstr "Töm papperskorgen"
 msgid "Home"
 msgstr "Hem"
 
-msgid "What it replaces cannot be moved to the Trash: {error}"
+msgid "What it replaces can’t be moved to the Trash: {error}"
 msgstr "Det som ersätts kan inte flyttas till papperskorgen: {error}"
 
 msgid "Show “{name}” in Files"
@@ -213,7 +213,7 @@ msgstr "En agent får inte skapa eller ändra detta"
 msgid "There is no home folder"
 msgstr "Det finns ingen hemmapp"
 
-msgid "References to files cannot be kept: {error}"
+msgid "References to files can’t be kept: {error}"
 msgstr "Hänvisningar till filer kan inte sparas: {error}"
 
 msgid "The file was replaced or changed since"
@@ -234,7 +234,7 @@ msgstr "Mappen den låg i är borta"
 msgid "It has no name"
 msgstr "Den har inget namn"
 
-msgid "It cannot be moved to the Trash: {error}"
+msgid "It can’t be moved to the Trash: {error}"
 msgstr "Det går inte att flytta till papperskorgen: {error}"
 
 msgid "Move {things} to the Trash"
@@ -252,7 +252,7 @@ msgstr "Nyast"
 msgid "Trash"
 msgstr "Papperskorgen"
 
-msgid "This cannot be undone"
+msgid "This can’t be undone"
 msgstr "Detta kan inte ångras"
 
 msgid "Delete {count} item in the Trash for good"

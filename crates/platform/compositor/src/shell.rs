@@ -23,6 +23,8 @@ use crate::state::{ClientState, State, client_pid, is_mapped};
 pub(crate) const OPEN_TERMINAL_SINCE: u32 = 5;
 pub(crate) const SHELL_VERSION: u32 = 9;
 const INSERT_PATIENCE: Duration = Duration::from_secs(1);
+const QUICK_SETTINGS_NAMESPACE: &str = "quick-settings";
+const NOTIFICATIONS_NAMESPACE: &str = "notifications";
 
 #[derive(Clone)]
 pub(crate) struct PanelAnchor {
@@ -206,19 +208,32 @@ impl State {
 
     fn toggle_panel_on(&mut self, panel: bande_shell_v1::Panel, screen: usize) {
         self.carry_hidden_layers_to(screen);
-        let opens_on = match panel {
-            bande_shell_v1::Panel::Notifications => 0,
-            _ => screen,
-        };
-        let output = self.screens[opens_on].name();
         for anchor in self
             .panel_anchors
             .iter()
-            .filter(|anchor| anchor.panel == panel && anchor.output == output)
+            .filter(|anchor| anchor.panel == panel && self.relays(anchor))
         {
             self.each_shell(|shell| send_panel_anchor(shell, anchor));
         }
         self.each_shell(|shell| shell.toggle_panel(panel));
+    }
+
+    fn panel_screen(&self, panel: bande_shell_v1::Panel) -> usize {
+        let namespace = match panel {
+            bande_shell_v1::Panel::Notifications => NOTIFICATIONS_NAMESPACE,
+            _ => QUICK_SETTINGS_NAMESPACE,
+        };
+        (0..self.screens.len())
+            .find(|screen| {
+                layer_map_for_output(&self.screens[*screen].output)
+                    .layers()
+                    .any(|layer| layer.namespace() == namespace)
+            })
+            .unwrap_or_else(|| self.screen_for_layer(namespace))
+    }
+
+    fn relays(&self, anchor: &PanelAnchor) -> bool {
+        anchor.output == self.screens[self.panel_screen(anchor.panel)].name()
     }
 
     fn screen_of_bar(&self, surface: &WlSurface) -> usize {
@@ -257,8 +272,10 @@ impl State {
         };
         self.panel_anchors
             .retain(|known| known.panel != panel || known.output != anchor.output);
-        for shell in &self.shell_resources {
-            send_panel_anchor(shell, &anchor);
+        if self.relays(&anchor) {
+            for shell in &self.shell_resources {
+                send_panel_anchor(shell, &anchor);
+            }
         }
         self.panel_anchors.push(anchor);
     }
@@ -277,6 +294,9 @@ impl State {
                 continue;
             }
             self.panel_anchors[index].zone = zone;
+            if !self.relays(&self.panel_anchors[index]) {
+                continue;
+            }
             for shell in &self.shell_resources {
                 send_panel_anchor(shell, &self.panel_anchors[index]);
             }
@@ -528,7 +548,11 @@ impl GlobalDispatch<BandeShellV1, ()> for State {
         state.announce_input_sources_to(&shell);
         state.announce_app_processes_to(&shell);
         state.announce_windowless_apps_to(&shell);
-        for anchor in &state.panel_anchors {
+        for anchor in state
+            .panel_anchors
+            .iter()
+            .filter(|anchor| state.relays(anchor))
+        {
             send_panel_anchor(&shell, anchor);
         }
         for (output, full_screen) in &state.announced_full_screen {

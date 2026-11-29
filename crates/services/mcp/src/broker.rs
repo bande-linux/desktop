@@ -59,7 +59,7 @@ fn reached() -> Result<UnixStream, Json> {
     if Path::new(SANDBOXED).exists() {
         return UnixStream::connect(SANDBOXED).map_err(|error| {
             unavailable(tr!(
-                "Bande's agent broker cannot be reached: {error}",
+                "Bande's agent broker can’t be reached: {error}",
                 error = error
             ))
         });
@@ -71,13 +71,13 @@ fn reached() -> Result<UnixStream, Json> {
     }
     start_broker(&runtime.join("bus")).map_err(|error| {
         unavailable(tr!(
-            "Bande's agent broker cannot be started: {error}. Is bande-agent installed?",
+            "Bande's agent broker can’t be started: {error}. Is bande-agent installed?",
             error = error
         ))
     })?;
     UnixStream::connect(&socket).map_err(|error| {
         unavailable(tr!(
-            "Bande's agent broker cannot be reached: {error}",
+            "Bande's agent broker can’t be reached: {error}",
             error = error
         ))
     })
@@ -107,7 +107,7 @@ impl Broker {
         let stream = reached()?;
         let reader = stream.try_clone().map(BufReader::new).map_err(|error| {
             unavailable(tr!(
-                "Bande's agent broker cannot be reached: {error}",
+                "Bande's agent broker can’t be reached: {error}",
                 error = error
             ))
         })?;

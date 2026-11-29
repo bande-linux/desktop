@@ -10,7 +10,7 @@ use smithay::wayland::fractional_scale::with_fractional_scale;
 use crate::logind::SessionReport;
 use crate::motion::{Look, OPENING_SCALE};
 use crate::screen::{OutputConfig, OutputSettings, Screen};
-use crate::state::{Compositor, State, is_mapped};
+use crate::state::{Compositor, State, is_mapped, send_preferred_scale};
 
 const MAIN_SCREEN_LAYERS: [&str; 4] = ["desktop", "notifications", "greeter", "screenshot"];
 
@@ -92,7 +92,9 @@ impl State {
                     .is_err()
                 {
                     layer.layer_surface().send_close();
+                    continue;
                 }
+                send_preferred_scale(layer.wl_surface(), self.screens[to].scale());
             }
         }
     }

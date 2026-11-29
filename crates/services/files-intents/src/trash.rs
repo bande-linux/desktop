@@ -129,7 +129,7 @@ impl Files {
                 }
                 Err(stopped.unwrap_or_else(|| {
                     Stop::This(Refusal::unavailable(tr!(
-                        "It cannot be moved to the Trash: {error}",
+                        "It can’t be moved to the Trash: {error}",
                         error = error.to_string()
                     )))
                 }))
@@ -288,7 +288,7 @@ impl Perform<Files> for DeleteTrash {
         described.push(Row::new(
             RowKind::Loss,
             tr!("Trash"),
-            tr!("This cannot be undone"),
+            tr!("This can’t be undone"),
         ));
         let seen: Vec<Seen> = items
             .iter()

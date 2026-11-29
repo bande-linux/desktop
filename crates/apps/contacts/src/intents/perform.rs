@@ -43,12 +43,12 @@ pub(super) fn parsed(data: &str) -> Result<Card, Refusal> {
         .cards
         .into_iter()
         .next()
-        .ok_or_else(|| Refusal::failed(tr!("The earlier contact cannot be read")))
+        .ok_or_else(|| Refusal::failed(tr!("The earlier contact can’t be read")))
 }
 
 fn read_only(library: &Library, info: &BookInfo) -> Refusal {
     Refusal::failed(tr!(
-        "The address book “{book}” cannot be changed",
+        "The address book “{book}” can’t be changed",
         book = book_name(library, info)
     ))
 }

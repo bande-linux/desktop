@@ -73,7 +73,7 @@ fn failed(error: impl std::fmt::Display) -> Refusal {
 fn unwritten(error: WriteError) -> Refusal {
     match error {
         WriteError::Unmappable => {
-            Refusal::conflict(tr!("The text cannot be written in this format"))
+            Refusal::conflict(tr!("The text can’t be written in this format"))
         }
         WriteError::Changed => changed(),
         WriteError::Io(error) => Refusal::failed(error),

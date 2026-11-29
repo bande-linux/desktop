@@ -1,0 +1,657 @@
+mod declared;
+mod perform;
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use bande_dav::References;
+use bande_intents::{
+    Describe, Domain, Effect, Find, Found, Limits, List, Name, Ref, Refusal, Store, Text, Wanted,
+};
+use bande_l10n::tr;
+use bande_packages::flatpak::{self, Permission, permissions};
+use bande_packages::{
+    Class, Client, Package as Available, Restart, debian_arch, running_release,
+};
+use zbus::blocking::Connection;
+
+pub use declared::{Find as FindPackages, FindUpdate, Get, Install, Package, Remove, StartCheck};
+use declared::{NOTES, Update};
+
+use crate::catalog::{Bundle, Component, search};
+use crate::media::{Catalogue, catalogue};
+use crate::view::{Task, block_text, deb, flatpak_reference, origin_name, problem_text, sources};
+use crate::view::Source;
+use crate::worker::{self, Problem};
+
+const DOMAIN: &str = "software";
+const FOLDER: &str = "bande-software";
+const REMEMBERED: &str = "packages";
+const FRESH: Duration = Duration::from_secs(30);
+const KNOWN: usize = 50_000;
+const DEB: &str = "deb";
+const FLATPAK: &str = "flatpak";
+const DEB_UPDATE: &str = "deb-update";
+const FLATPAK_UPDATE: &str = "flatpak-update";
+
+/// The software domain, over the system's package manager and the person's Flatpaks.
+/// `changed` is called after packages were installed or removed, or the sources were checked.
+pub fn domain(changed: impl Fn() + Send + Sync + 'static) -> Domain<Packages> {
+    let changed: Arc<dyn Fn() + Send + Sync> = Arc::new(changed);
+    Domain::new(move |_| Packages::open(Arc::clone(&changed)))
+        .find::<FindPackages>()
+        .find::<FindUpdate>()
+        .get::<Get, Package>()
+        .perform::<Install>()
+        .perform::<Remove>()
+        .perform::<StartCheck>()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Deb(String),
+    Flatpak { remote: String, reference: String },
+}
+
+#[derive(Debug, Clone)]
+enum Pending {
+    Deb(Available),
+    Flatpak(flatpak::Update),
+}
+
+struct Held<T> {
+    at: Instant,
+    value: Arc<T>,
+}
+
+fn fresh<T>(held: &Option<Held<T>>) -> Option<Arc<T>> {
+    held.as_ref()
+        .filter(|held| held.at.elapsed() < FRESH)
+        .map(|held| Arc::clone(&held.value))
+}
+
+/// What the software domain knows: the catalogue, the updates, and the references it gave.
+pub struct Packages {
+    system: Connection,
+    arch: &'static str,
+    references: References,
+    remembered: PathBuf,
+    debs: Mutex<BTreeSet<String>>,
+    known: Mutex<HashMap<String, Key>>,
+    catalogue: Mutex<Option<Held<Catalogue>>>,
+    updates: Mutex<Option<Held<Vec<Pending>>>>,
+    changed: Arc<dyn Fn() + Send + Sync>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn unreachable(error: &std::io::Error) -> Refusal {
+    Refusal::unavailable(error.to_string())
+}
+
+fn no_package() -> Refusal {
+    Refusal::not_found(tr!("There is no such package"))
+}
+
+fn no_update() -> Refusal {
+    Refusal::not_found(tr!("There is no such update"))
+}
+
+pub(crate) fn refused(error: &bande_packages::Error, task: Task, name: &str) -> Refusal {
+    let Some(failure) = worker::failure(error) else {
+        return Refusal::new(bande_intents::Reason::Declined, tr!("It was cancelled"));
+    };
+    let message = problem_text(failure.problem, task, name);
+    match failure.problem {
+        Problem::NotAuthorized => Refusal::new(bande_intents::Reason::Declined, message),
+        Problem::NoNetwork | Problem::Locked | Problem::NoPackageKit => {
+            Refusal::unavailable(message)
+        }
+        Problem::NotFound => Refusal::not_found(message),
+        _ => Refusal::failed(message),
+    }
+}
+
+pub(crate) fn flatpak_refused(error: flatpak::Error) -> Refusal {
+    let cause = error.cause();
+    match error {
+        flatpak::Error::Missing => Refusal::unavailable(error.to_string()),
+        flatpak::Error::Cancelled => {
+            Refusal::new(bande_intents::Reason::Declined, tr!("It was cancelled"))
+        }
+        flatpak::Error::Failed(details) => match cause {
+            flatpak::Cause::NoNetwork => Refusal::unavailable(details),
+            _ => Refusal::failed(details),
+        },
+    }
+}
+
+fn permission_word(permission: Permission) -> &'static str {
+    match permission {
+        Permission::Network => "network",
+        Permission::AllFiles => "all_files",
+        Permission::Home => "home",
+        Permission::ReadOnlyFiles => "read_files",
+        Permission::Folders => "folders",
+        Permission::Devices => "devices",
+        Permission::Audio => "sound",
+        Permission::Bluetooth => "bluetooth",
+        Permission::Printing => "printing",
+        Permission::Ssh => "ssh_keys",
+        Permission::X11 => "x11",
+        Permission::SessionBus => "session_bus",
+        Permission::SystemBus => "system_bus",
+        Permission::Settings => "settings",
+    }
+}
+
+fn app_of<'a>(catalogue: &'a Catalogue, key: &Key) -> Option<&'a Component> {
+    match key {
+        Key::Deb(name) => catalogue
+            .apps
+            .iter()
+            .find(|app| deb(app) == Some(name.as_str())),
+        Key::Flatpak { reference, .. } => {
+            let installed = catalogue
+                .flatpaks
+                .values()
+                .find(|installed| installed.reference == *reference);
+            catalogue.apps.iter().find(|app| {
+                installed.is_some_and(|installed| app.key() == installed.id)
+                    || app.bundles.iter().any(|bundle| {
+                        matches!(bundle, Bundle::Flatpak { reference: known, .. } if known == reference)
+                    })
+            })
+        }
+    }
+}
+
+fn flatpak_id(reference: &str) -> &str {
+    reference.split('/').nth(1).unwrap_or(reference)
+}
+
+fn keys_of(app: &Component, catalogue: &Catalogue) -> Vec<Key> {
+    let installed = catalogue.flatpaks.get(app.key());
+    sources(app)
+        .into_iter()
+        .filter_map(|source| match source {
+            Source::Debian => deb(app).map(|name| Key::Deb(name.to_owned())),
+            Source::Flatpak(remote) => {
+                let reference = installed
+                    .filter(|installed| installed.origin == remote)
+                    .map(|installed| installed.reference.as_str())
+                    .or_else(|| flatpak_reference(app, &remote))?;
+                Some(Key::Flatpak {
+                    reference: reference.to_owned(),
+                    remote,
+                })
+            }
+        })
+        .collect()
+}
+
+impl Packages {
+    fn open(changed: Arc<dyn Fn() + Send + Sync>) -> Result<Self, Refusal> {
+        let folder = bande_xdg::data_home()
+            .ok_or_else(|| Refusal::unavailable(tr!("Neither XDG_DATA_HOME nor HOME is set")))?
+            .join(FOLDER);
+        fs::create_dir_all(&folder).map_err(|error| unreachable(&error))?;
+        let references = References::of(&folder).map_err(|error| unreachable(&error))?;
+        let remembered = folder.join(REMEMBERED);
+        let debs = match fs::read_to_string(&remembered) {
+            Ok(text) => text.lines().map(str::to_owned).collect(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
+            Err(error) => return Err(unreachable(&error)),
+        };
+        let system = Connection::system().map_err(|error| Refusal::unavailable(error.to_string()))?;
+        Ok(Self {
+            system,
+            arch: debian_arch(),
+            references,
+            remembered,
+            debs: Mutex::new(debs),
+            known: Mutex::default(),
+            catalogue: Mutex::default(),
+            updates: Mutex::default(),
+            changed,
+        })
+    }
+
+    fn queries(&self) -> Client {
+        Client::background(&self.system)
+    }
+
+    fn catalogue(&self) -> Arc<Catalogue> {
+        let mut held = locked(&self.catalogue);
+        if let Some(catalogue) = fresh(&held) {
+            return catalogue;
+        }
+        let mut loaded = catalogue();
+        loaded.apps.retain(|app| !app.needs_x11);
+        let loaded = Arc::new(loaded);
+        *held = Some(Held {
+            at: Instant::now(),
+            value: Arc::clone(&loaded),
+        });
+        loaded
+    }
+
+    fn updates(&self) -> Result<Arc<Vec<Pending>>, Refusal> {
+        let mut held = locked(&self.updates);
+        if let Some(updates) = fresh(&held) {
+            return Ok(updates);
+        }
+        let debs = self
+            .queries()
+            .updates()
+            .map_err(|error| refused(&error, Task::Install, &tr!("the updates")))?;
+        let flatpaks = flatpak::updates(false).or_else(|error| match error {
+            flatpak::Error::Missing => Ok(Vec::new()),
+            error => Err(flatpak_refused(error)),
+        })?;
+        let pending = Arc::new(
+            debs.into_iter()
+                .map(Pending::Deb)
+                .chain(flatpaks.into_iter().map(Pending::Flatpak))
+                .collect(),
+        );
+        *held = Some(Held {
+            at: Instant::now(),
+            value: Arc::clone(&pending),
+        });
+        Ok(pending)
+    }
+
+    fn forget(&self) {
+        *locked(&self.catalogue) = None;
+        *locked(&self.updates) = None;
+    }
+
+    fn changed(&self) {
+        self.forget();
+        (self.changed)();
+    }
+
+    fn token(&self, key: &Key) -> String {
+        let token = match key {
+            Key::Deb(name) => self.references.token(DEB, name),
+            Key::Flatpak { remote, reference } => {
+                self.references.token(&format!("{FLATPAK}:{remote}"), reference)
+            }
+        };
+        let mut known = locked(&self.known);
+        if known.len() >= KNOWN {
+            known.clear();
+        }
+        known.insert(token.clone(), key.clone());
+        token
+    }
+
+    fn package(&self, key: &Key) -> Ref<Package> {
+        Ref::new(&self.token(key))
+    }
+
+    /// The reference of a Debian package that need not be in the catalogue, which is remembered
+    /// so that it is found again after a restart.
+    fn deb(&self, name: &str) -> Ref<Package> {
+        let mut debs = locked(&self.debs);
+        if debs.insert(name.to_owned()) {
+            let listed: String = debs.iter().map(|name| format!("{name}\n")).collect();
+            if let Err(error) = bande_xdg::replace_private_file(&self.remembered, listed) {
+                tracing::warn!("cannot remember the package {name}: {error}");
+            }
+        }
+        drop(debs);
+        self.package(&Key::Deb(name.to_owned()))
+    }
+
+    fn key(&self, reference: &Ref<Package>, limits: &Limits) -> Result<Key, Refusal> {
+        match limits.covers(DOMAIN, reference.as_str()) {
+            true => self.key_of(reference.token()),
+            false => Err(no_package()),
+        }
+    }
+
+    fn key_of(&self, token: &str) -> Result<Key, Refusal> {
+        if let Some(key) = locked(&self.known).get(token) {
+            return Ok(key.clone());
+        }
+        let catalogue = self.catalogue();
+        let catalogued = catalogue
+            .apps
+            .iter()
+            .flat_map(|app| keys_of(app, &catalogue));
+        let installed = catalogue
+            .flatpaks
+            .values()
+            .map(|installed| Key::Flatpak {
+                remote: installed.origin.clone(),
+                reference: installed.reference.clone(),
+            });
+        let debs: Vec<Key> = locked(&self.debs).iter().cloned().map(Key::Deb).collect();
+        let found = catalogued
+            .chain(installed)
+            .chain(debs)
+            .find(|key| self.token(key) == token);
+        found.ok_or_else(no_package)
+    }
+
+    fn update_token(&self, pending: &Pending) -> String {
+        match pending {
+            Pending::Deb(package) => self.references.token(DEB_UPDATE, &package.id),
+            Pending::Flatpak(update) => self.references.token(
+                FLATPAK_UPDATE,
+                &format!("{}\n{}", update.reference, update.version),
+            ),
+        }
+    }
+
+    fn update(&self, reference: &Ref<Update>, limits: &Limits) -> Result<Pending, Refusal> {
+        if !limits.covers(DOMAIN, reference.as_str()) {
+            return Err(no_update());
+        }
+        self.updates()?
+            .iter()
+            .find(|pending| self.update_token(pending) == reference.token())
+            .cloned()
+            .ok_or_else(no_update)
+    }
+
+    fn name(&self, key: &Key, catalogue: &Catalogue) -> String {
+        match (app_of(catalogue, key), key) {
+            (Some(app), _) => app.name.clone(),
+            (None, Key::Deb(name)) => name.clone(),
+            (None, Key::Flatpak { reference, .. }) => flatpak_id(reference).to_owned(),
+        }
+    }
+
+    fn deb_installed(&self, name: &str) -> Result<bool, Refusal> {
+        let found = self
+            .queries()
+            .resolve_installed(name)
+            .map_err(|error| refused(&error, Task::Install, name))?;
+        Ok(found.iter().any(|package| package.name == name))
+    }
+
+    fn is_installed(&self, key: &Key, catalogue: &Catalogue) -> Result<bool, Refusal> {
+        match (key, app_of(catalogue, key)) {
+            (Key::Deb(_), Some(app)) => Ok(catalogue.installed.contains(app.key())),
+            (Key::Deb(name), None) => self.deb_installed(name),
+            (Key::Flatpak { reference, .. }, _) => Ok(catalogue
+                .flatpaks
+                .values()
+                .any(|installed| installed.reference == *reference)),
+        }
+    }
+
+    fn installed_now(&self, key: &Key) -> Result<bool, Refusal> {
+        match key {
+            Key::Deb(name) => self.deb_installed(name),
+            Key::Flatpak { reference, .. } => {
+                let installed = flatpak::installed().map_err(flatpak_refused)?;
+                Ok(installed
+                    .iter()
+                    .any(|installed| installed.reference == *reference))
+            }
+        }
+    }
+
+    fn describe_deb(
+        &self,
+        name: &str,
+        installed: bool,
+        wanted: &Wanted,
+        thing: &mut Package,
+    ) -> Result<(), Refusal> {
+        let queries = self.queries();
+        let described = ["summary", "notes"]
+            .iter()
+            .any(|property| wanted.has(property));
+        if described && thing.summary.is_none() {
+            let found = queries
+                .resolve(&[name.to_owned()])
+                .map_err(|error| refused(&error, Task::Install, name))?;
+            if let Some(chosen) = found.iter().find(|package| package.name == name) {
+                let details = queries
+                    .details(std::slice::from_ref(&chosen.id))
+                    .map_err(|error| refused(&error, Task::Install, name))?;
+                if let Some(details) = details.first() {
+                    thing.summary = Some(Text::clipped(&details.summary));
+                    thing.notes = wanted
+                        .has("notes")
+                        .then(|| Text::clipped(&details.description));
+                }
+            }
+        }
+        if ["version", "size", "source"]
+            .iter()
+            .any(|property| wanted.has(property))
+        {
+            let facts = worker::details(&queries, self.arch, name)
+                .map_err(|error| refused(&error, Task::Install, name))?;
+            thing.version = facts
+                .installed
+                .clone()
+                .or(facts.available.clone())
+                .map(|version| Text::clipped(&version));
+            let size = match installed {
+                true => facts.size,
+                false => facts.download,
+            };
+            thing.size = Some(i64::try_from(size).unwrap_or(i64::MAX));
+            thing.source =
+                (!facts.origin.is_empty()).then(|| Name::new(&origin_name(&facts.origin)));
+        }
+        if wanted.has("restart") && !installed {
+            let found = queries
+                .resolve(&[name.to_owned()])
+                .map_err(|error| refused(&error, Task::Install, name))?;
+            if let Some(chosen) = bande_packages::native(&found, name, self.arch) {
+                let pulled = worker::pulled(&queries, std::slice::from_ref(&chosen.id))
+                    .map_err(|error| refused(&error, Task::Install, name))?;
+                thing.restart = Some(pulled.restart);
+            }
+        }
+        Ok(())
+    }
+
+    fn describe_flatpak(
+        &self,
+        remote: &str,
+        reference: &str,
+        installed: bool,
+        wanted: &Wanted,
+        thing: &mut Package,
+    ) -> Result<(), Refusal> {
+        thing.restart = Some(false);
+        thing.source = Some(Name::new(remote));
+        if !["version", "size", "permissions"]
+            .iter()
+            .any(|property| wanted.has(property))
+        {
+            return Ok(());
+        }
+        let facts = flatpak::facts(remote, reference, installed).map_err(flatpak_refused)?;
+        thing.version = (!facts.version.is_empty()).then(|| Text::clipped(&facts.version));
+        let size = match installed {
+            true => facts.size,
+            false => facts.download.saturating_add(facts.runtime_download),
+        };
+        thing.size = Some(i64::try_from(size).unwrap_or(i64::MAX));
+        thing.permissions = Some(List(
+            permissions(&facts.metadata)
+                .into_iter()
+                .map(|permission| Text::from(permission_word(permission)))
+                .collect(),
+        ));
+        Ok(())
+    }
+}
+
+impl Store for Packages {
+    fn look(&self, reference: &str, properties: &[String]) -> Result<String, Refusal> {
+        let reference = Ref::<Package>::parse(reference).ok_or_else(no_package)?;
+        let key = self.key_of(reference.token())?;
+        let mut looked = String::new();
+        for property in properties {
+            match property.as_str() {
+                "installed" => looked.push_str(&format!("installed={}\n", self.installed_now(&key)?)),
+                other => return Err(Refusal::invalid("properties", vec![other.to_owned()])),
+            }
+        }
+        Ok(looked)
+    }
+}
+
+impl Find<Packages> for FindPackages {
+    type Thing = Package;
+
+    fn find(self, packages: &Packages, limits: &Limits) -> Result<Found<Package>, Refusal> {
+        let catalogue = packages.catalogue();
+        let text = self.text.map(|text| text.0).unwrap_or_default();
+        let described = limits.allows(DOMAIN, Effect::ReadForeign);
+        let mut references = Vec::new();
+        for index in search(&catalogue.apps, &text, described) {
+            let Some(app) = catalogue.apps.get(index) else {
+                continue;
+            };
+            for key in keys_of(app, &catalogue) {
+                if let Some(wanted) = self.installed
+                    && packages.is_installed(&key, &catalogue)? != wanted
+                {
+                    continue;
+                }
+                let reference = packages.package(&key);
+                if limits.covers(DOMAIN, reference.as_str()) {
+                    references.push(reference);
+                }
+            }
+        }
+        Ok(Found {
+            references,
+            matched_foreign: described && !text.trim().is_empty(),
+        })
+    }
+}
+
+impl Find<Packages> for FindUpdate {
+    type Thing = Update;
+
+    fn find(self, packages: &Packages, limits: &Limits) -> Result<Found<Update>, Refusal> {
+        Ok(Found::new(
+            packages
+                .updates()?
+                .iter()
+                .map(|pending| Ref::new(&packages.update_token(pending)))
+                .filter(|reference: &Ref<Update>| limits.covers(DOMAIN, reference.as_str()))
+                .collect(),
+        ))
+    }
+}
+
+impl Describe<Package> for Packages {
+    fn describe(
+        &self,
+        reference: &Ref<Package>,
+        wanted: &Wanted,
+        limits: &Limits,
+    ) -> Result<Package, Refusal> {
+        let key = self.key(reference, limits)?;
+        let catalogue = self.catalogue();
+        let app = app_of(&catalogue, &key);
+        let installed = self.is_installed(&key, &catalogue)?;
+        let name = Name::new(&self.name(&key, &catalogue));
+        let mut thing = Package {
+            reference: reference.clone(),
+            title: name.clone(),
+            name: Some(name),
+            summary: app.map(|app| Text::clipped(&app.summary)),
+            notes: app.filter(|_| wanted.has("notes")).map(|app| {
+                let blocks: Vec<String> = app.description.iter().map(block_text).collect();
+                Text::<NOTES>::clipped(&blocks.join("\n\n"))
+            }),
+            version: None,
+            size: None,
+            installed: Some(installed),
+            restart: None,
+            source: None,
+            permissions: None,
+        };
+        match &key {
+            Key::Deb(name) => self.describe_deb(name, installed, wanted, &mut thing)?,
+            Key::Flatpak { remote, reference } => {
+                self.describe_flatpak(remote, reference, installed, wanted, &mut thing)?
+            }
+        }
+        Ok(thing)
+    }
+}
+
+fn restarts(client: &Client, package: &Available) -> Result<bool, bande_packages::Error> {
+    let restart = client
+        .update_details(std::slice::from_ref(&package.id))?
+        .first()
+        .map(|detail| detail.restart)
+        .unwrap_or(Restart::None);
+    Ok(Class::of(package, restart, &running_release()) == Class::Offline)
+}
+
+impl Describe<Update> for Packages {
+    fn describe(
+        &self,
+        reference: &Ref<Update>,
+        wanted: &Wanted,
+        limits: &Limits,
+    ) -> Result<Update, Refusal> {
+        let pending = self.update(reference, limits)?;
+        let catalogue = self.catalogue();
+        let queries = self.queries();
+        Ok(match pending {
+            Pending::Deb(package) => {
+                let key = Key::Deb(package.name.clone());
+                let failed = |error: bande_packages::Error| refused(&error, Task::Install, &package.name);
+                let size = match wanted.has("size") {
+                    true => queries
+                        .details(std::slice::from_ref(&package.id))
+                        .map_err(failed)?
+                        .first()
+                        .map(|details| i64::try_from(details.download).unwrap_or(i64::MAX)),
+                    false => None,
+                };
+                let restart = match wanted.has("restart") {
+                    true => Some(restarts(&queries, &package).map_err(failed)?),
+                    false => None,
+                };
+                Update {
+                    reference: reference.clone(),
+                    title: Name::new(&self.name(&key, &catalogue)),
+                    package: Some(self.deb(&package.name)),
+                    version: Some(Text::clipped(&package.version)),
+                    size,
+                    restart,
+                }
+            }
+            Pending::Flatpak(update) => {
+                let installed = catalogue.flatpaks.get(&update.id);
+                Update {
+                    reference: reference.clone(),
+                    title: Name::new(&update.name),
+                    package: installed.map(|installed| {
+                        self.package(&Key::Flatpak {
+                            remote: installed.origin.clone(),
+                            reference: installed.reference.clone(),
+                        })
+                    }),
+                    version: Some(Text::clipped(&update.version)),
+                    size: None,
+                    restart: Some(false),
+                }
+            }
+        })
+    }
+}

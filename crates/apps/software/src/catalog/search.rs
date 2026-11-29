@@ -9,11 +9,15 @@ enum Field {
     Name,
 }
 
-fn rank(query: &Query, app: &Component) -> Option<(Field, u32)> {
+fn rank(query: &Query, app: &Component, described: bool) -> Option<(Field, u32)> {
     let loose = |text: &str| query.score(&fold(text)).filter(|score| *score >= SUBSTRING);
-    query
+    let named = query
         .score(&fold(&app.name))
-        .map(|score| (Field::Name, score))
+        .map(|score| (Field::Name, score));
+    if !described {
+        return named;
+    }
+    named
         .or_else(|| {
             app.keywords
                 .iter()
@@ -24,14 +28,14 @@ fn rank(query: &Query, app: &Component) -> Option<(Field, u32)> {
         .or_else(|| loose(&app.summary).map(|score| (Field::Summary, score)))
 }
 
-pub fn search(apps: &[Component], text: &str) -> Vec<usize> {
+pub fn search(apps: &[Component], text: &str, described: bool) -> Vec<usize> {
     let Some(query) = Query::new(text) else {
         return (0..apps.len()).collect();
     };
     let mut ranked: Vec<_> = apps
         .iter()
         .enumerate()
-        .filter_map(|(index, app)| rank(&query, app).map(|rank| (rank, &app.name, index)))
+        .filter_map(|(index, app)| rank(&query, app, described).map(|rank| (rank, &app.name, index)))
         .collect();
     ranked.sort_by(|(left, a, _), (right, b, _)| right.cmp(left).then_with(|| a.cmp(b)));
     ranked.into_iter().map(|(_, _, index)| index).collect()

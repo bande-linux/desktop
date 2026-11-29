@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 use bande_l10n::{text, tr, trn};
 
 use crate::catalog::{self, Block, Bundle, Category, Component, Icon, search};
-use crate::media::{self, Loaded, Media, Request, ShotError};
+use crate::media::{self, Catalogue, Loaded, Media, Request, ShotError};
 use crate::online;
 use crate::widgets::{AppRow, Grid, Picture};
 use crate::worker::{self, Facts, Failure, Job, Message, Problem, Query};
@@ -80,13 +80,13 @@ enum Intent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Task {
+pub(crate) enum Task {
     Install,
     Remove,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     Debian,
     Flatpak(String),
 }
@@ -137,7 +137,7 @@ fn place_name(place: Place) -> String {
     }
 }
 
-fn permission_text(permission: Permission) -> String {
+pub(crate) fn permission_text(permission: Permission) -> String {
     match permission {
         Permission::Network => tr!("Uses the network"),
         Permission::AllFiles => tr!("Can read and change all your files and the system’s"),
@@ -158,7 +158,7 @@ fn permission_text(permission: Permission) -> String {
     }
 }
 
-fn origin_name(origin: &str) -> String {
+pub(crate) fn origin_name(origin: &str) -> String {
     let mut parts = origin.splitn(3, '-');
     match (parts.next(), parts.next(), parts.next()) {
         (Some("debian"), Some(suite), Some(component)) => tr!(
@@ -196,21 +196,21 @@ fn in_background(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-fn deb(app: &Component) -> Option<&str> {
+pub(crate) fn deb(app: &Component) -> Option<&str> {
     app.bundles.iter().find_map(|bundle| match bundle {
         Bundle::Deb(package) => Some(package.as_str()),
         Bundle::Flatpak { .. } => None,
     })
 }
 
-fn flatpak_reference<'a>(app: &'a Component, wanted: &str) -> Option<&'a str> {
+pub(crate) fn flatpak_reference<'a>(app: &'a Component, wanted: &str) -> Option<&'a str> {
     app.bundles.iter().find_map(|bundle| match bundle {
         Bundle::Flatpak { remote, reference } if remote == wanted => Some(reference.as_str()),
         _ => None,
     })
 }
 
-fn sources(app: &Component) -> Vec<Source> {
+pub(crate) fn sources(app: &Component) -> Vec<Source> {
     let mut found: Vec<Source> = deb(app).map(|_| Source::Debian).into_iter().collect();
     for bundle in &app.bundles {
         if let Bundle::Flatpak { remote, .. } = bundle {
@@ -223,7 +223,7 @@ fn sources(app: &Component) -> Vec<Source> {
     found
 }
 
-fn source_name(source: &Source) -> String {
+pub(crate) fn source_name(source: &Source) -> String {
     match source {
         Source::Debian => tr!("Debian"),
         Source::Flatpak(remote) => {
@@ -248,7 +248,7 @@ fn status_text(task: Task, progress: &Progress) -> String {
     }
 }
 
-fn problem_text(problem: Problem, task: Task, name: &str) -> String {
+pub(crate) fn problem_text(problem: Problem, task: Task, name: &str) -> String {
     let id = match (problem, task) {
         (Problem::NoNetwork, _) => {
             text!("Couldn’t download {name}. Check your internet connection and try again.")
@@ -282,7 +282,7 @@ fn problem_text(problem: Problem, task: Task, name: &str) -> String {
     id.tr_args(&[("name", &name.to_owned() as &dyn std::fmt::Display)])
 }
 
-fn block_text(block: &Block) -> String {
+pub(crate) fn block_text(block: &Block) -> String {
     match block {
         Block::Paragraph(text) => text.clone(),
         Block::List(items) => items
@@ -707,11 +707,11 @@ impl Software {
 
     fn receive(&mut self, message: Message) {
         match message {
-            Message::Loaded(Loaded::Catalogue {
+            Message::Loaded(Loaded::Catalogue(Catalogue {
                 apps,
                 installed,
                 flatpaks,
-            }) => {
+            })) => {
                 let apps: Vec<Component> = apps.into_iter().filter(|app| !app.needs_x11).collect();
                 let shown: Vec<Option<usize>> = self
                     .pages
@@ -1111,7 +1111,7 @@ impl Software {
     }
 
     fn results(&mut self) -> Widgets {
-        let mut found = search(&self.apps, &self.query);
+        let mut found = search(&self.apps, &self.query, true);
         self.debian_first(&mut found);
         let query = self.query.trim().to_owned();
         if found.is_empty() {

@@ -1189,10 +1189,13 @@ impl TasksView {
             if let Some(due) = &due {
                 let timed = |due: &Option<Moment>| due.as_ref().is_some_and(|it| !it.is_date());
                 let alert_when_due = !todo.has_alerts() && timed(due) && !timed(&todo.due);
+                let untimed = timed(&todo.due) && due.as_ref().is_some_and(Moment::is_date);
                 let from_due = todo.alerts_from_due();
                 todo.due.clone_from(due);
                 if alert_when_due {
                     todo.set_alerts(&[Duration::minutes(0)]);
+                } else if untimed {
+                    todo.drop_alerts_from_due();
                 } else if todo.alerts_from_due() != from_due {
                     todo.anchor_alerts();
                 }

@@ -18,7 +18,7 @@ use super::declared::{
 };
 use super::store::{
     Held, Names, Tasks, conflict, covers, effects, kept, list_name, list_of, list_thing, meaning,
-    named, no_list, no_task, task_at, thing,
+    named, no_list, no_task, task_at, thing, unnamed,
 };
 use super::todo_priority;
 use crate::store::{COLOURS, Found, LOCAL_ACCOUNT, Library, ListInfo};
@@ -1222,23 +1222,27 @@ impl Perform<Tasks> for UpdateList {
             let name = match self.name.map(|name| name.0.trim().to_owned()) {
                 Some(name) if name.is_empty() => return Err(no_name()),
                 Some(name) => name,
-                None => info.name.clone(),
+                None => list_name(library, info),
             };
             let colour = match self.colour.map(|colour| colour.0.trim().to_owned()) {
                 Some(colour) if is_colour(&colour) => colour,
                 Some(_) => return Err(Refusal::invalid("colour", vec!["#3a7bd5".to_owned()])),
                 None => info.colour.clone(),
             };
+            let stored = match name == unnamed(library, info) {
+                true => String::new(),
+                false => name.clone(),
+            };
             Ok(Plan {
                 effects: effects(info),
                 summary: tr!("Change the list “{list}”", list = list_name(library, info)),
                 rows: vec![
                     list_row(library, info),
-                    Row::new(RowKind::Text, tr!("Name"), name.clone()),
+                    Row::new(RowKind::Text, tr!("Name"), name),
                     Row::new(RowKind::Text, tr!("Color"), colour.clone()),
                 ],
                 references: vec![self.list.to_string()],
-                prepared: (info.id.clone(), name, colour),
+                prepared: (info.id.clone(), stored, colour),
             })
         })
     }

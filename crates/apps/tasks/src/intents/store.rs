@@ -150,10 +150,18 @@ pub(super) fn list_of(
 
 /// The name of a list as the window shows it.
 pub fn list_name(library: &Library, info: &ListInfo) -> String {
-    match (info.name.as_str(), library.account(&info.account)) {
-        ("", _) if info.account == LOCAL_ACCOUNT => tr!("Tasks"),
-        ("", Some(account)) => account.name.clone(),
-        (name, _) => name.to_owned(),
+    match info.name.as_str() {
+        "" => unnamed(library, info),
+        name => name.to_owned(),
+    }
+}
+
+/// What the window calls a list that has no name of its own.
+pub(super) fn unnamed(library: &Library, info: &ListInfo) -> String {
+    match library.account(&info.account) {
+        _ if info.account == LOCAL_ACCOUNT => tr!("Tasks"),
+        Some(account) => account.name.clone(),
+        None => String::new(),
     }
 }
 

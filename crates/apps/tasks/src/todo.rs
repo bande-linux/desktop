@@ -149,6 +149,25 @@ fn is_parent(property: &Property) -> bool {
             .is_none_or(|kind| kind.eq_ignore_ascii_case("PARENT"))
 }
 
+/// `start` in the form RFC 5545 asks of a start beside `due`: a day beside a day, a floating
+/// time beside a floating time, and a time in a zone beside one in a zone.
+fn beside(start: &Moment, due: &Moment) -> Moment {
+    let local = bande_datetime::local_zone;
+    match (due, start) {
+        (Moment::Date(_), Moment::Date(_))
+        | (Moment::Floating(_), Moment::Floating(_))
+        | (Moment::Zoned { .. }, Moment::Zoned { .. }) => start.clone(),
+        (Moment::Date(_), _) => Moment::Date(start.to_zoned(&local()).date()),
+        (Moment::Floating(_), _) => Moment::Floating(start.to_zoned(&local()).datetime()),
+        (Moment::Zoned { at, tzid }, _) => Moment::Zoned {
+            at: start
+                .to_zoned(&local())
+                .with_time_zone(at.time_zone().clone()),
+            tzid: tzid.clone(),
+        },
+    }
+}
+
 fn instant(property: Option<&Property>) -> Option<Timestamp> {
     Moment::parse(property?, &Zones::default()).map(|at| at.timestamp(&TimeZone::UTC))
 }
@@ -281,6 +300,13 @@ impl Todo {
         self.anchor_alerts();
     }
 
+    /// Turns off its alerts that count from when it is due or starts.
+    pub fn drop_alerts_from_due(&mut self) {
+        self.alarms.retain(|alarm| {
+            !(alarm.is_shown() && matches!(alarm.trigger, Trigger::Relative { .. }))
+        });
+    }
+
     /// Whether its alerts count from when it is due, as they do unless it only has a start.
     pub fn alerts_from_due(&self) -> bool {
         self.due.is_some() || self.start.is_none()
@@ -382,12 +408,9 @@ impl Todo {
             managed.push(Property::new("URL", self.url.clone()));
         }
         if let Some(start) = &self.start {
-            let start = match (&self.due, start) {
-                (Some(Moment::Zoned { tzid: None, .. }), Moment::Date(_)) => {
-                    Moment::Floating(start.wall())
-                }
-                (Some(due), _) if due.is_date() != start.is_date() => due.with_wall(start.wall()),
-                _ => start.clone(),
+            let start = match &self.due {
+                Some(due) => beside(start, due),
+                None => start.clone(),
             };
             managed.push(start.property("DTSTART"));
         }

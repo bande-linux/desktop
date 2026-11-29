@@ -1,0 +1,21 @@
+[package]
+name = "bande-intents-media"
+description = "The media domain of Bande Intents, and the MPRIS players it acts on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bande-bus.workspace = true
+bande-inbox.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
+bande-xdg.workspace = true
+jiff.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

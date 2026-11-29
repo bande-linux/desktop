@@ -1,6 +1,6 @@
 [package]
 name = "bande-notify"
-description = "Bande notification daemon (org.freedesktop.Notifications)"
+description = "Bande notifications: the daemon's centre and the client for org.freedesktop.Notifications"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,6 @@ rustix = { workspace = true, features = ["event", "time"] }
 tracing.workspace = true
 bande-bus.workspace = true
 bande-datetime.workspace = true
-bande-log.workspace = true
 jiff.workspace = true
 bande-sound.workspace = true
 zbus.workspace = true

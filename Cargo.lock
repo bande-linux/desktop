@@ -797,10 +797,17 @@ name = "bande-clipboard"
 version = "0.2.0"
 dependencies = [
  "bande-bus",
+ "bande-cli",
+ "bande-intents",
+ "bande-l10n",
  "bande-log",
+ "bande-notify",
+ "bande-test-bus",
  "bande-xdg",
  "blocking",
+ "jiff",
  "rustix 1.1.6",
+ "tempfile",
  "tracing",
  "wayland-client",
  "wayland-protocols",
@@ -1353,6 +1360,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-media"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-inbox",
+ "bande-intents",
+ "bande-l10n",
+ "bande-xdg",
+ "jiff",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-intents-session"
 version = "0.2.0"
 dependencies = [
@@ -1695,11 +1716,28 @@ version = "0.2.0"
 dependencies = [
  "bande-bus",
  "bande-datetime",
- "bande-log",
  "bande-sound",
  "bande-test-bus",
  "jiff",
  "rustix 1.1.6",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-notify-daemon"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-cli",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-notify",
+ "bande-test-intents",
+ "bande-xdg",
+ "jiff",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -1848,6 +1886,7 @@ dependencies = [
  "bande-bus",
  "bande-config",
  "bande-inbox",
+ "bande-intents-media",
  "bande-l10n",
  "bande-network",
  "bande-notify",
@@ -2280,6 +2319,7 @@ dependencies = [
  "bande-cli",
  "bande-intents",
  "bande-intents-lookup",
+ "bande-intents-media",
  "bande-intents-session",
  "bande-log",
  "bande-test-bus",

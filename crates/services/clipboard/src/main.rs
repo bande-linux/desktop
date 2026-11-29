@@ -3,14 +3,16 @@ use std::fs::File;
 use std::io::{ErrorKind, PipeReader, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 
 use bande_clipboard::{
     BUS_NAME, ClipboardHistory, Contents, History, INTERFACE, MAX_BYTES, OBJECT_PATH, Shared,
-    is_sensitive, lock, now, privacy_hint_unread,
+    intents, is_sensitive, lock, now, privacy_hint_unread,
 };
+use bande_intents::{Serving, WRITE_INTENTS};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use wayland_client::backend::WaylandError;
@@ -81,6 +83,18 @@ impl Daemon {
 
 fn main() -> ExitCode {
     bande_log::init("bande-clipboard");
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [flag, folder] = &arguments[..]
+        && flag == WRITE_INTENTS
+    {
+        return match intents(None).write_manifest(Path::new(folder)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                tracing::error!("cannot write the manifest: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) if compositor_gone(error.as_ref()) => ExitCode::SUCCESS,
@@ -107,24 +121,32 @@ fn compositor_gone(error: &(dyn Error + 'static)) -> bool {
     })
 }
 
-fn serve_history(
-    history: &Shared,
-) -> Result<(zbus::blocking::Connection, Receiver<Contents>, UnixStream), Box<dyn Error>> {
+type Served = (
+    zbus::blocking::Connection,
+    Option<Serving>,
+    Receiver<Contents>,
+    UnixStream,
+);
+
+fn serve_history(history: &Shared) -> Result<Served, Box<dyn Error>> {
     let (paste, pasted) = channel();
     let (wake, woken) = UnixStream::pair()?;
     woken.set_nonblocking(true)?;
+    let pasting = ClipboardHistory {
+        history: Arc::clone(history),
+        paste,
+        wake,
+    };
+    let owner = intents(Some(pasting.try_clone()?));
     let bus = zbus::blocking::connection::Builder::session()?
-        .serve_at(
-            OBJECT_PATH,
-            ClipboardHistory {
-                history: Arc::clone(history),
-                paste,
-                wake,
-            },
-        )?
-        .name(BUS_NAME)?
+        .serve_at(OBJECT_PATH, pasting)?
         .build()?;
-    Ok((bus, pasted, woken))
+    let serving = owner
+        .serve(&bus)
+        .inspect_err(|error| tracing::warn!("cannot serve the clipboard intents: {error}"))
+        .ok();
+    bus.request_name(BUS_NAME)?;
+    Ok((bus, serving, pasted, woken))
 }
 
 fn history() -> Shared {
@@ -181,9 +203,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let served = serve_history(&history)
         .inspect_err(|error| tracing::warn!("cannot offer the clipboard history: {error}"))
         .ok();
-    let (bus, pasted, woken) = match served {
-        Some((bus, pasted, woken)) => (Some(bus), Some(pasted), Some(woken)),
-        None => (None, None, None),
+    let (bus, _serving, pasted, woken) = match served {
+        Some((bus, serving, pasted, woken)) => (Some(bus), serving, Some(pasted), Some(woken)),
+        None => (None, None, None, None),
     };
 
     while !daemon.finished {
@@ -205,22 +227,28 @@ fn run() -> Result<(), Box<dyn Error>> {
             let (offered, contents, complete) = read_offer(&connection, &offer)?;
             offer.destroy();
             queue.roundtrip(&mut daemon)?;
-            if daemon.pending[selection.index()].is_some()
-                || contents.is_empty()
-                || is_sensitive(&contents)
-                || privacy_hint_unread(&offered, &contents)
-            {
+            if daemon.pending[selection.index()].is_some() {
                 continue;
             }
-            if selection == Selection::Clipboard
-                && lock(&history).record(contents.clone(), now())
+            let unkept = contents.is_empty()
+                || is_sensitive(&contents)
+                || privacy_hint_unread(&offered, &contents);
+            let recorded = selection == Selection::Clipboard && {
+                let mut history = lock(&history);
+                let recorded = !unkept && history.record(contents.clone(), now());
+                if !recorded {
+                    history.conceal();
+                }
+                recorded
+            };
+            if recorded
                 && let Some(bus) = &bus
                 && let Err(error) =
                     bus.emit_signal(None::<()>, OBJECT_PATH, INTERFACE, "Changed", &())
             {
                 tracing::debug!("cannot announce a new copy: {error}");
             }
-            if !complete {
+            if unkept || !complete {
                 continue;
             }
             take_over(&manager, &device, &qh, &mut daemon, selection, contents);

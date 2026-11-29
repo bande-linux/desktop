@@ -1,5 +1,4 @@
 mod client;
-pub mod media;
 mod modules;
 mod now_playing;
 mod person;
@@ -24,9 +23,8 @@ use bande_toolkit::{
 
 use modules::{Caption, Module, Tile, TileSpec};
 
+use bande_intents_media::mpris::{Command, Player};
 pub use client::{QuickSettings, role};
-use media::{Command, Player};
-pub use now_playing::clock;
 
 pub const HUD_SIZE: (f32, f32) = (232.0, 64.0);
 pub const PANEL_WIDTH: f32 = 344.0;

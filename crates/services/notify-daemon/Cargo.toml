@@ -1,0 +1,31 @@
+[package]
+name = "bande-notify-daemon"
+description = "Bande notification daemon (org.freedesktop.Notifications), which also serves the notifications domain of Bande Intents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "bande-notify"
+path = "src/main.rs"
+
+[dependencies]
+bande-bus.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
+bande-log.workspace = true
+bande-notify.workspace = true
+bande-xdg.workspace = true
+jiff.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+bande-cli.workspace = true
+bande-test-intents.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -10,6 +10,7 @@ fn owner() -> Owner {
     Owner::new(BUS, PROGRAM)
         .with(bande_intents_lookup::calculator())
         .with(bande_intents_lookup::dictionary())
+        .with(bande_intents_media::media())
         .with(bande_intents_session::session())
 }
 

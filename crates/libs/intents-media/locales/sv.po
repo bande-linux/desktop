@@ -1,0 +1,80 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Player"
+msgstr "Spelare"
+
+msgid "Find Players"
+msgstr "Hitta spelare"
+
+msgid "Play"
+msgstr "Spela upp"
+
+msgid "play"
+msgstr "spela upp"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "pause"
+msgstr "pausa"
+
+msgid "Change Track"
+msgstr "Byt spår"
+
+msgid "next track"
+msgstr "nästa spår"
+
+msgid "previous track"
+msgstr "föregående spår"
+
+msgid "Change Player Volume"
+msgstr "Ändra spelarens volym"
+
+msgid "Go To"
+msgstr "Gå till"
+
+msgid "Show Player"
+msgstr "Visa spelare"
+
+msgid "No player is open"
+msgstr "Ingen spelare är öppen"
+
+msgid "That player is not open"
+msgstr "Den spelaren är inte öppen"
+
+msgid "{player} cannot do that now"
+msgstr "{player} kan inte göra det nu"
+
+msgid "Play in {player}"
+msgstr "Spela upp i {player}"
+
+msgid "Nothing is playing"
+msgstr "Inget spelas"
+
+msgid "Pause {player}"
+msgstr "Pausa {player}"
+
+msgid "Next track in {player}"
+msgstr "Nästa spår i {player}"
+
+msgid "Previous track in {player}"
+msgstr "Föregående spår i {player}"
+
+msgid "Volume of {player}: {from} % to {to} %"
+msgstr "Volym i {player}: {from} % till {to} %"
+
+msgid "Go to {position} in {player}"
+msgstr "Gå till {position} i {player}"
+
+msgid "{player} has gone on to another track"
+msgstr "{player} har gått vidare till ett annat spår"
+
+msgid "Show {player}"
+msgstr "Visa {player}"

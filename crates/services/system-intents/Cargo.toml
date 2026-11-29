@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 bande-intents.workspace = true
 bande-intents-lookup.workspace = true
+bande-intents-media.workspace = true
 bande-intents-session.workspace = true
 bande-log.workspace = true
 tracing.workspace = true

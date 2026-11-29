@@ -31,7 +31,7 @@ const RUNNING_PHASES: [&str; 4] = [
 ];
 const SEEN_FOR: Duration = Duration::from_secs(60);
 const MOST_SEEN: usize = 256;
-const RESTORE_LIMIT: Duration = Duration::from_secs(600);
+const RESTORE_LIMIT: Duration = Duration::from_secs(660);
 const RESTORED: &str = ".bande-restore-";
 const READ_AND_WRITE: u32 = 0o666;
 const OWNER_READ_AND_WRITE: u32 = 0o600;

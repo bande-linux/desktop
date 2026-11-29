@@ -58,6 +58,10 @@ impl Playing {
         self.playback == Some(Playback::Playing)
     }
 
+    pub fn is_playing_or_starting(&self) -> bool {
+        self.is_playing() || (self.play_when_ready && self.player.is_some())
+    }
+
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.player.as_ref().map(Player::fd)
     }
@@ -132,6 +136,7 @@ impl Playing {
     }
 
     pub fn pause(&mut self) {
+        self.play_when_ready = false;
         self.position_ms = self.position().as_millis() as u64;
         self.position_at = Some(Instant::now());
         self.send(Command::Pause);
@@ -222,6 +227,7 @@ impl Playing {
         self.player = None;
         self.playback = Some(Playback::Paused);
         self.configured = false;
+        self.play_when_ready = false;
     }
 
     fn apply(&mut self, event: Event) -> bool {
@@ -248,7 +254,10 @@ impl Playing {
                 tracing::warn!("cannot play: {detail} ({kind:?})");
                 let last = self.at + 1 >= self.queue.len();
                 match last {
-                    true => self.playback = Some(Playback::Ended),
+                    true => {
+                        self.playback = Some(Playback::Ended);
+                        self.play_when_ready = false;
+                    }
                     false => self.go(true),
                 }
                 true
@@ -266,10 +275,11 @@ impl Playing {
         let changed = self.playback != Some(playback);
         self.playback = Some(playback);
         self.position_at = Some(Instant::now());
-        if opened && std::mem::take(&mut self.play_when_ready) {
+        if opened && self.play_when_ready {
             self.send(Command::Play);
         }
         if playback == Playback::Playing {
+            self.play_when_ready = false;
             self.send(Command::QueryPosition);
         }
         if playback == Playback::Ended {
@@ -279,6 +289,7 @@ impl Playing {
                     self.load(true);
                 }
                 false => {
+                    self.play_when_ready = false;
                     self.position_ms = self.info.duration_ms.unwrap_or(self.position_ms);
                 }
             }

@@ -151,8 +151,8 @@ impl Tokens {
         token_in(&mut self.tracks, path, &mut self.changed)
     }
 
-    fn album(&mut self, artist: Option<&str>, name: &str) -> String {
-        let key = format!("{}\u{1f}{name}", artist.unwrap_or_default());
+    fn album(&mut self, (artist, name): &(String, String)) -> String {
+        let key = format!("{artist}\u{1f}{name}");
         token_in(&mut self.albums, &key, &mut self.changed)
     }
 
@@ -226,9 +226,9 @@ impl Library {
             if let Some(name) = &track.tags.album {
                 let key = (fold(artist.as_deref().unwrap_or_default()), fold(name));
                 albums
-                    .entry(key)
+                    .entry(key.clone())
                     .or_insert_with(|| Album {
-                        token: tokens.album(artist.as_deref(), name),
+                        token: tokens.album(&key),
                         name: name.clone(),
                         artist: artist.clone(),
                         tracks: Vec::new(),
@@ -241,10 +241,11 @@ impl Library {
                 .flatten()
                 .collect();
             for name in names {
+                let folded = fold(name);
                 artists
-                    .entry(fold(name))
+                    .entry(folded.clone())
                     .or_insert_with(|| Artist {
-                        token: tokens.artist(name),
+                        token: tokens.artist(&folded),
                         name: name.to_owned(),
                         tracks: Vec::new(),
                     })
@@ -340,10 +341,12 @@ pub struct Found {
     pub modified: i64,
 }
 
-/// The song files beneath `folder`, without hidden files or links, and every folder looked in.
-pub fn walk(folder: &Path) -> (Vec<Found>, Vec<PathBuf>) {
+/// The song files beneath `folder`, without hidden files or links, every folder looked in, and
+/// whether every one of them could be read through.
+pub fn walk(folder: &Path) -> (Vec<Found>, Vec<PathBuf>, bool) {
     let mut files = Vec::new();
     let mut folders = Vec::new();
+    let mut complete = true;
     let mut waiting = vec![folder.to_path_buf()];
     while let Some(next) = waiting.pop() {
         let entries = match fs::read_dir(&next) {
@@ -352,15 +355,28 @@ pub fn walk(folder: &Path) -> (Vec<Found>, Vec<PathBuf>) {
                 if next != folder || error.kind() != io::ErrorKind::NotFound {
                     tracing::debug!("cannot look in {}: {error}", next.display());
                 }
+                complete &= next != folder && error.kind() == io::ErrorKind::NotFound;
                 continue;
             }
         };
         folders.push(next);
-        for entry in entries.flatten() {
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    tracing::debug!("cannot look through a folder: {error}");
+                    complete = false;
+                    continue;
+                }
+            };
             let path = entry.path();
             let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
-            let Ok(metadata) = entry.metadata() else {
-                continue;
+            let metadata = match entry.metadata() {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    complete &= error.kind() == io::ErrorKind::NotFound;
+                    continue;
+                }
             };
             if hidden || metadata.file_type().is_symlink() {
                 continue;
@@ -379,7 +395,7 @@ pub fn walk(folder: &Path) -> (Vec<Found>, Vec<PathBuf>) {
             }
         }
     }
-    (files, folders)
+    (files, folders, complete)
 }
 
 /// Reads the playlist `file`: its name and the files it lists.
@@ -390,7 +406,7 @@ pub fn read_playlist(file: &Path, text: &str) -> (String, Vec<PathBuf>) {
     for line in text.lines().map(str::trim) {
         if let Some(named) = line.strip_prefix(PLAYLIST_NAME) {
             name = Some(named.trim().to_owned()).filter(|named| !named.is_empty());
-        } else if !line.is_empty() && !line.starts_with('#') {
+        } else if !line.is_empty() && !line.starts_with('#') && !is_stream(line) {
             entries.push(bande_xdg::path_from_file_uri(line).unwrap_or_else(|| folder.join(line)));
         }
     }
@@ -399,6 +415,21 @@ pub fn read_playlist(file: &Path, text: &str) -> (String, Vec<PathBuf>) {
             .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
     });
     (name, entries)
+}
+
+fn is_stream(line: &str) -> bool {
+    line.contains("://") && !line.starts_with("file://")
+}
+
+/// Whether writing the playlist `text` again keeps all of it: no stream addresses and no lines
+/// other than its name.
+pub fn is_rewritable(text: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .all(|line| match line.starts_with('#') {
+            true => line == "#EXTM3U" || line.starts_with(PLAYLIST_NAME),
+            false => !is_stream(line),
+        })
 }
 
 /// The playlist `name` of `entries`, as an M3U file.

@@ -365,7 +365,7 @@ impl Program for MusicApp {
     }
 
     fn keeps_running(&self) -> bool {
-        self.playing.is_playing()
+        self.playing.is_playing_or_starting()
     }
 
     fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {

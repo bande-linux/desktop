@@ -255,7 +255,7 @@ impl Catalog {
         {
             tracing::warn!("cannot make {}: {error}", playlists.display());
         }
-        let (found, folders) = walk(&folder);
+        let (found, folders, complete) = walk(&folder);
         if let Some(watch) = watch {
             for watched in folders.iter().chain(&playlists) {
                 if let Err(error) = watch.watch(watched) {
@@ -282,7 +282,11 @@ impl Catalog {
                 Some(cached) => read.push(cached.clone()),
                 None => {
                     let tags = match File::open(&file.path).and_then(|opened| reader.read(opened)) {
-                        Ok(tags) => Some(tags),
+                        Ok(Some(tags)) => Some(tags),
+                        Ok(None) => {
+                            tracing::debug!("cannot decode {} to read its tags", file.path);
+                            None
+                        }
                         Err(error) => {
                             tracing::debug!("cannot read the tags of {}: {error}", file.path);
                             None
@@ -292,9 +296,9 @@ impl Catalog {
                         path: file.path.clone(),
                         size: file.size,
                         modified: file.modified,
-                        tags: tags.clone().flatten(),
+                        tags,
                     };
-                    if tags.is_some() {
+                    if new.tags.is_some() {
                         cache.insert(file.path.clone(), new.clone());
                     }
                     read.push(new);
@@ -307,12 +311,14 @@ impl Catalog {
             }
         }
         let before = cache.len();
-        let present: HashSet<&str> = found.iter().map(|file| file.path.as_str()).collect();
-        cache.retain(|path, _| present.contains(path.as_str()));
+        if complete {
+            let present: HashSet<&str> = found.iter().map(|file| file.path.as_str()).collect();
+            cache.retain(|path, _| present.contains(path.as_str()));
+        }
         if fresh > 0 || cache.len() != before {
             save_cache(cache);
         }
-        self.publish(folder, read, true);
+        self.publish(folder, read, complete);
     }
 }
 

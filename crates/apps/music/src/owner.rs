@@ -182,10 +182,11 @@ impl Music {
 impl Store for Music {
     fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
         if let Some(put_back) = undo.arguments::<PutBackPlaylist>() {
-            let now = self
-                .playlist_text(put_back.playlist.token())
-                .ok()
-                .map(|(_, text)| text);
+            let now = match self.playlist_text(put_back.playlist.token()) {
+                Ok((_, text)) => Some(text),
+                Err(refusal) if refusal.reason == Reason::NotFound => None,
+                Err(refusal) => return Err(refusal),
+            };
             let changed = now != put_back.text.map(|text| text.0);
             return Ok(changed.then_some(undo));
         }
@@ -575,14 +576,18 @@ impl Perform<Music> for PutBackQueue {
         limits: &Limits,
     ) -> Result<Plan<(Vec<Queued>, usize)>, Refusal> {
         let library = music.library();
-        let indices: Vec<usize> = self
-            .tracks
-            .0
-            .iter()
-            .filter(|track| covered(limits, *track))
-            .filter_map(|track| library.track(track.token()))
-            .collect();
-        let at = self.at.and_then(|at| usize::try_from(at).ok()).unwrap_or(0);
+        let earlier_at = self.at.and_then(|at| usize::try_from(at).ok()).unwrap_or(0);
+        let mut indices = Vec::new();
+        let mut at = 0;
+        for (position, track) in self.tracks.0.iter().enumerate() {
+            if let Some(index) = covered(limits, track)
+                .then(|| library.track(track.token()))
+                .flatten()
+            {
+                at += usize::from(position < earlier_at);
+                indices.push(index);
+            }
+        }
         let queue = queued(&library, &indices);
         Ok(Plan {
             effects: vec![Effect::Change],
@@ -691,6 +696,11 @@ impl Perform<Music> for UpdatePlaylist {
             return Err(gone());
         }
         let (playlist, earlier) = music.playlist_text(self.playlist.token())?;
+        if !library::is_rewritable(&earlier) {
+            return Err(Refusal::conflict(tr!(
+                "The playlist has lines Music cannot keep, such as stream addresses"
+            )));
+        }
         let name = match &self.name {
             Some(name) => checked_name(&name.0)?,
             None => playlist.name.clone(),

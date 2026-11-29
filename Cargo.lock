@@ -1687,6 +1687,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-media-mpris"
+version = "0.2.0"
+dependencies = [
+ "bande-inbox",
+ "bande-media",
+ "bande-xdg",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-media-view"
 version = "0.2.0"
 dependencies = [
@@ -1714,6 +1725,36 @@ dependencies = [
  "bande-xdg",
  "jiff",
  "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-music"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-content",
+ "bande-inbox",
+ "bande-intents",
+ "bande-l10n",
+ "bande-media",
+ "bande-media-mpris",
+ "bande-search",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "bande-watch",
+ "bande-xdg",
+ "gstreamer",
+ "jiff",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
  "tempfile",
  "tracing",
  "zbus",
@@ -1848,6 +1889,7 @@ dependencies = [
  "bande-inbox",
  "bande-l10n",
  "bande-media",
+ "bande-media-mpris",
  "bande-media-view",
  "bande-search",
  "bande-toolkit",
@@ -1860,7 +1902,6 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "tracing",
- "zbus",
 ]
 
 [[package]]

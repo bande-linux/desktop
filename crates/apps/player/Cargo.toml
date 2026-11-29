@@ -17,9 +17,9 @@ rustix = { workspace = true, features = ["fs", "net"] }
 accesskit.workspace = true
 libc.workspace = true
 tracing.workspace = true
-zbus.workspace = true
 bande-inbox.workspace = true
 bande-media.workspace = true
+bande-media-mpris.workspace = true
 bande-media-view.workspace = true
 bande-app.workspace = true
 bande-app-menu.workspace = true

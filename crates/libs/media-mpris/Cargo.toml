@@ -1,0 +1,18 @@
+[package]
+name = "bande-media-mpris"
+description = "The MPRIS server of Bande's players, through which the desktop and other programs control them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+tracing.workspace = true
+zbus.workspace = true
+bande-inbox.workspace = true
+bande-media.workspace = true
+bande-xdg.workspace = true
+
+[lints]
+workspace = true

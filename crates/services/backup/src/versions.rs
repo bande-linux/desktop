@@ -89,11 +89,10 @@ fn find(
     snapshot: Option<&str>,
     caller: u32,
 ) -> io::Result<Vec<(String, Node)>> {
-    let mut args = ["find", "--json", "--no-lock", "--host", host]
-        .map(str::to_owned)
-        .to_vec();
-    if let Some(snapshot) = snapshot {
-        args.extend(["--snapshot".to_owned(), snapshot.to_owned()]);
+    let mut args = ["find", "--json", "--no-lock"].map(str::to_owned).to_vec();
+    match snapshot {
+        Some(snapshot) => args.extend(["--snapshot".to_owned(), snapshot.to_owned()]),
+        None => args.extend(["--host".to_owned(), host.to_owned()]),
     }
     args.push("--".to_owned());
     args.extend(paths.iter().map(|path| literal_pattern(path)));
@@ -140,9 +139,16 @@ pub fn restore(
     caller: u32,
     into: OwnedFd,
 ) -> io::Result<()> {
+    let ours = repository
+        .snapshots(&Stopper::default(), host)?
+        .iter()
+        .any(|ours| ours.id == snapshot);
     let paths = [path.to_owned()];
-    let held = find(repository, host, &paths, Some(snapshot), caller)?;
-    if !held.iter().any(|(found, _)| found == snapshot) {
+    let held = ours
+        && find(repository, host, &paths, Some(snapshot), caller)?
+            .iter()
+            .any(|(found, _)| found == snapshot);
+    if !held {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "the backup does not hold that file",

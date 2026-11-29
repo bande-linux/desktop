@@ -364,6 +364,9 @@ msgstr "Pausa"
 msgid "Removing old versions"
 msgstr "Tar bort gamla versioner"
 
+msgid "Connecting to {disk}…"
+msgstr "Ansluter till {disk}…"
+
 msgid "Checking the backups"
 msgstr "Kontrollerar säkerhetskopiorna"
 

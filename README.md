@@ -45,6 +45,7 @@ Each app is `crates/apps/<name>`, packaged as `bande-<name>`:
 | Calculator | `bande-calculator` (Basic, Scientific and Programmer, paper tape, RPN) |
 | Player | `bande-player` (audio and video; decoding runs in the `bande-media-engine` child process, the only part linking GStreamer) |
 | Viewer | `bande-viewer` (images and PDF documents; PDFs render in a child process) |
+| Music | `bande-music` (the music library in the Music folder, with playlists; plays through Player's engine) |
 | Recorder | `bande-recorder` (sound recordings in Opus or FLAC that survive a crash) |
 | Clock | `bande-clock` (alarms, timers, a stopwatch and a world clock; rings with its window closed) |
 | Text Editor | `bande-text-editor` (plain and rich text, Markdown, HTML, Office Open XML and OpenDocument) |

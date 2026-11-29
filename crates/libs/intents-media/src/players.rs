@@ -18,7 +18,7 @@ use crate::intents::{
 use crate::mpris::{self, Command, PLAYER_PREFIX, Playback};
 
 const DOMAIN: &str = "media";
-const OWN_PLAYER: &str = "org.bande.Player";
+const OWN_PLAYERS: [&str; 2] = ["org.bande.Player", "org.bande.Music"];
 const PERCENT: f64 = 100.0;
 const SETTLING: Duration = Duration::from_secs(1);
 const SETTLING_STEP: Duration = Duration::from_millis(50);
@@ -108,7 +108,7 @@ impl Playing {
     }
 
     fn is_own(&self) -> bool {
-        self.app.as_deref() == Some(OWN_PLAYER)
+        self.app.as_deref().is_some_and(|app| OWN_PLAYERS.contains(&app))
     }
 
     fn effect(&self, limits: &Limits) -> Effect {

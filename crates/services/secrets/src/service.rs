@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,6 +10,7 @@ use oo7::Secret;
 use oo7::file::UnlockedItem;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::message::Header;
+use zbus::names::InterfaceName;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, interface};
@@ -89,6 +91,28 @@ fn object_path(text: String) -> OwnedObjectPath {
 
 fn no_prompt() -> OwnedObjectPath {
     OwnedObjectPath::from(ObjectPath::from_static_str_unchecked(NO_PROMPT))
+}
+
+async fn paths_changed(
+    connection: &Connection,
+    path: OwnedObjectPath,
+    interface: &'static str,
+    property: &str,
+    paths: Vec<OwnedObjectPath>,
+) {
+    let Ok(emitter) = SignalEmitter::new(connection, path) else {
+        return;
+    };
+    bande_bus::warn_unsent(
+        property,
+        zbus::fdo::Properties::properties_changed(
+            &emitter,
+            InterfaceName::from_static_str_unchecked(interface),
+            HashMap::from([(property, Value::from(paths))]),
+            Cow::Borrowed(&[]),
+        )
+        .await,
+    );
 }
 
 pub fn collection_path(name: &str) -> OwnedObjectPath {
@@ -208,6 +232,7 @@ pub struct Daemon {
     data_home: PathBuf,
     store: OnceCell<AsyncMutex<Store>>,
     published: OnceCell<()>,
+    listed: AtomicBool,
     pending: Mutex<Option<Kept>>,
     opening: AtomicBool,
     me: Weak<Daemon>,
@@ -278,6 +303,7 @@ impl Daemon {
             data_home,
             store: OnceCell::new(),
             published: OnceCell::new(),
+            listed: AtomicBool::new(false),
             pending: Mutex::new(None),
             opening: AtomicBool::new(false),
             me: me.clone(),
@@ -346,7 +372,7 @@ impl Daemon {
 
     async fn peek(&self) -> AsyncGuard<'_, Store> {
         let store = self.loaded().await;
-        if self.published.get().is_none()
+        if !self.listed()
             && let (Some(me), Ok(connection)) = (self.me.upgrade(), self.connection())
         {
             connection
@@ -383,11 +409,82 @@ impl Daemon {
             }
         }
         me.sync().await;
+        self.listed.store(true, Ordering::Release);
+        self.lists_changed().await;
     }
 
-    /// Forgets a login password kept for the keyring's first use.
+    async fn lists_changed(&self) {
+        let Ok(connection) = self.connection() else {
+            return;
+        };
+        let (collections, items) = {
+            let store = self.loaded().await.lock().await;
+            let items_of = |name: &str| -> Vec<OwnedObjectPath> {
+                store
+                    .collection(name)
+                    .map(|collection| {
+                        collection
+                            .entries()
+                            .map(|entry| item_path(name, entry.id))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let mut items = store
+                .collections()
+                .iter()
+                .map(|collection| {
+                    (
+                        collection_path(&collection.name),
+                        items_of(&collection.name),
+                    )
+                })
+                .collect::<Vec<_>>();
+            for (alias, name) in [
+                (store::DEFAULT, store.default_collection()),
+                (SESSION, SESSION),
+            ] {
+                items.push((object_path(format!("{ALIASES}{alias}")), items_of(name)));
+            }
+            let collections = store
+                .collections()
+                .iter()
+                .map(|collection| collection_path(&collection.name))
+                .collect::<Vec<_>>();
+            (collections, items)
+        };
+        let service = object_path(SERVICE_PATH.to_owned());
+        paths_changed(
+            connection,
+            service,
+            "org.freedesktop.Secret.Service",
+            "Collections",
+            collections,
+        )
+        .await;
+        for (path, items) in items {
+            paths_changed(
+                connection,
+                path,
+                "org.freedesktop.Secret.Collection",
+                "Items",
+                items,
+            )
+            .await;
+        }
+    }
+
+    fn listed(&self) -> bool {
+        self.listed.load(Ordering::Acquire)
+    }
+
+    /// Forgets a login password kept for the keyring's first use, keeping a password change that
+    /// is still to be made.
     pub fn forget_login(&self) {
-        guard(&self.pending).take();
+        let mut pending = guard(&self.pending);
+        if matches!(*pending, Some(Kept::Unlock(_))) {
+            pending.take();
+        }
     }
 
     fn connection(&self) -> Result<&Connection> {
@@ -711,9 +808,13 @@ impl Daemon {
         {
             let mut pending = guard(&self.pending);
             if !self.opening.load(Ordering::Acquire) {
-                *pending = Some(Kept::Change {
-                    old: Held::new(&old),
-                    new: Held::new(&new),
+                let new = Held::new(&new);
+                *pending = Some(match pending.take() {
+                    Some(Kept::Change { old, .. }) => Kept::Change { old, new },
+                    _ => Kept::Change {
+                        old: Held::new(&old),
+                        new,
+                    },
                 });
                 return true;
             }
@@ -1598,11 +1699,12 @@ impl ServiceObject {
 
     #[zbus(property)]
     async fn collections(&self) -> Vec<OwnedObjectPath> {
-        self.daemon
-            .peek()
-            .await
+        let store = self.daemon.peek().await;
+        let listed = self.daemon.listed();
+        store
             .collections()
             .iter()
+            .filter(|collection| listed || [LOGIN, SESSION].contains(&collection.name.as_str()))
             .map(|collection| collection_path(&collection.name))
             .collect()
     }
@@ -1803,9 +1905,11 @@ impl CollectionObject {
     #[zbus(property)]
     async fn items(&self) -> Vec<OwnedObjectPath> {
         let name = self.name().await;
-        self.daemon
-            .peek()
-            .await
+        let store = self.daemon.peek().await;
+        if !self.daemon.listed() {
+            return Vec::new();
+        }
+        store
             .collection(&name)
             .map(|collection| {
                 collection
@@ -1904,7 +2008,7 @@ impl ItemObject {
         permits: impl FnOnce(&Daemon, &Caller, &OwnedObjectPath, &UnlockedItem) -> bool,
     ) -> Result<Caller> {
         let caller = self.daemon.caller(header).await;
-        let store = self.daemon.store().await;
+        let store = self.daemon.peek().await;
         let item = store.find(&self.collection, self.id)?;
         if permits(&self.daemon, &caller, &self.path(), item) {
             Ok(caller)
@@ -1926,7 +2030,7 @@ impl ItemObject {
                 .map_err(|_| zbus::fdo::Error::AccessDenied("the item is locked".to_owned()))?;
         }
         self.daemon
-            .store()
+            .peek()
             .await
             .update_item(&self.collection, self.id, change)
             .await
@@ -1944,7 +2048,7 @@ impl ItemObject {
 
     async fn read<T>(&self, read: impl FnOnce(&UnlockedItem) -> T) -> Option<T> {
         self.daemon
-            .store()
+            .peek()
             .await
             .find(&self.collection, self.id)
             .ok()

@@ -365,9 +365,10 @@ UI.
 - It claims the name at once but opens its files only on first use, by an app, Settings or
   NetworkManager, which comes after PAM has finished, so after a module that unlocks the home
   folder (`pam_fscrypt`, `pam_ecryptfs`) whichever order the profiles have. Until then the login
-  password from the PAM hook (or the old and new one of a password change) is kept in memory
-  that is never swapped out (`mlock`), and zeroed once used, when the last Bande session ends,
-  or when the daemon exits.
+  password from the PAM hook (or the old and new one of a password change, the first old one
+  kept when the password changes again) is kept in memory that is never swapped out (`mlock`),
+  and zeroed once used; the login password also when the last Bande session ends, a password
+  change only once it is made or the daemon exits.
 - A restart would lock the login keyring and hand the name to a GNOME Keyring waiting in the
   queue, so the service and its socket refuse a manual stop (`RefuseManualStop=yes`), which also
   keeps `dh_installsystemduser`'s upgrade from restarting them: a new version runs once the

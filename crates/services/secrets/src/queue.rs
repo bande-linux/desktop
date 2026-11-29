@@ -117,8 +117,8 @@ fn wait_in_queue(connection: &Connection, reply: RequestNameReply) -> Option<Tas
 }
 
 /// Keeps `org.freedesktop.secrets` while the user has a Bande session: the name is let go, and
-/// a login password kept for the keyring's first use forgotten, when the last one ends, and asked
-/// for again when one starts.
+/// a login password kept for the keyring's first use forgotten, when the last one ends, also
+/// when it ended before this started following them, and asked for again when one starts.
 pub async fn follow_sessions(
     daemon: Arc<Daemon>,
     connection: Connection,
@@ -132,15 +132,21 @@ pub async fn follow_sessions(
         }
         return Ok(());
     };
-    let mut changes = lock::session_changes(&system).await?;
-    let mut serving = true;
-    while let Some(change) = changes.next().await {
-        let started_or_ended = change.is_ok_and(|change| {
-            change
+    let changes = lock::session_changes(&system)
+        .await?
+        .map(|change| match change {
+            Ok(change) => change
                 .header()
                 .member()
-                .is_some_and(|member| member == "SessionNew" || member == "SessionRemoved")
+                .is_some_and(|member| member == "SessionNew" || member == "SessionRemoved"),
+            Err(error) => {
+                tracing::debug!("cannot read a change of the logind sessions: {error}");
+                false
+            }
         });
+    let mut checks = futures_lite::stream::once(true).chain(changes);
+    let mut serving = true;
+    while let Some(started_or_ended) = checks.next().await {
         if !started_or_ended {
             continue;
         }

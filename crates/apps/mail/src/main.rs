@@ -251,7 +251,6 @@ struct Mail {
     drafts: RefCell<Listed>,
 }
 
-/// The drafts on this computer as the File menu lists them, and when their folder last changed.
 #[derive(Default)]
 struct Listed {
     changed: Option<SystemTime>,

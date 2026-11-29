@@ -5,7 +5,6 @@ use super::{
     search_terms, summary_from, term_filter, term_pattern,
 };
 use crate::error::Result;
-use crate::imap::Role;
 use crate::store::AccountId;
 
 pub(super) const SCHEMA: &str = "
@@ -143,6 +142,18 @@ impl Store {
 
     /// The token that names a message to other programs, made when it has none.
     pub fn message_token(&self, id: MessageId) -> Result<Option<String>> {
+        self.connection.execute(
+            "UPDATE OR IGNORE message_tokens SET \
+             uid_validity = (SELECT b.uid_validity FROM messages m \
+             JOIN mailboxes b ON b.id = m.mailbox WHERE m.id = ?1), \
+             uid = (SELECT uid FROM messages WHERE id = ?1) \
+             WHERE token = (SELECT t.token FROM message_tokens t \
+             JOIN mailboxes b ON b.account = t.account AND b.path = t.path \
+             JOIN messages m ON m.mailbox = b.id \
+             WHERE m.id = ?1 AND t.uid IS NULL AND t.message_id = m.message_id \
+             AND b.uid_validity IS NOT NULL LIMIT 1)",
+            [id],
+        )?;
         self.connection.execute(
             &format!(
                 "INSERT OR IGNORE INTO message_tokens (token, account, path, uid_validity, uid, \
@@ -356,13 +367,5 @@ impl Store {
             )?;
         }
         Ok(())
-    }
-
-    pub fn raw(&self, id: MessageId) -> Result<Option<Vec<u8>>> {
-        Ok(self.body(id)?.or(self.header(id)?))
-    }
-
-    pub fn role_of(&self, mailbox: MailboxId) -> Result<Option<Role>> {
-        Ok(self.mailbox(mailbox)?.and_then(|mailbox| mailbox.role))
     }
 }

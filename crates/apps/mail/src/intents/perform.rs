@@ -61,10 +61,6 @@ fn reachable(post: &Post, account: &Account, limits: &Limits) -> Result<(), Refu
     }
 }
 
-fn person(account: &Account) -> Person {
-    Person::from(account)
-}
-
 fn signs(post: &Post, account: AccountId) -> Result<bool, Refusal> {
     Ok(post.read(|store| store.identity(account))?.sign)
 }
@@ -181,7 +177,7 @@ impl Perform<Post> for CreateDraft {
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Making>, Refusal> {
         let account = sending_account(post, limits)?;
         let mut draft = crate::compose::Draft {
-            from: person(&account),
+            from: Person::from(&account),
             to: people(&self.to.0),
             cc: people(&self.cc.0),
             bcc: people(&self.bcc.0),
@@ -238,7 +234,12 @@ impl Perform<Post> for CreateReply {
                 &DateFormats::from_env(),
             )
         });
-        let mut draft = reply(&content, &person(&account), self.to_all, quote.as_deref());
+        let mut draft = reply(
+            &content,
+            &Person::from(&account),
+            self.to_all,
+            quote.as_deref(),
+        );
         draft.body = with_body(self.body.as_ref(), &draft.body, &account.signature);
         draft.cc.extend(people(&self.cc.0));
         draft.bcc.extend(people(&self.bcc.0));
@@ -269,7 +270,7 @@ impl Perform<Post> for CreateForward {
             &TimeZone::system(),
             &DateFormats::from_env(),
         );
-        let mut draft = forward(&content, &person(&account), &heading);
+        let mut draft = forward(&content, &Person::from(&account), &heading);
         draft.body = with_body(self.body.as_ref(), &draft.body, &account.signature);
         draft.to = people(&self.to.0);
         draft.cc = people(&self.cc.0);
@@ -416,6 +417,10 @@ impl Perform<Post> for PutBackDraft {
         post: &Post,
         _job: &Job,
     ) -> Result<Done<()>, Refusal> {
+        let _outbox = super::send::outbox();
+        if post.drafts.shelf_of(draft.token()) != Some(Shelf::Drafts) {
+            return Err(changed_since());
+        }
         post.not_open(draft.token())?;
         bande_xdg::replace_private_file(&post.drafts.path(draft.token(), Shelf::Drafts), earlier.0)
             .map_err(failed)?;
@@ -649,10 +654,6 @@ fn move_back(post: &Post, moving: &Moving) -> Result<Undo, Refusal> {
     })
 }
 
-fn count(moving: &[Moving]) -> usize {
-    moving.len()
-}
-
 impl Perform<Post> for Archive {
     type Prepared = Vec<Moving>;
     type Output = ();
@@ -664,7 +665,7 @@ impl Perform<Post> for Archive {
         let summary = trn!(
             "Archive a message",
             "Archive {count} messages",
-            count = count(&moving)
+            count = moving.len()
         );
         moving_plan(post, moving, summary)
     }
@@ -690,7 +691,7 @@ impl Perform<Post> for Move {
         let summary = trn!(
             "Move a message",
             "Move {count} messages",
-            count = count(&moving)
+            count = moving.len()
         );
         moving_plan(post, moving, summary)
     }
@@ -711,7 +712,7 @@ impl Perform<Post> for Trash {
         let summary = trn!(
             "Delete a message",
             "Delete {count} messages",
-            count = count(&moving)
+            count = moving.len()
         );
         moving_plan(post, moving, summary)
     }
@@ -743,7 +744,7 @@ impl Perform<Post> for Restore {
         let summary = trn!(
             "Restore a message",
             "Restore {count} messages",
-            count = count(&moving)
+            count = moving.len()
         );
         moving_plan(post, moving, summary)
     }
@@ -787,7 +788,7 @@ impl Perform<Post> for MoveBack {
         let summary = trn!(
             "Move a message back",
             "Move {count} messages back",
-            count = count(&moving)
+            count = moving.len()
         );
         moving_plan(post, moving, summary)
     }
@@ -908,6 +909,11 @@ impl Perform<Post> for Update {
                 Some(false) if in_junk => Some(with_role(post, mailbox.account, Role::Inbox)?),
                 _ => None,
             };
+            if let Some(to) = &to
+                && !post.covers_mailbox(to, limits)?
+            {
+                return Err(super::store::no_mailbox());
+            }
             marking.push(Marking {
                 message: message.clone(),
                 id: summary.id,

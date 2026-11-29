@@ -387,6 +387,12 @@ msgstr "Utkastet ändrades av något annat"
 msgid "Another program is using the mail. Try again."
 msgstr "Ett annat program använder e-posten. Försök igen."
 
+msgid "The message is not on its server any more"
+msgstr "Meddelandet finns inte kvar på sin server"
+
+msgid "{mailbox} in {account}"
+msgstr "{mailbox} i {account}"
+
 msgid "A message"
 msgstr "Ett meddelande"
 
@@ -398,12 +404,6 @@ msgstr "{subject} kan ha skickats"
 
 msgid "Mail ended while sending it. It is in Drafts on this computer and was not sent again."
 msgstr "E-post avslutades medan det skickades. Det finns bland utkasten på den här datorn och skickades inte igen."
-
-msgid "The message is not on its server any more"
-msgstr "Meddelandet finns inte kvar på sin server"
-
-msgid "{mailbox} in {account}"
-msgstr "{mailbox} i {account}"
 
 msgid "Inbox"
 msgstr "Inkorg"

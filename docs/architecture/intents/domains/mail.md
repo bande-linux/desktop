@@ -57,8 +57,9 @@ takes a draft and nothing else. From approval on the draft is frozen with copies
 it is held for ten seconds, when `mail.cancel_send` or Cancel takes it back, and never retried by
 itself. From the start of sending a mail is marked as being sent, with its `Message-ID`, before SMTP
 begins: after a crash it is never sent again or reopened by itself, it is among the drafts again,
-and the person is told it may have been sent. A deleted draft is kept for 30 days. A colour flags a
-message, `none` takes the flag off. `mail.get` returns what is on the
-machine and fetches a missing body from the person's own server. "Block this sender" is a rule that
-moves to Junk; no rule forwards. Accounts are [`accounts`](accounts.md); server settings, keys and
-trusted senders have no intent. Snooze and templates do not exist.
+and the person is told it may have been sent. A deleted draft is kept for 30 days. A moved message
+is followed to its new place once the server has it, so moving it back waits for that. A colour
+flags a message, `none` takes the flag off. `mail.get` returns what is on the machine and fetches a
+missing body from the person's own server. "Block this sender" is a rule that moves to Junk; no rule
+forwards. Accounts are [`accounts`](accounts.md); server settings, keys and trusted senders have no
+intent. Snooze and templates do not exist.

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use bande_intents::{Find as Finds, Found, IN_SET, Limits, Ref, Refusal, Text};
+use bande_intents::{Find as Finds, Found, IN_SET, Limits, Reason, Ref, Refusal, Text};
 
 use super::DOMAIN;
 
@@ -114,8 +114,10 @@ impl Finds<Post> for FindThread {
         for (account, thread) in threads {
             let token = post.read(|store| store.thread_token(account, &thread))?;
             let reference = Ref::<Thread>::new(&token);
-            if post.thread(&reference, limits).is_ok() {
-                references.push(reference);
+            match post.thread(&reference, limits) {
+                Ok(_) => references.push(reference),
+                Err(refusal) if refusal.reason == Reason::NotFound => {}
+                Err(refusal) => return Err(refusal),
             }
         }
         Ok(Found {

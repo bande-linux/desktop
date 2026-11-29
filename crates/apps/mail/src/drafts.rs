@@ -260,14 +260,9 @@ impl Drafts {
         if *settled {
             return Ok(Vec::new());
         }
-        for (token, path) in self.tokens(Shelf::Trash)? {
-            let old = std::fs::metadata(&path)?
-                .modified()?
-                .elapsed()
-                .is_ok_and(|kept| kept > KEPT_IN_TRASH);
-            if old {
-                self.remove(&token, Shelf::Trash)?;
-            }
+        *settled = true;
+        if let Err(error) = self.empty_trash() {
+            tracing::warn!("cannot remove the old drafts in the trash: {error}");
         }
         let mut interrupted = Vec::new();
         for held in self.list(Shelf::Outbox)? {
@@ -286,8 +281,21 @@ impl Drafts {
                 });
             }
         }
-        *settled = true;
         Ok(interrupted)
+    }
+
+    fn empty_trash(&self) -> io::Result<()> {
+        for (token, path) in self.tokens(Shelf::Trash)? {
+            let modified = match std::fs::metadata(&path).and_then(|metadata| metadata.modified()) {
+                Ok(modified) => modified,
+                Err(error) if missing(&error) => continue,
+                Err(error) => return Err(error),
+            };
+            if modified.elapsed().is_ok_and(|kept| kept > KEPT_IN_TRASH) {
+                self.remove(&token, Shelf::Trash)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn folder(&self) -> &Path {

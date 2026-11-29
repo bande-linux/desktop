@@ -11,7 +11,6 @@ fn item(message: Text, action: &str) -> Entry {
 }
 
 pub const VIEWER: &str = "viewer";
-/// The command that opens the draft of this computer whose token follows it.
 pub const OPEN_DRAFT: &str = "open-draft:";
 
 pub fn window_menu() -> Vec<Entry> {
@@ -22,7 +21,6 @@ pub struct Shown {
     pub viewer: bool,
     pub windowed: bool,
     pub composing: bool,
-    /// The drafts on this computer: their tokens and titles.
     pub drafts: Vec<(String, String)>,
 }
 

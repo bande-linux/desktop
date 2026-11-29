@@ -518,7 +518,6 @@ impl Runner {
         Ok(())
     }
 
-    /// The login to look up who else can read the mailboxes with, when it is time to look again.
     fn sharing_login(&mut self) -> Option<String> {
         let due = self
             .sharing_looked_at

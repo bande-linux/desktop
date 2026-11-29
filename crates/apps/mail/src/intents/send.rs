@@ -19,7 +19,7 @@ const LOOKED_AT_EVERY: Duration = Duration::from_millis(100);
 
 static OUTBOX: Mutex<()> = Mutex::new(());
 
-fn outbox() -> MutexGuard<'static, ()> {
+pub(super) fn outbox() -> MutexGuard<'static, ()> {
     OUTBOX.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

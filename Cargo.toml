@@ -231,6 +231,9 @@ xdg-desktop-portal-bande = { path = "crates/services/portal" }
 [profile.dev]
 debug = "line-tables-only"
 
+[profile.dev.package."*"]
+debug = false
+
 [profile.dist]
 inherits = "release"
 lto = "fat"

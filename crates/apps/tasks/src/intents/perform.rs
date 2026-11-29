@@ -565,6 +565,19 @@ impl Perform<Tasks> for Update {
                 let mut found = edit.found(library)?;
                 if let Some(to) = &edit.to {
                     let index = library.list_index(to).ok_or_else(no_list)?;
+                    let parts: BTreeSet<String> = library
+                        .subtasks(found.list, &edit.held.uid)
+                        .into_iter()
+                        .filter_map(|at| Some(library.task(at)?.todo.uid.clone()))
+                        .collect();
+                    let planned: BTreeSet<String> = edit
+                        .subtasks
+                        .iter()
+                        .map(|each| each.held.uid.clone())
+                        .collect();
+                    if parts != planned {
+                        return Err(conflict());
+                    }
                     library.hold();
                     for each in &edit.subtasks {
                         let at = current(library, each)?;

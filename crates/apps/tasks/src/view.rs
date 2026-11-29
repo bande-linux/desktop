@@ -1118,7 +1118,7 @@ impl TasksView {
     }
 
     /// The due moment typed, or why it cannot be read.
-    fn typed_due(&self, todo: &Todo) -> Result<Option<Moment>, String> {
+    fn typed_due(&self) -> Result<Option<Moment>, String> {
         let day = self.text_of(self.inspector.due).unwrap_or_default();
         let time = self.text_of(self.inspector.time).unwrap_or_default();
         if day.trim().is_empty() {
@@ -1137,12 +1137,8 @@ impl TasksView {
         let Some(time) = self.formats.parse_time(&time) else {
             return Err(tr!("Enter a time such as 14:30, or nothing for all day."));
         };
-        let zone = match &todo.due {
-            Some(Moment::Zoned { at, .. }) => at.time_zone().clone(),
-            _ => self.zone.clone(),
-        };
         day.to_datetime(time)
-            .to_zoned(zone)
+            .to_zoned(self.zone.clone())
             .map(|at| Some(Moment::in_zone(at)))
             .map_err(|error| error.to_string())
     }
@@ -1162,18 +1158,12 @@ impl TasksView {
         let link = self.text_of(self.inspector.link);
         let notes = self.text_of(self.inspector.notes);
         let due = match has(Field::Due) || has(Field::Time) {
-            true => match self
-                .library
-                .find(&held.list, &held.uid)
-                .and_then(|found| self.library.task(found))
-                .map(|task| self.typed_due(&task.todo))
-            {
-                Some(Ok(due)) => Some(due),
-                Some(Err(problem)) => {
+            true => match self.typed_due() {
+                Ok(due) => Some(due),
+                Err(problem) => {
                     self.set_problem(&problem);
                     None
                 }
-                None => None,
             },
             false => None,
         };

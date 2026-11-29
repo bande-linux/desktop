@@ -366,8 +366,11 @@ impl Todo {
             managed.push(Property::new("URL", self.url.clone()));
         }
         if let Some(start) = &self.start {
-            let start = match &self.due {
-                Some(due) if due.is_date() != start.is_date() => due.with_wall(start.wall()),
+            let start = match (&self.due, start) {
+                (Some(Moment::Zoned { tzid: None, .. }), Moment::Date(_)) => {
+                    Moment::Floating(start.wall())
+                }
+                (Some(due), _) if due.is_date() != start.is_date() => due.with_wall(start.wall()),
                 _ => start.clone(),
             };
             managed.push(start.property("DTSTART"));

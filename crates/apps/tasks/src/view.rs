@@ -398,7 +398,10 @@ impl TasksView {
             MARK_DONE | DELETE_TASK | NEW_SUBTASK => {
                 task.is_some_and(|(found, task)| self.writable(found, task))
             }
-            MOVE_UP | MOVE_DOWN => task.is_some() && matches!(self.shown, Shown::List(_)),
+            MOVE_UP | MOVE_DOWN => {
+                matches!(self.shown, Shown::List(_))
+                    && task.is_some_and(|(found, task)| self.writable(found, task))
+            }
             UNDO => !self.history.is_empty(),
             RENAME_LIST => list.is_some_and(|list| !self.library.lists[list].info.read_only),
             DELETE_LIST => list.is_some_and(|list| {
@@ -1298,7 +1301,9 @@ impl TasksView {
             match (data, self.library.find(&list, &uid)) {
                 (Some(data), Some(found)) => {
                     let href = self.library.lists[index].items[found.item].href.clone();
-                    self.library.restore(index, &href, data);
+                    if self.library.restore(index, &href, data).is_none() {
+                        tracing::warn!("cannot put the task back");
+                    }
                 }
                 (Some(data), None) => {
                     let href = bande_dav::href_for(
@@ -1313,8 +1318,9 @@ impl TasksView {
                         .into_iter()
                         .find(|removed| removed.collection == list && removed.data == data)
                         .map_or(href, |removed| removed.href);
-                    self.library.restore(index, &kept, data);
-                    if let Err(error) = self.library.trash.forget(&list, &kept) {
+                    if self.library.restore(index, &kept, data).is_none() {
+                        tracing::warn!("cannot bring the task back");
+                    } else if let Err(error) = self.library.trash.forget(&list, &kept) {
                         tracing::warn!("cannot forget what was brought back: {error}");
                     }
                 }
@@ -1514,6 +1520,14 @@ impl TasksView {
                     .is_none_or(|(_, order)| order != place)
             })
             .collect();
+        if changed.iter().any(|(at, _)| {
+            self.library
+                .task(*at)
+                .is_none_or(|task| !self.writable(*at, task))
+        }) {
+            self.refuse_change(found.list);
+            return;
+        }
         self.remember(changed.iter().map(|(at, _)| *at).collect());
         self.library.hold();
         for (at, place) in changed {

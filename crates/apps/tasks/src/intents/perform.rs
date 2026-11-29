@@ -362,7 +362,17 @@ impl Perform<Tasks> for Create {
         given.reach(None);
         let (names, limits) = (Arc::clone(&owner.names), limits.clone());
         owner.read(move |library| {
-            let index = in_list(library, self.list.as_ref(), &limits)?;
+            let index = match (&self.list, &self.parent) {
+                (None, Some(parent)) => {
+                    let list = task_at(library, &names, parent, &limits)?.list;
+                    let info = &library.lists[list].info;
+                    match info.read_only {
+                        true => return Err(read_only(library, info)),
+                        false => list,
+                    }
+                }
+                (list, _) => in_list(library, list.as_ref(), &limits)?,
+            };
             let parent = parent_uid(library, &names, self.parent.as_ref(), index, None, &limits)?;
             let info = &library.lists[index].info;
             let held = Held {

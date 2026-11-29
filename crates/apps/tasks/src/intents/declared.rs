@@ -109,7 +109,7 @@ pub struct FindList {
 )]
 pub struct Create {
     pub title: Text<255>,
-    /// The first on this computer when absent.
+    /// The parent's list, or else the first on this computer, when absent.
     pub list: Option<Ref<TaskList>>,
     /// The task it is part of, in the same list.
     pub parent: Option<Ref<Task>>,

@@ -401,6 +401,9 @@ impl Library {
     /// that changed there and forgets those that are gone, but for what was not sent yet.
     /// Returns whether a list was added.
     pub fn set_lists(&mut self, account: &str, lists: Vec<ListInfo>) -> bool {
+        if self.account(account).is_none() {
+            return false;
+        }
         while let Some(index) = self.lists.iter().position(|list| {
             list.info.account == account
                 && list.info.unsent != Some(Unsent::Make)
@@ -518,7 +521,10 @@ impl Library {
         let mut parents = vec![uid.to_owned()];
         while let Some(parent) = parents.pop() {
             for (at, task) in self.tasks().filter(|(at, _)| at.list == list) {
-                if task.todo.parent.as_deref() == Some(parent.as_str()) && !found.contains(&at) {
+                if task.todo.parent.as_deref() == Some(parent.as_str())
+                    && task.todo.uid != uid
+                    && !found.contains(&at)
+                {
                     found.push(at);
                     parents.push(task.todo.uid.clone());
                 }

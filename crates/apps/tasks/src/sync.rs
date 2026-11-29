@@ -1,11 +1,12 @@
 use bande_dav::{Applied, Client, Error, Local, Offline, Synced, href_for, new_uid, sync_named};
 use jiff::Timestamp;
 
+use crate::intents::named;
 use crate::store::{COLOURS, Library, ListInfo, TaskList, Unsent};
 use crate::todo::TaskObject;
 
 fn title(data: &str) -> String {
-    TaskObject::parse(data).map_or_else(String::new, |task| task.todo.summary)
+    TaskObject::parse(data).map_or_else(String::new, |task| named(&task.todo))
 }
 
 /// Pushes the list's changes and pulls what changed on the server. An edit the server refused
@@ -43,13 +44,13 @@ pub fn sync_list(client: &Client, list: &TaskList) -> Result<Synced, Error> {
     }))
 }
 
-/// Takes the lists an account's server has; whether one is new, to sync it too.
-pub fn take_lists(
-    library: &mut Library,
+/// The lists an account's server has, in the colours known of them.
+pub fn remote_lists(
+    library: &Library,
     account: &str,
     lists: &[bande_dav::RemoteCalendar],
-) -> bool {
-    let infos = lists
+) -> Vec<ListInfo> {
+    lists
         .iter()
         .enumerate()
         .map(|(index, list)| {
@@ -61,7 +62,16 @@ pub fn take_lists(
             let colour = known.unwrap_or(COLOURS[index % COLOURS.len()]);
             ListInfo::remote(account, list, colour)
         })
-        .collect();
+        .collect()
+}
+
+/// Takes the lists an account's server has; whether one is new, to sync it too.
+pub fn take_lists(
+    library: &mut Library,
+    account: &str,
+    lists: &[bande_dav::RemoteCalendar],
+) -> bool {
+    let infos = remote_lists(library, account, lists);
     library.set_lists(account, infos)
 }
 

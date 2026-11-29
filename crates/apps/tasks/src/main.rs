@@ -17,7 +17,7 @@ use bande_tasks::alerts::{Notices, due_between, last_checked, save_checked};
 use bande_tasks::intents::{Held, Names, TASK, Work, owner};
 use bande_tasks::service::{KEEPER, start_worker, to_sync};
 use bande_tasks::store::{Account, AccountKind, COLOURS, Library, ListInfo, Unsent, data_dir};
-use bande_tasks::sync::{apply, list_sent, take_lists};
+use bande_tasks::sync::{apply, list_sent, remote_lists, take_lists};
 use bande_tasks::view::{
     ADD_ACCOUNT, ASKER, DELETE_LIST, DELETE_TASK, Done, FIND, MARK_DONE, MOVE_DOWN, MOVE_UP,
     NEW_LIST, NEW_SUBTASK, NEW_TASK, REFRESH, REMOVE_ACCOUNT, RENAME_LIST, Request, SHOW_COMPLETED,
@@ -88,15 +88,6 @@ fn alerts_ahead() -> bool {
     library.tasks().any(|(_, task)| {
         !task.todo.done() && task.todo.alert_times(&zone).iter().any(|at| *at > now)
     })
-}
-
-fn remote_lists(account: &str, found: &bande_dav::Discovered) -> Vec<ListInfo> {
-    found
-        .calendars
-        .iter()
-        .enumerate()
-        .map(|(at, list)| ListInfo::remote(account, list, COLOURS[at % COLOURS.len()]))
-        .collect()
 }
 
 impl Tasks {
@@ -174,24 +165,25 @@ impl Tasks {
                         password: credentials.password.clone(),
                     });
                 }
-                let mut lists = remote_lists(&id, &found);
-                if lists.is_empty() {
-                    let mut made = ListInfo::local(&tr!("Tasks"), COLOURS[0]);
-                    made.account.clone_from(&id);
-                    made.url = Some(format!("{}/{}/", found.home.trim_end_matches('/'), made.id));
-                    made.unsent = Some(Unsent::Make);
-                    lists.push(made);
-                }
-                let account = Account {
-                    id: id.clone(),
-                    name: address,
-                    kind: AccountKind::CalDav {
-                        server,
-                        user: credentials.user.clone(),
-                        home: found.home,
-                    },
-                };
                 if let Some(view) = self.view(cx) {
+                    let mut lists = remote_lists(&view.library, &id, &found.calendars);
+                    if lists.is_empty() {
+                        let mut made = ListInfo::local(&tr!("Tasks"), COLOURS[0]);
+                        made.account.clone_from(&id);
+                        made.url =
+                            Some(format!("{}/{}/", found.home.trim_end_matches('/'), made.id));
+                        made.unsent = Some(Unsent::Make);
+                        lists.push(made);
+                    }
+                    let account = Account {
+                        id: id.clone(),
+                        name: address,
+                        kind: AccountKind::CalDav {
+                            server,
+                            user: credentials.user.clone(),
+                            home: found.home,
+                        },
+                    };
                     view.library.add_account(account, lists);
                     view.refresh();
                 }
@@ -203,13 +195,13 @@ impl Tasks {
                 credentials,
                 found,
             } => {
-                let lists = remote_lists(&account, &found);
-                let kind = AccountKind::CalDav {
-                    server,
-                    user: credentials.user.clone(),
-                    home: found.home,
-                };
                 if let Some(view) = self.view(cx) {
+                    let lists = remote_lists(&view.library, &account, &found.calendars);
+                    let kind = AccountKind::CalDav {
+                        server,
+                        user: credentials.user.clone(),
+                        home: found.home,
+                    };
                     view.library.update_account(&account, kind, lists);
                     view.refresh();
                 }

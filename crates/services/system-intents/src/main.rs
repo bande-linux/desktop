@@ -11,6 +11,7 @@ fn owner() -> Owner {
         .with(bande_intents_lookup::calculator())
         .with(bande_intents_lookup::dictionary())
         .with(bande_intents_media::media())
+        .with(bande_intents_network::network())
         .with(bande_intents_session::session())
 }
 

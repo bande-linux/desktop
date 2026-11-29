@@ -429,7 +429,8 @@ Depends: ${shlibs:Depends},
 Recommends: bande-power,
  default-logind | logind,
  network-manager
-Suggests: bande-lookup,
+Suggests: bande-backup,
+ bande-lookup,
  upower
 Description: Bande system operations for Search, the command line and scripts
  Offers the operations of the system that no application owns to other

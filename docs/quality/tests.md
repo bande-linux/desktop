@@ -142,6 +142,7 @@ Paths are under `crates/`.
 | `libs/intents/src/receipts.rs` | Durability: a job cut short, also inside a character, is undone by the steps that were kept whole. |
 | `libs/app/tests/intents.rs` | An app serves its intents without a window and then opens one. |
 | `services/settings-intents/tests/settings.rs` | `bande settings set` and `bande undo` after the owner restarted; the owners' harness: killed at every step, a state folder it cannot write, another program's plan, limits, a sandboxed caller. |
+| `services/system-intents/tests/backups.rs` | The backups owner over a backup service of the test on the system bus stands the owners' harness with `backups.start`; `bande backups get` names its disk. |
 | `services/system-intents/tests/session.rs` | The owners' harness on staying awake, against a service manager and a power service of the test; a sum computed by the `bande` command line. |
 | `shell/launcher/tests/offers.rs` | An intent run from a row in Search, its notice and Undo. |
 | `shell/launcher/src/model.rs` `late_offers_go_below_what_is_shown` | Regression: Search never waits for owners, and late offers move nothing. |

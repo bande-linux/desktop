@@ -13,7 +13,7 @@ by itself.
 | MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built; checked with scripted clients only, not with real agent programs |
 | Sandbox, routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session, processes, network, media, notifications, clipboard and documents in Text Editor |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, dictionary, session, processes, network, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
 | Apps that serve without a window | Notes, Calendar, Contacts, Mail, Clock and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
 | Undo of event creation, history of a note | not built |
@@ -119,7 +119,7 @@ Search or a menu use it.
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
 | D10 | `software` |  | `crates/apps/software` | M |
 | D13 | `devices`, `print`, `scanners` |  | `crates/libs/intents-devices`, its part of `crates/apps/settings` | M |
-| D15 | `backups` | | `crates/libs/intents-backups` | M |
+| D15 | `backups.find_version` and `restore`: the backup service lists one file's versions without mounting, and stops a run without ejecting the disk | | `crates/libs/intents-backups`, `crates/services/backup` | S |
 | D17 | `users`, `reports` |  | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
 | D19 | `sharing`, `screen` | D17 | `crates/services/screen-sharing`, `crates/shell/screenshot`, its part of `crates/apps/settings` | M |

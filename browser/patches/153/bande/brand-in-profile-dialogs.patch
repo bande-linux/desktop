@@ -1,0 +1,52 @@
+Description: Name the Browser, not Firefox, when its profile is missing, locked or not responding
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-29
+
+--- a/toolkit/xre/nsAppRunner.cpp
++++ b/toolkit/xre/nsAppRunner.cpp
+@@ -2730,6 +2730,17 @@
+ static const char kProfileProperties[] =
+     "chrome://mozapps/locale/profile/profileSelection.properties";
+ 
++static nsString BrandName(nsIStringBundleService* aBundles) {
++  nsCOMPtr<nsIStringBundle> brand;
++  nsAutoString name;
++  if (NS_FAILED(aBundles->CreateBundle(
++          "chrome://branding/locale/brand.properties", getter_AddRefs(brand))) ||
++      NS_FAILED(brand->GetStringFromName("brandShortName", name))) {
++    CopyUTF8toUTF16(MakeStringSpan(gAppData->name), name);
++  }
++  return nsString(name);
++}
++
+ namespace {
+ 
+ /**
+@@ -2804,7 +2815,7 @@
+     sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+     NS_ENSURE_TRUE_LOG(sb, NS_ERROR_FAILURE);
+ 
+-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
++    nsString appName = BrandName(sbs);
+     AutoTArray<nsString, 2> params = {appName, appName};
+ 
+     // profileMissing
+@@ -2870,7 +2881,7 @@
+     sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+     NS_ENSURE_TRUE_LOG(sb, NS_ERROR_FAILURE);
+ 
+-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
++    nsString appName = BrandName(sbs);
+     AutoTArray<nsString, 3> params = {appName, appName, appName};
+ 
+     nsAutoString msg;
+@@ -2937,7 +2948,7 @@
+     sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+     NS_ENSURE_TRUE_LOG(sbs, NS_ERROR_FAILURE);
+ 
+-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
++    nsString appName = BrandName(sbs);
+     AutoTArray<nsString, 3> params = {appName, appName, appName};
+ 
+     nsAutoString killMessage;

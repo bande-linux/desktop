@@ -120,6 +120,7 @@ xkbcommon = "0.9"
 zbus = "5.19.0"
 zeroize = { version = "1.8.1", features = ["serde"] }
 zip = { version = "9.1.3", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2", "deflate64", "lzma"] }
+bande-agentd = { path = "crates/services/agentd" }
 bande-app = { path = "crates/libs/app" }
 bande-app-menu = { path = "crates/libs/app-menu" }
 bande-address-book = { path = "crates/libs/address-book" }
@@ -147,6 +148,7 @@ bande-dict = { path = "crates/libs/dict" }
 bande-discovery = { path = "crates/libs/discovery" }
 bande-edid = { path = "crates/libs/edid" }
 bande-files = { path = "crates/apps/files" }
+bande-files-intents = { path = "crates/services/files-intents" }
 bande-fs = { path = "crates/libs/fs" }
 bande-glance = { path = "crates/libs/glance" }
 bande-graphics = { path = "crates/toolkit/graphics" }
@@ -155,7 +157,10 @@ bande-https = { path = "crates/libs/https" }
 bande-inbox = { path = "crates/libs/inbox" }
 bande-indexer = { path = "crates/services/index" }
 bande-intents = { path = "crates/libs/intents" }
+bande-intents-lookup = { path = "crates/libs/intents-lookup" }
+bande-intents-session = { path = "crates/libs/intents-session" }
 bande-intents-macros = { path = "crates/libs/intents-macros" }
+bande-intents-media = { path = "crates/libs/intents-media" }
 bande-keyboard = { path = "crates/libs/keyboard" }
 bande-keyring = { path = "crates/libs/keyring" }
 bande-l10n = { path = "crates/libs/l10n" }
@@ -170,6 +175,7 @@ bande-mail-core = { path = "crates/libs/mail-core" }
 bande-media = { path = "crates/libs/media" }
 bande-media-view = { path = "crates/libs/media-view" }
 bande-network = { path = "crates/libs/network" }
+bande-notes = { path = "crates/apps/notes" }
 bande-notifications = { path = "crates/shell/notifications" }
 bande-notify = { path = "crates/services/notify" }
 bande-packages = { path = "crates/libs/packages" }

@@ -7,6 +7,48 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Note"
+msgstr "Anteckning"
+
+msgid "Notes Folder"
+msgstr "Anteckningsmapp"
+
+msgid "Find Notes"
+msgstr "Hitta anteckningar"
+
+msgid "Get Notes"
+msgstr "Hämta anteckningar"
+
+msgid "Find Notes Folders"
+msgstr "Hitta anteckningsmappar"
+
+msgid "New Note"
+msgstr "Ny anteckning"
+
+msgid "new note {title}"
+msgstr "ny anteckning {title}"
+
+msgid "Add to Note"
+msgstr "Lägg till i anteckning"
+
+msgid "Change Note"
+msgstr "Ändra anteckning"
+
+msgid "Move Notes"
+msgstr "Flytta anteckningar"
+
+msgid "Delete Notes"
+msgstr "Radera anteckningar"
+
+msgid "Restore Notes"
+msgstr "Återställ anteckningar"
+
+msgid "Open Note"
+msgstr "Öppna anteckning"
+
+msgid "open note {note}"
+msgstr "öppna anteckning {note}"
+
 msgid "Notes"
 msgstr "Anteckningar"
 
@@ -64,9 +106,6 @@ msgstr "Format"
 msgid "File"
 msgstr "Arkiv"
 
-msgid "New Note"
-msgstr "Ny anteckning"
-
 msgid "Move To"
 msgstr "Flytta till"
 
@@ -82,6 +121,89 @@ msgstr "Lägg till konto…"
 msgid "Find"
 msgstr "Sök"
 
+msgid "There is no such note"
+msgstr "Anteckningen finns inte"
+
+msgid "There is no such folder"
+msgstr "Mappen finns inte"
+
+msgid "The note was changed by something else"
+msgstr "Anteckningen ändrades av något annat"
+
+msgid "The note is in the trash"
+msgstr "Anteckningen ligger i papperskorgen"
+
+msgid "The note has pictures or attachments that would be lost"
+msgstr "Anteckningen har bilder eller bilagor som skulle gå förlorade"
+
+msgid "one line that is not empty"
+msgstr "en rad som inte är tom"
+
+msgid "less text, since the note would be too long"
+msgstr "mindre text, eftersom anteckningen skulle bli för lång"
+
+msgid "Another program is using the notes. Try again."
+msgstr "Ett annat program använder anteckningarna. Försök igen."
+
+msgid "Notes is closing. Try again."
+msgstr "Anteckningar avslutas. Försök igen."
+
+msgid "“{title}”"
+msgstr "”{title}”"
+
+msgid "a note"
+msgstr "en anteckning"
+
+msgid "The note is being written in now"
+msgstr "Det skrivs i anteckningen just nu"
+
+msgid "What is typed in Notes cannot be kept: {error}"
+msgstr "Det som skrivs i Anteckningar kan inte sparas: {error}"
+
+msgid "New note: {title}"
+msgstr "Ny anteckning: {title}"
+
+msgid "Folder"
+msgstr "Mapp"
+
+msgid "Text"
+msgstr "Text"
+
+msgid "text"
+msgstr "text"
+
+msgid "Add to {note}"
+msgstr "Lägg till i {note}"
+
+msgid "Change {note}"
+msgstr "Ändra {note}"
+
+msgid "Put back the earlier text of {note}"
+msgstr "Lägg tillbaka den tidigare texten i {note}"
+
+msgid "{count} note"
+msgid_plural "{count} notes"
+msgstr[0] "{count} anteckning"
+msgstr[1] "{count} anteckningar"
+
+msgid "Move {notes} to {folder}"
+msgstr "Flytta {notes} till {folder}"
+
+msgid "Move {notes}"
+msgstr "Flytta {notes}"
+
+msgid "Delete {notes}"
+msgstr "Radera {notes}"
+
+msgid "Restore {notes}"
+msgstr "Återställ {notes}"
+
+msgid "Open {note}"
+msgstr "Öppna {note}"
+
+msgid "Another note is being written in now"
+msgstr "Det skrivs i en annan anteckning just nu"
+
 msgid "Accounts"
 msgstr "Konton"
 
@@ -94,6 +216,12 @@ msgstr "Anteckningar sparas på den här datorn. Välj Arkiv ▸ Lägg till kont
 msgid "Use {email} for Notes"
 msgstr "Använd {email} för Anteckningar"
 
+msgid "Notes ({account})"
+msgstr "Anteckningar ({account})"
+
+msgid "On This Computer"
+msgstr "På den här datorn"
+
 msgid "There is no folder for the notes, because neither XDG_DATA_HOME nor HOME is set."
 msgstr "Det finns ingen mapp för anteckningarna, eftersom varken XDG_DATA_HOME eller HOME är angiven."
 
@@ -103,9 +231,6 @@ msgstr "Mappar"
 msgid "Search"
 msgstr "Sök"
 
-msgid "Text"
-msgstr "Text"
-
 msgid "Modified"
 msgstr "Ändrad"
 
@@ -114,12 +239,6 @@ msgstr "Börja skriva"
 
 msgid "Edit Anyway"
 msgstr "Redigera ändå"
-
-msgid "On This Computer"
-msgstr "På den här datorn"
-
-msgid "Notes ({account})"
-msgstr "Anteckningar ({account})"
 
 msgid "{account} — {status}"
 msgstr "{account} – {status}"

@@ -1,7 +1,4 @@
-use std::io::{Read, Write};
-use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::net::UnixStream;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Sender, channel};
 
 use bande_keyring::Passwords;
 
@@ -104,8 +101,6 @@ pub enum Reply {
 
 pub struct Worker {
     jobs: Sender<Job>,
-    replies: Receiver<Reply>,
-    wake: UnixStream,
 }
 
 pub fn http_url(url: &str) -> String {
@@ -272,43 +267,23 @@ fn run(job: Job, passwords: &mut Passwords, reply: &mut dyn FnMut(Reply)) {
 }
 
 impl Worker {
-    pub fn start() -> std::io::Result<Self> {
+    /// Starts the thread that talks to the servers; `deliver` gets what it answers.
+    pub fn start(deliver: impl Fn(Reply) + Send + 'static) -> std::io::Result<Self> {
         let (jobs, inbox) = channel::<Job>();
-        let (outbox, replies) = channel::<Reply>();
-        let (wake, mut waker) = UnixStream::pair()?;
-        wake.set_nonblocking(true)?;
         std::thread::Builder::new()
             .name("sync".to_owned())
             .spawn(move || {
                 let mut passwords = Passwords::new(KEYRING);
                 for job in inbox {
-                    run(job, &mut passwords, &mut |reply| {
-                        if outbox.send(reply).is_ok() {
-                            let _ = waker.write_all(&[1]);
-                        }
-                    });
+                    run(job, &mut passwords, &mut |reply| deliver(reply));
                 }
             })?;
-        Ok(Self {
-            jobs,
-            replies,
-            wake,
-        })
+        Ok(Self { jobs })
     }
 
     pub fn send(&self, job: Job) {
         if self.jobs.send(job).is_err() {
             tracing::warn!("the sync thread stopped");
         }
-    }
-
-    pub fn fd(&self) -> BorrowedFd<'_> {
-        self.wake.as_fd()
-    }
-
-    pub fn take(&mut self) -> Vec<Reply> {
-        let mut buffer = [0u8; 64];
-        while matches!((&self.wake).read(&mut buffer), Ok(read) if read > 0) {}
-        self.replies.try_iter().collect()
     }
 }

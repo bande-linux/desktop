@@ -93,10 +93,10 @@ writes a hex value, a corner radius or a font name of its own.
   from their own `FontData` without reshaping), which `CpuRenderer` (`vello_cpu`) and
   `GpuRenderer` (`vello_gpu` on Vulkan) draw from one encoder.
   - The encoder records items into drawing ops (flattened paths, glyph outlines, paints) and
-    replays them. A `Picture` is a retained sub-scene: each renderer records it once, keeps the
-    ops until the last clone drops, and skips it when its bounds are off screen. A long document
+    replays them. A `Picture` is a retained sub-scene: each renderer records it once for each
+    power-of-two zoom it is shown at, keeps the ops until the last clone drops, and skips it when its bounds are off screen. A long document
     split into pictures per tile scrolls by translating them, without rebuilding or re-recording.
-  - Curves are flattened by the toolkit at 0.004 px instead of Vello's 0.25 px, so edges are
+  - Curves are flattened by the toolkit at 0.004 px on screen, through any zoom, instead of Vello's 0.25 px, so edges are
     within 1/255 of their exact area coverage. Glyph outlines come from `skrifa`, unhinted and in
     font units (no 26.6 rounding), are cached per glyph and size, and are drawn at fractional
     pen positions with grayscale antialiasing. Colour glyphs (COLR,

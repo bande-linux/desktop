@@ -1,3 +1,4 @@
+/usr/bin/bande-approval bande-shell depends
 /usr/bin/bande-clipboard bande-clipboard depends
 /usr/bin/bande-greeter bande-greeter depends
 /usr/bin/bande-lock bande-lock depends

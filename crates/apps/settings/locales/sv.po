@@ -25,6 +25,177 @@ msgstr "Ångra"
 msgid "Undo “{change}”"
 msgstr "Ångra ”{change}”"
 
+msgid "Agents"
+msgstr "Agenter"
+
+msgid "Choose a Folder for {agent}"
+msgstr "Välj en mapp för {agent}"
+
+msgid "Off"
+msgstr "Av"
+
+msgid "Read"
+msgstr "Läsa"
+
+msgid "Read and Change"
+msgstr "Läsa och ändra"
+
+msgid "Runs in a sandbox"
+msgstr "Körs i en sandlåda"
+
+msgid "Not in a sandbox: this is not a security boundary"
+msgstr "Inte i en sandlåda: detta är inget säkerhetsskydd"
+
+msgid "Connected"
+msgstr "Ansluten"
+
+msgid "Stopped until you connect it"
+msgstr "Stoppad tills du ansluter den"
+
+msgid "Add Agent…"
+msgstr "Lägg till agent…"
+
+msgid "An agent is a program you choose that may use your apps, as far as you permit."
+msgstr "En agent är ett program du väljer som får använda dina appar, så långt du tillåter."
+
+msgid "Add another program that may use your apps"
+msgstr "Lägg till ett program till som får använda dina appar"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "Program or command"
+msgstr "Program eller kommando"
+
+msgid "What starts the agent, as you would type it in a terminal."
+msgstr "Det som startar agenten, som du skulle skriva det i en terminal."
+
+msgid "Run in a sandbox"
+msgstr "Kör i en sandlåda"
+
+msgid "This computer cannot run agents in a sandbox yet, so an agent can do anything you can."
+msgstr "Den här datorn kan inte köra agenter i en sandlåda än, så en agent kan göra allt du kan."
+
+msgid "It sees only what you permit here, and reaches only the host its model is on."
+msgstr "Den ser bara det du ger behörighet till här och når bara värden som dess modell finns på."
+
+msgid "It can do anything you can; what you permit here keeps it from mistakes, not from harm."
+msgstr "Den kan göra allt du kan; det du ger behörighet till här skyddar mot misstag, inte mot skada."
+
+msgid "None"
+msgstr "Ingen"
+
+msgid "Host its model is on"
+msgstr "Värd som modellen finns på"
+
+msgid "Such as localhost:11434 for a model on this computer. What the agent reads goes there."
+msgstr "Till exempel localhost:11434 för en modell på den här datorn. Det agenten läser skickas dit."
+
+msgid "Cancel"
+msgstr "Avbryt"
+
+msgid "Add"
+msgstr "Lägg till"
+
+msgid "You give it permissions next."
+msgstr "Sedan ger du den behörigheter."
+
+msgid "Starting {agent}…"
+msgstr "Startar {agent}…"
+
+msgid "Ask"
+msgstr "Fråga"
+
+msgid "It may Ask for the rest, each time."
+msgstr "Den får Fråga om resten, varje gång."
+
+msgid "Whatever copies these folders elsewhere also copies what the agent writes."
+msgstr "Det som kopierar de här mapparna någon annanstans kopierar också det agenten skriver."
+
+msgid "{permission}, not text from strangers"
+msgstr "{permission}, inte text från främlingar"
+
+msgid "{permission}, with text from strangers"
+msgstr "{permission}, med text från främlingar"
+
+msgid "Let {agent} read text from strangers in {permission}?"
+msgstr "Låta {agent} läsa text från främlingar i {permission}?"
+
+msgid "Text other people wrote then reaches a program that can do anything you can."
+msgstr "Text som andra skrivit når då ett program som kan göra allt du kan."
+
+msgid "Turn On"
+msgstr "Slå på"
+
+msgid "Turn On…"
+msgstr "Slå på…"
+
+msgid "Turn Off"
+msgstr "Stäng av"
+
+msgid "Remove"
+msgstr "Ta bort"
+
+msgid "Add Folder…"
+msgstr "Lägg till mapp…"
+
+msgid "No folder yet: add the folders it may use."
+msgstr "Ingen mapp än: lägg till de mappar den får använda."
+
+msgid "Another folder"
+msgstr "En mapp till"
+
+msgid "Asked; you chose Deny"
+msgstr "Frågade; du valde Neka"
+
+msgid "Asked; not answered"
+msgstr "Frågade; inget svar"
+
+msgid "Asked; you chose Allow"
+msgstr "Frågade; du valde Tillåt"
+
+msgid "Asked; waiting for your answer"
+msgstr "Frågade; väntar på ditt svar"
+
+msgid "Being done"
+msgstr "Görs nu"
+
+msgid "Did not work"
+msgstr "Fungerade inte"
+
+msgid "Stopped while it worked; it may be done in part"
+msgstr "Avbröts medan den arbetade; det kan vara delvis gjort"
+
+msgid "Remove “{agent}”?"
+msgstr "Ta bort ”{agent}”?"
+
+msgid "It is stopped and its permissions are gone. What it did stays in Activity, where you can still Undo it."
+msgstr "Den stoppas och dess behörigheter försvinner. Det den gjort finns kvar i Historik, där du fortfarande kan Ångra det."
+
+msgid "Connect"
+msgstr "Anslut"
+
+msgid "Open in Terminal"
+msgstr "Öppna i Terminal"
+
+msgid "Stop"
+msgstr "Stoppa"
+
+msgid "Remove…"
+msgstr "Ta bort…"
+
+msgid "Connect starts it once to see whether it answers."
+msgstr "Anslut startar den en gång för att se om den svarar."
+
+msgid "Permissions"
+msgstr "Behörigheter"
+
+msgid "Activity"
+msgstr "Historik"
+
+msgid "What {agent} does and asks for appears here."
+msgstr "Det som {agent} gör och frågar om visas här."
+
 msgid "Choose a Folder to Keep Out of Search"
 msgstr "Välj en mapp att utesluta från sökning"
 
@@ -106,9 +277,6 @@ msgstr "Säkerhetskopiera till en nätverksplats…"
 msgid ", including {names}"
 msgstr ", även {names}"
 
-msgid "Cancel"
-msgstr "Avbryt"
-
 msgid "Erase and Use"
 msgstr "Radera och använd"
 
@@ -136,23 +304,14 @@ msgstr "Namn på servern"
 msgid "Leave empty if the share needs no sign-in."
 msgstr "Lämna tomt om den delade mappen inte kräver inloggning."
 
-msgid "Name"
-msgstr "Namn"
-
 msgid "Next"
 msgstr "Nästa"
-
-msgid "Add Folder…"
-msgstr "Lägg till mapp…"
 
 msgid "Not backed up"
 msgstr "Säkerhetskopieras inte"
 
 msgid "Everything except caches and the Trash is backed up."
 msgstr "Allt utom cacheminnen och papperskorgen säkerhetskopieras."
-
-msgid "Remove"
-msgstr "Ta bort"
 
 msgid "{disk} already has this computer’s backups"
 msgstr "{disk} innehåller redan den här datorns säkerhetskopior"
@@ -696,9 +855,6 @@ msgstr "Visa i Filer"
 msgid "Not available"
 msgstr "Inte tillgängligt"
 
-msgid "Off"
-msgstr "Av"
-
 msgid "Connected to “{network}”"
 msgstr "Ansluten till ”{network}”"
 
@@ -944,9 +1100,6 @@ msgstr "localhost, .example.org"
 msgid "Connected as {address}"
 msgstr "Ansluten som {address}"
 
-msgid "Connected"
-msgstr "Ansluten"
-
 msgid "Router {address}"
 msgstr "Router {address}"
 
@@ -1028,26 +1181,17 @@ msgstr "Av: nätverket ber inte den här datorn att logga in"
 msgid "Set Up…"
 msgstr "Konfigurera…"
 
-msgid "Turn Off"
-msgstr "Stäng av"
-
 msgid "Disconnect"
 msgstr "Koppla från"
 
 msgid "Connecting…"
 msgstr "Ansluter…"
 
-msgid "Connect"
-msgstr "Anslut"
-
 msgid "Remove the VPN “{name}”?"
 msgstr "Vill du ta bort VPN ”{name}”?"
 
 msgid "Its settings and keys are deleted. Import the configuration again to use it."
 msgstr "Inställningar och nycklar raderas. Importera konfigurationen igen för att använda den."
-
-msgid "Remove…"
-msgstr "Ta bort…"
 
 msgid "Import Configuration…"
 msgstr "Importera konfiguration…"
@@ -1057,9 +1201,6 @@ msgstr "Installerar stöd för OpenVPN…"
 
 msgid "Add a WireGuard (.conf) or OpenVPN (.ovpn) file"
 msgstr "Lägg till en WireGuard-fil (.conf) eller OpenVPN-fil (.ovpn)"
-
-msgid "None"
-msgstr "Ingen"
 
 msgid "Manual"
 msgstr "Manuell"
@@ -1616,9 +1757,6 @@ msgstr "192.168.1.30 eller printer.local"
 msgid "Add by address"
 msgstr "Lägg till via adress"
 
-msgid "Add"
-msgstr "Lägg till"
-
 msgid "Adding…"
 msgstr "Lägger till…"
 
@@ -2035,9 +2173,6 @@ msgstr "Visare anger det för att ansluta. Minst {count} tecken."
 
 msgid "Choose a password for Screen Sharing"
 msgstr "Välj ett lösenord för skärmdelning"
-
-msgid "Turn On"
-msgstr "Slå på"
 
 msgid "Other computers won’t see this one nearby and must connect by its address. Installing Avahi lets it announce itself."
 msgstr "Andra datorer ser inte den här i närheten och måste ansluta med dess adress. Installera Avahi så annonserar den sig."

@@ -267,6 +267,7 @@ impl SettingsView {
             | PaneId::ScreenSharing
             | PaneId::Backup
             | PaneId::Activity
+            | PaneId::Agents
             | PaneId::Sharing
             | PaneId::Location => None,
         };

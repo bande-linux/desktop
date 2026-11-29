@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Client, Precondition, Resource};
+use crate::client::{Client, Collection, Precondition, Resource};
 use crate::http::{Error, resource_key};
 
 /// A local change that the server does not have yet.
@@ -91,6 +91,8 @@ pub struct Outcome {
     pub removed: Vec<String>,
     pub conflicts: Vec<Conflict>,
     pub refused: Vec<Refused>,
+    /// Whether others can read the collection, when the server was asked.
+    pub shared: Option<bool>,
     pub error: Option<Error>,
 }
 
@@ -328,7 +330,12 @@ fn pull(
     outcome: &mut Outcome,
 ) -> Result<(), Error> {
     let known = known_resources(items, outcome);
-    let (ctag, token) = client.collection_tags(url)?;
+    let Collection {
+        ctag,
+        sync_token: token,
+        shared,
+    } = client.collection(url)?;
+    outcome.shared = shared;
     let has_pending = items.iter().any(|local| local.pending.is_some());
     if token.is_some() && token != outcome.sync_token {
         let delta = match client.sync_collection(url, outcome.sync_token.as_deref()) {

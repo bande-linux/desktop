@@ -30,7 +30,7 @@ pub enum Readiness {
 
 pub enum Probe {
     Ready(EngineInfo),
-    Blocked(Readiness),
+    Blocked { state: Readiness, starting: bool },
 }
 
 pub struct Steps {
@@ -164,6 +164,7 @@ fn needs_relogin(socket: &Path) -> bool {
 pub fn probe(candidates: &[PathBuf]) -> Probe {
     let mut too_old = false;
     let mut denied = None;
+    let mut starting = false;
     for socket in candidates
         .iter()
         .filter(|socket| socket.symlink_metadata().is_ok())
@@ -174,15 +175,19 @@ pub fn probe(candidates: &[PathBuf]) -> Probe {
             Err(Error::Io(error)) if error.kind() == io::ErrorKind::PermissionDenied => {
                 denied.get_or_insert(socket);
             }
-            Err(error) => tracing::debug!("{} does not answer: {error}", socket.display()),
+            Err(error) => {
+                tracing::debug!("{} does not answer: {error}", socket.display());
+                starting = true;
+            }
         }
     }
-    Probe::Blocked(match (too_old, denied) {
+    let state = match (too_old, denied) {
         (true, _) => Readiness::TooOld,
         (false, Some(socket)) if needs_relogin(socket) => Readiness::Relogin,
         (false, Some(_)) => Readiness::NoAccess,
         _ if installed("dockerd") => Readiness::NotRunning(Flavor::Docker),
         _ if installed("podman") => Readiness::NotRunning(Flavor::Podman),
         _ => Readiness::NotInstalled,
-    })
+    };
+    Probe::Blocked { state, starting }
 }

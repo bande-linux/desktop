@@ -11,12 +11,24 @@ use bande_xdg::wait_for_exit;
 use serde::{Deserialize, Serialize};
 
 use crate::decode::{Decoded, Failure, Frame, Kind, Level, MAX_PIXELS, Pixels, Prepared, open};
-use crate::facts::Facts;
+use crate::facts::{Facts, PhotoFacts, photo_facts};
+use crate::import::{DocumentFacts, Importer};
 use crate::pdf::protocol;
-use crate::sandbox::only_compute_and_start_threads_from_now_on;
+use crate::sandbox::{only_compute_and_start_threads_from_now_on, only_compute_from_now_on};
 use crate::{confine, worker_program};
 
 const PICTURE_FLAG: &str = "--picture-worker";
+const FACTS_FLAG: &str = "--facts-worker";
+const FACTS_TIME: Duration = Duration::from_secs(15);
+const FACTS_INPUT: u64 = 256 << 20;
+const FACTS_TEXT: usize = 4 << 20;
+const FACTS_REPLY: u64 = 16 << 20;
+const PHOTO: &str = "photo";
+const MARKDOWN: &str = "markdown";
+const PLAIN: &str = "plain";
+const PHOTO_EXTENSIONS: [&str; 11] = [
+    "jpg", "jpeg", "png", "tif", "tiff", "webp", "heic", "heif", "avif", "dng", "jxl",
+];
 const PICTURE_TIME: Duration = Duration::from_secs(20);
 const PICTURE_BYTES: u64 = MAX_PIXELS * 6;
 const HEAD_BYTES: u64 = 1024;
@@ -116,9 +128,147 @@ pub fn run_worker(
     outcome.map(|()| out)
 }
 
+/// How the facts of a file are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    Photo,
+    Document(Importer),
+    Markdown,
+    Plain,
+}
+
+impl Reading {
+    /// How a file named `name` is read as a photo, when it is one.
+    pub fn photo(name: &Path) -> Option<Self> {
+        let extension = name.extension()?.to_str()?.to_ascii_lowercase();
+        PHOTO_EXTENSIONS
+            .contains(&extension.as_str())
+            .then_some(Self::Photo)
+    }
+
+    /// How a file named `name` is read as a document, when it is one.
+    pub fn document(name: &Path) -> Option<Self> {
+        let extension = name.extension()?.to_str()?.to_ascii_lowercase();
+        match extension.as_str() {
+            "md" | "markdown" => Some(Self::Markdown),
+            "txt" | "text" => Some(Self::Plain),
+            other => Importer::for_extension(other).map(Self::Document),
+        }
+    }
+
+    fn keyword(self) -> &'static str {
+        match self {
+            Self::Photo => PHOTO,
+            Self::Document(importer) => importer.keyword(),
+            Self::Markdown => MARKDOWN,
+            Self::Plain => PLAIN,
+        }
+    }
+
+    fn from_keyword(keyword: &str) -> Option<Self> {
+        match keyword {
+            PHOTO => Some(Self::Photo),
+            MARKDOWN => Some(Self::Markdown),
+            PLAIN => Some(Self::Plain),
+            other => Importer::from_keyword(other).map(Self::Document),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+enum FactsReply {
+    Photo(PhotoFacts),
+    Document(DocumentFacts),
+}
+
+fn serve_facts(reading: Reading, kept: usize) -> ExitCode {
+    confine();
+    let mut bytes = Vec::new();
+    if io::stdin()
+        .lock()
+        .take(FACTS_INPUT)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || !only_compute_from_now_on()
+    {
+        return ExitCode::FAILURE;
+    }
+    let read = match reading {
+        Reading::Photo => FactsReply::Photo(photo_facts(&bytes)),
+        Reading::Document(importer) => match importer.facts(bytes, FACTS_TEXT) {
+            Some(facts) => FactsReply::Document(facts),
+            None => return ExitCode::FAILURE,
+        },
+        Reading::Markdown | Reading::Plain => {
+            let text = String::from_utf8_lossy(&bytes);
+            FactsReply::Document(DocumentFacts::of_text(&text, reading == Reading::Markdown))
+        }
+    };
+    let read = match read {
+        FactsReply::Document(mut facts) => {
+            let texts = [&mut facts.text]
+                .into_iter()
+                .chain(&mut facts.title)
+                .chain(&mut facts.author)
+                .chain(facts.outline.iter_mut().map(|(_, title)| title));
+            for text in texts {
+                text.retain(|character| character != '\0');
+            }
+            facts.title = facts.title.filter(|title| !title.trim().is_empty());
+            facts.author = facts.author.filter(|author| !author.trim().is_empty());
+            facts.text.truncate(facts.text.floor_char_boundary(kept));
+            FactsReply::Document(facts)
+        }
+        photo => photo,
+    };
+    match serde_json::to_writer(io::stdout().lock(), &read) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn read_confined(file: File, reading: Reading, kept: usize) -> Option<FactsReply> {
+    let kept = kept.to_string();
+    let arguments = [
+        OsStr::new(FACTS_FLAG),
+        OsStr::new(reading.keyword()),
+        OsStr::new(&kept),
+    ];
+    let out = run_worker(&arguments, Stdio::from(file), FACTS_REPLY, FACTS_TIME)
+        .inspect_err(|failure| tracing::debug!("a file reader gave no facts: {failure:?}"))
+        .ok()?;
+    serde_json::from_slice(&out)
+        .inspect_err(|error| tracing::warn!("a file reader answered nonsense: {error}"))
+        .ok()
+}
+
+/// Reads what a camera wrote in the photo `file`, in a confined worker.
+pub fn read_photo(file: File) -> Option<PhotoFacts> {
+    match read_confined(file, Reading::Photo, 0)? {
+        FactsReply::Photo(facts) => Some(facts),
+        FactsReply::Document(_) => None,
+    }
+}
+
+/// Reads the document `file` as `reading` says, with at most `kept` bytes of its text, in a
+/// confined worker.
+pub fn read_document(file: File, reading: Reading, kept: usize) -> Option<DocumentFacts> {
+    match read_confined(file, reading, kept)? {
+        FactsReply::Document(facts) => Some(facts),
+        FactsReply::Photo(_) => None,
+    }
+}
+
 /// Serves the confined readers of this crate. Returns nothing for other arguments.
 pub fn serve_worker(arguments: &[String]) -> Option<ExitCode> {
     match arguments {
+        [flag, keyword, kept] if flag == FACTS_FLAG => {
+            let reading = Reading::from_keyword(keyword);
+            Some(match (reading, kept.parse()) {
+                (Some(reading), Ok(kept)) => serve_facts(reading, kept),
+                _ => ExitCode::FAILURE,
+            })
+        }
         [flag, path] if flag == protocol::WORKER_FLAG => {
             Some(crate::pdf::worker::run(Path::new(path)))
         }

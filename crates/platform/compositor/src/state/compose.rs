@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use super::{Compositor, OutputElement, State};
+use crate::approval::is_approval;
 use crate::cursor_set::Pointer;
 use crate::element::{ScreenElement, keep_backdrops_whole, steady_places};
 use smithay::backend::renderer::Renderer as _;
@@ -39,10 +40,13 @@ struct Layers<'m> {
 impl Layers<'_> {
     fn push(&self, placed: &mut Vec<Placed<'_>>, layer: Layer) {
         for mapped in self.map.layers_on(layer).rev() {
+            let surface = mapped.wl_surface();
+            if surface.client().is_some_and(|client| is_approval(&client)) {
+                continue;
+            }
             let Some(location) = self.state.layer_location(self.screen, self.map, mapped) else {
                 continue;
             };
-            let surface = mapped.wl_surface();
             let at = self.origin + location;
             placed.extend(popup_surfaces(surface, at));
             placed.push(Placed::Surface(surface.clone(), at));
@@ -227,7 +231,7 @@ impl Compositor {
     ) -> Composed<OutputElement> {
         let mut drawn = Vec::new();
         let pointer_here = self.state.pointer_screen() == screen;
-        let (dragged, icon) = match with_cursor {
+        let (dragged, icon) = match with_cursor && !self.state.is_asking() {
             true => self.state.drag_icon_elements(renderer, scale),
             false => (Vec::new(), None),
         };
@@ -382,14 +386,25 @@ enum Shown {
 
 impl State {
     fn drawn_cursor(&self) -> Shown {
-        let over_hung_app = self
+        let pointed = self
             .seat
             .get_pointer()
             .and_then(|pointer| pointer.current_focus())
-            .and_then(|surface| surface.client())
+            .and_then(|surface| surface.client());
+        let over_hung_app = pointed
+            .as_ref()
             .is_some_and(|owner| self.watchdog.is_unresponsive(&owner.id()));
+        let drawn_by_approval = pointed.as_ref().is_some_and(|client| {
+            is_approval(client)
+                && self
+                    .cursor_owner
+                    .as_ref()
+                    .is_none_or(|owner| *owner == client.id())
+        });
+        let asked_over_another = self.is_asking() && !drawn_by_approval;
         match (self.owned_cursor(), &self.cursor_status) {
             (Some(pointer), _) => Shown::Pointer(pointer),
+            (None, _) if asked_over_another => Shown::Pointer(CursorIcon::Default.into()),
             (None, _) if over_hung_app => Shown::Pointer(CursorIcon::Wait.into()),
             (None, CursorImageStatus::Named(icon)) => Shown::Pointer((*icon).into()),
             (None, CursorImageStatus::Surface(surface)) => Shown::Surface(surface.clone()),
@@ -508,6 +523,10 @@ impl State {
             screen,
         };
         let mut placed = Vec::with_capacity(2 * (visible.len() + map.layers().count()) + 2);
+        if let Some((surface, at)) = self.approval_in(screen, &map) {
+            placed.extend(popup_surfaces(&surface, at));
+            placed.push(Placed::Surface(surface, at));
+        }
         placed.extend(
             self.closing
                 .iter()

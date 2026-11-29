@@ -1,18 +1,13 @@
-use std::sync::OnceLock;
-
 use accesskit::TreeUpdate;
 use bande_app::View;
-use bande_inbox::Outbox;
 use bande_l10n::tr;
 use bande_mail_core::accounts;
 use bande_toolkit::ui::{Context, Form, FormLine, Label, ScrollView, Toggle, Ui, Widget};
 use bande_toolkit::{Appearance, Rect, Scene, TextSystem, Window, WindowEvent};
 
-use crate::worker::Event;
+use crate::worker::{Event, WORKERS};
 
 pub const SETTINGS_SIZE: (u32, u32) = (520, 360);
-
-pub static CHANGES: OnceLock<Outbox<Event>> = OnceLock::new();
 
 pub struct AccountsSettings(Ui);
 
@@ -48,11 +43,12 @@ fn toggles() -> Vec<FormLine> {
                 let changed =
                     accounts::open_store().and_then(|mail| accounts::set_notes(&mail, id, on));
                 match changed {
-                    Ok(()) => {
-                        if let Some(changes) = CHANGES.get() {
+                    Ok(()) => match WORKERS.outbox() {
+                        Ok(changes) => {
                             changes.send(Event::AccountsChanged);
                         }
-                    }
+                        Err(error) => tracing::warn!("cannot tell of the change: {error}"),
+                    },
                     Err(error) => tracing::warn!("cannot change the account: {error}"),
                 }
             },

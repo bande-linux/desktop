@@ -7,16 +7,14 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use bande_xdg::{percent_decode, percent_encode};
+use bande_xdg::{percent_decode, percent_encode, rename_new};
 use jiff::civil::DateTime;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, Mode, OFlags, StatxFlags, chmodat, fchmod, fstat, openat, statat,
-    statx, unlinkat,
+    AtFlags, CWD, Dir, FileType, Mode, OFlags, Stat, StatxFlags, chmodat, fchmod, fstat, openat,
+    statat, statx, unlinkat,
 };
 use rustix::io::Errno;
-
-use crate::ops::rename_new;
 
 const INFO_SUFFIX: &str = ".trashinfo";
 const INFO_HEADER: &str = "[Trash Info]";
@@ -184,6 +182,16 @@ impl TrashDir {
     }
 
     pub fn put(&self, path: &Path, deleted: DateTime) -> io::Result<TrashItem> {
+        self.put_from(path, path, deleted, |_| Ok(()))
+    }
+
+    fn put_from(
+        &self,
+        item: &Path,
+        path: &Path,
+        deleted: DateTime,
+        mut landing: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<TrashItem> {
         let deleted = deleted
             .with()
             .subsec_nanosecond(0)
@@ -191,7 +199,8 @@ impl TrashDir {
             .unwrap_or(deleted);
         let id = loop {
             let (id, info) = self.reserve(path, deleted)?;
-            match rename_new(path, &self.files().join(&id)) {
+            let target = self.files().join(&id);
+            match landing(&target).and_then(|()| rename_new(item, &target)) {
                 Ok(()) => break id,
                 Err(error) => {
                     let _ = fs::remove_file(info);
@@ -218,18 +227,21 @@ impl TrashDir {
             .filter_map(|entry| {
                 let file_name = entry.file_name();
                 let id = file_name.as_bytes().strip_suffix(INFO_SUFFIX.as_bytes())?;
-                let id = OsString::from(std::ffi::OsStr::from_bytes(id));
-                let text = fs::read_to_string(entry.path()).ok()?;
-                let (stored, deleted) = parse_info(&text)?;
-                self.files().join(&id).symlink_metadata().ok()?;
-                Some(TrashItem {
-                    trash: self.clone(),
-                    original: self.original_path(stored)?,
-                    id,
-                    deleted,
-                })
+                self.item(OsString::from(OsStr::from_bytes(id)))
             })
             .collect()
+    }
+
+    fn item(&self, id: OsString) -> Option<TrashItem> {
+        let text = fs::read_to_string(self.info_path(&id)).ok()?;
+        let (stored, deleted) = parse_info(&text)?;
+        self.files().join(&id).symlink_metadata().ok()?;
+        Some(TrashItem {
+            trash: self.clone(),
+            original: self.original_path(stored)?,
+            id,
+            deleted,
+        })
     }
 }
 
@@ -249,8 +261,69 @@ fn parse_info(text: &str) -> Option<(PathBuf, Option<DateTime>)> {
 }
 
 pub fn remove_all(path: &Path) -> io::Result<()> {
-    if !fs::symlink_metadata(path)?.is_dir() {
-        return fs::remove_file(path);
+    prune(path, &mut Pruning::new(&|_, _| false))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    device: u64,
+    inode: u64,
+    size: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl Stamp {
+    pub(crate) fn of(metadata: &fs::Metadata) -> Self {
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            size: metadata.size(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
+
+    fn of_status(status: &Stat) -> Self {
+        Self {
+            device: status.st_dev,
+            inode: status.st_ino,
+            size: status.st_size as u64,
+            modified: (status.st_mtime, status.st_mtime_nsec as i64),
+            changed: (status.st_ctime, status.st_ctime_nsec as i64),
+        }
+    }
+}
+
+/// What is left of a removal that keeps what `keeps` is told of, by path and stamp.
+pub(crate) struct Pruning<'a> {
+    keeps: &'a dyn Fn(&Path, Stamp) -> bool,
+    pub(crate) kept: Vec<PathBuf>,
+    pub(crate) removed: bool,
+}
+
+impl<'a> Pruning<'a> {
+    pub(crate) fn new(keeps: &'a dyn Fn(&Path, Stamp) -> bool) -> Self {
+        Self {
+            keeps,
+            kept: Vec::new(),
+            removed: false,
+        }
+    }
+}
+
+/// Removes `path` and what is below it, except what `pruning` keeps and the folders it is in.
+pub(crate) fn prune(path: &Path, pruning: &mut Pruning<'_>) -> io::Result<()> {
+    pruning.kept.clear();
+    let status = fs::symlink_metadata(path)?;
+    if !status.is_dir() {
+        if (pruning.keeps)(path, Stamp::of(&status)) {
+            pruning.kept.push(path.to_path_buf());
+            return Ok(());
+        }
+        fs::remove_file(path)?;
+        pruning.removed = true;
+        return Ok(());
     }
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(crossing_mounts());
@@ -266,7 +339,8 @@ pub fn remove_all(path: &Path) -> io::Result<()> {
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    remove_tree(&parent, name, mount_of(&parent)?)
+    let mount = mount_of(&parent)?;
+    remove_tree(&parent, name, path, mount, pruning)
 }
 
 type MountKey = (u64, u32, u32);
@@ -303,13 +377,20 @@ fn open_tree(parent: &OwnedFd, name: &OsStr) -> rustix::io::Result<OwnedFd> {
     }
 }
 
-fn remove_tree(parent: &OwnedFd, name: &OsStr, mount: MountKey) -> io::Result<()> {
+fn remove_tree(
+    parent: &OwnedFd,
+    name: &OsStr,
+    path: &Path,
+    mount: MountKey,
+    pruning: &mut Pruning<'_>,
+) -> io::Result<()> {
     let directory = open_tree(parent, name)?;
     if mount_of(&directory)? != mount {
         return Err(crossing_mounts());
     }
     let status = fstat(&directory)?;
-    if status.st_mode & 0o300 != 0o300 {
+    let opened_up = status.st_mode & 0o300 != 0o300;
+    if opened_up {
         let _ = fchmod(&directory, Mode::RWXU);
     }
     for entry in Dir::read_from(&directory)? {
@@ -319,14 +400,34 @@ fn remove_tree(parent: &OwnedFd, name: &OsStr, mount: MountKey) -> io::Result<()
             continue;
         }
         let status = statat(&directory, child, AtFlags::SYMLINK_NOFOLLOW)?;
+        let inner = path.join(child);
         if FileType::from_raw_mode(status.st_mode) == FileType::Directory {
-            remove_tree(&directory, child, mount)?;
+            remove_tree(&directory, child, &inner, mount, pruning)?;
+        } else if (pruning.keeps)(&inner, Stamp::of_status(&status)) {
+            pruning.kept.push(inner);
         } else {
             unlinkat(&directory, child, AtFlags::empty())?;
+            pruning.removed = true;
         }
     }
-    unlinkat(parent, name, AtFlags::REMOVEDIR)?;
-    Ok(())
+    let removed = unlinkat(parent, name, AtFlags::REMOVEDIR);
+    if opened_up
+        && removed.is_err()
+        && let Err(error) = fchmod(&directory, Mode::from_raw_mode(status.st_mode & 0o7777))
+    {
+        tracing::warn!(
+            "cannot give {} its permissions back: {error}",
+            path.display()
+        );
+    }
+    match removed {
+        Err(Errno::NOTEMPTY) if pruning.kept.iter().any(|kept| kept.starts_with(path)) => Ok(()),
+        Err(Errno::NOTEMPTY) if (pruning.keeps)(path, Stamp::of_status(&status)) => {
+            pruning.kept.push(path.to_path_buf());
+            Ok(())
+        }
+        removed => Ok(removed?),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -376,6 +477,17 @@ fn mount_points() -> Vec<PathBuf> {
             Vec::new()
         }
     }
+}
+
+fn volume_of(root: &Path, uid: u32) -> Option<&Path> {
+    let parent = root.parent()?;
+    let name = root.file_name()?.to_str()?;
+    if name == format!(".Trash-{uid}") {
+        return Some(parent);
+    }
+    (name == uid.to_string() && parent.file_name()? == ".Trash")
+        .then(|| parent.parent())
+        .flatten()
 }
 
 fn topdir(path: &Path) -> io::Result<PathBuf> {
@@ -446,16 +558,48 @@ impl Trash {
         std::path::absolute(path).is_ok_and(|path| self.dir_for(&path).is_ok())
     }
 
-    pub fn put(&self, path: &Path) -> io::Result<TrashItem> {
-        if self.contains(path) {
-            return Err(io::Error::new(
+    fn outside(&self, path: &Path) -> io::Result<()> {
+        match self.contains(path) {
+            true => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "the item is already in the trash",
-            ));
+            )),
+            false => Ok(()),
         }
+    }
+
+    pub fn put(&self, path: &Path) -> io::Result<TrashItem> {
+        self.outside(path)?;
         let path = std::path::absolute(path)?;
         self.dir_for(&path)?
             .put(&path, bande_datetime::now().datetime())
+    }
+
+    /// Puts `item` in the trash of where `original` is, as what was there. `landing` is told the
+    /// place it gets just before it gets it, and stops it with an error.
+    pub fn put_held(
+        &self,
+        item: &Path,
+        original: &Path,
+        landing: impl FnMut(&Path) -> io::Result<()>,
+    ) -> io::Result<TrashItem> {
+        self.outside(original)?;
+        self.dir_for(original)?
+            .put_from(item, original, bande_datetime::now().datetime(), landing)
+    }
+
+    /// The item kept at `path` in a trash.
+    pub fn item_at(&self, path: &Path) -> Option<TrashItem> {
+        let root = path.parent()?.parent()?;
+        let dir = match root == self.home.root {
+            true => self.home.clone(),
+            false => TrashDir {
+                root: root.to_path_buf(),
+                topdir: Some(volume_of(root, self.uid)?.to_path_buf()),
+            },
+        };
+        let own = dir.files() == path.parent()? && usable_root(root, self.uid);
+        own.then(|| dir.item(path.file_name()?.to_os_string()))?
     }
 
     fn dirs(&self) -> Vec<TrashDir> {

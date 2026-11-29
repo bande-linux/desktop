@@ -19,7 +19,8 @@ pub fn is_partial(name: &str) -> bool {
     name.starts_with(PREFIX)
 }
 
-pub(crate) fn partial_path(folder: &Path) -> PathBuf {
+/// A name in `folder` for something not whole yet, which listings leave out.
+pub fn partial_path(folder: &Path) -> PathBuf {
     let process = std::process::id();
     loop {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -48,7 +49,11 @@ impl Anchor {
     }
 
     pub(crate) fn folder(path: &Path) -> io::Result<Self> {
-        let fd = OwnedFd::from(File::open(path)?);
+        Self::folder_of(&File::open(path)?)
+    }
+
+    pub(crate) fn folder_of(folder: &File) -> io::Result<Self> {
+        let fd = OwnedFd::from(folder.try_clone()?);
         hold(&fd);
         Ok(Self::Folder(fd))
     }

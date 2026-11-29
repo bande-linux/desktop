@@ -7,8 +7,176 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Event"
+msgstr "Händelse"
+
 msgid "Calendar"
 msgstr "Kalender"
+
+msgid "Find Events"
+msgstr "Sök händelser"
+
+msgid "Get Events"
+msgstr "Hämta händelser"
+
+msgid "Find Calendars"
+msgstr "Sök kalendrar"
+
+msgid "Create Event"
+msgstr "Skapa händelse"
+
+msgid "Change Event"
+msgstr "Ändra händelse"
+
+msgid "Remove Event"
+msgstr "Ta bort händelse"
+
+msgid "Bring Back Event"
+msgstr "Återställ händelse"
+
+msgid "Answer Invitation"
+msgstr "Svara på inbjudan"
+
+msgid "Show in Calendar"
+msgstr "Visa i Kalender"
+
+msgid "show event {event}"
+msgstr "visa händelse {event}"
+
+msgid "The event was changed by something else"
+msgstr "Händelsen har ändrats av något annat"
+
+msgid "The calendar “{calendar}” cannot be changed"
+msgstr "Kalendern ”{calendar}” kan inte ändras"
+
+msgid "The earlier event cannot be read"
+msgstr "Den tidigare händelsen kan inte läsas"
+
+msgid "event"
+msgstr "händelse"
+
+msgid "Starts"
+msgstr "Börjar"
+
+msgid "Ends"
+msgstr "Slutar"
+
+msgid "Guest"
+msgstr "Gäst"
+
+msgid "No longer a guest"
+msgstr "Inte längre gäst"
+
+msgid "after it starts"
+msgstr "efter att den börjar"
+
+msgid "People can be invited only to events in the calendar of an account"
+msgstr "Personer kan bara bjudas in till händelser i ett kontos kalender"
+
+msgid "Place"
+msgstr "Plats"
+
+msgid "Link"
+msgstr "Länk"
+
+msgid "Repeats"
+msgstr "Upprepas"
+
+msgid "Notes"
+msgstr "Anteckningar"
+
+msgid "Alerts"
+msgstr "Påminnelser"
+
+msgid "New event: {title}, {start}"
+msgstr "Ny händelse: {title}, {start}"
+
+msgid "The event is in that calendar already"
+msgstr "Händelsen finns redan i den kalendern"
+
+msgid "New title"
+msgstr "Ny titel"
+
+msgid "New start"
+msgstr "Ny början"
+
+msgid "New end"
+msgstr "Nytt slut"
+
+msgid "Whole days"
+msgstr "Hela dagar"
+
+msgid "None"
+msgstr "Ingen"
+
+msgid "{length} before"
+msgstr "{length} före"
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid "No"
+msgstr "Nej"
+
+msgid "Only this event"
+msgstr "Bara den här händelsen"
+
+msgid "This and all following events"
+msgstr "Den här och alla följande händelser"
+
+msgid "All events of the series"
+msgstr "Alla händelser i serien"
+
+msgid "Which"
+msgstr "Vilka"
+
+msgid "New calendar"
+msgstr "Ny kalender"
+
+msgid "Change “{title}”"
+msgstr "Ändra ”{title}”"
+
+msgid "Remove “{title}”"
+msgstr "Ta bort ”{title}”"
+
+msgid "Bring back “{title}”"
+msgstr "Återställ ”{title}”"
+
+msgid "Change “{title}” back"
+msgstr "Ändra tillbaka ”{title}”"
+
+msgid "This event is not an invitation"
+msgstr "Händelsen är ingen inbjudan"
+
+msgid "Accept"
+msgstr "Tacka ja"
+
+msgid "Maybe"
+msgstr "Kanske"
+
+msgid "Decline"
+msgstr "Tacka nej"
+
+msgid "Answer"
+msgstr "Svar"
+
+msgid "{answer}: {title}"
+msgstr "{answer}: {title}"
+
+msgid "Show {title} in Calendar"
+msgstr "Visa {title} i Kalender"
+
+msgid "Shows"
+msgstr "Visar"
+
+msgid "There is no such event"
+msgstr "Det finns ingen sådan händelse"
+
+msgid "There is no such calendar"
+msgstr "Det finns ingen sådan kalender"
+
+msgid "Calendar is closing"
+msgstr "Kalender håller på att stängas"
 
 msgid "Calendar Settings"
 msgstr "Kalenderinställningar"
@@ -125,6 +293,9 @@ msgstr "Uppdaterad {time}"
 
 msgid "Can’t open Mail to send the answer."
 msgstr "Det gick inte att öppna E-post för att skicka svaret."
+
+msgid "The event is being edited"
+msgstr "Händelsen redigeras just nu"
 
 msgid "Snooze"
 msgstr "Snooza"
@@ -332,9 +503,6 @@ msgstr "{when} i stället för {current}"
 msgid "{name} proposes a new time for “{title}”"
 msgstr "{name} föreslår en ny tid för ”{title}”"
 
-msgid "Decline"
-msgstr "Tacka nej"
-
 msgid "Accept Proposal"
 msgstr "Godta förslaget"
 
@@ -431,9 +599,6 @@ msgstr "Varje år"
 msgid "Custom…"
 msgstr "Anpassa…"
 
-msgid "None"
-msgstr "Ingen"
-
 msgid "Custom"
 msgstr "Anpassad"
 
@@ -460,12 +625,6 @@ msgstr "1 dag före ({time})"
 
 msgid "1 week before ({time})"
 msgstr "1 vecka före ({time})"
-
-msgid "Accept"
-msgstr "Tacka ja"
-
-msgid "Maybe"
-msgstr "Kanske"
 
 msgid "No Reply"
 msgstr "Inget svar"
@@ -783,9 +942,6 @@ msgstr "Kalender fungerar med CalDAV-servrar och med publicerade kalendrar (webc
 
 msgid "As in Settings"
 msgstr "Som i Inställningar"
-
-msgid "Alerts"
-msgstr "Påminnelser"
 
 msgid "Calendar could not reach the server. Check the address, and that this computer is online."
 msgstr "Kalender kunde inte nå servern. Kontrollera adressen, och att datorn är ansluten till internet."

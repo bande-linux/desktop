@@ -7,6 +7,7 @@ use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::SERIAL_COUNTER;
 use smithay::wayland::shell::wlr_layer::Layer;
 
+use crate::approval::is_approval;
 use crate::shell;
 
 impl State {
@@ -236,7 +237,12 @@ impl State {
                     .client()
                     .is_none_or(|client| !self.watchdog.is_unresponsive(&client.id()))
             })
-            .max_by_key(|(_, layer)| *layer == Layer::Overlay)
+            .max_by_key(|(candidate, layer)| {
+                let asks = candidate
+                    .client()
+                    .is_some_and(|client| is_approval(&client));
+                (asks, *layer == Layer::Overlay)
+            })
             .map(|(candidate, _)| candidate.clone());
         if holder.as_ref() == self.exclusive_layer.as_ref().map(|layer| &layer.surface) {
             return;
@@ -245,6 +251,14 @@ impl State {
             self.release_exclusive_layer();
             return;
         };
+        if holder.client().is_some_and(|client| is_approval(&client)) {
+            self.close_menus();
+            self.dismiss_window_menu();
+            self.end_switcher();
+            self.dismiss_assist();
+            self.close_overview();
+            self.close_force_quit();
+        }
         let previous = match self.exclusive_layer.take() {
             Some(layer) => layer.previous,
             None => self.focused(),

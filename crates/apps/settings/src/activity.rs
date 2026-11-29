@@ -8,6 +8,7 @@ use bande_toolkit::ui::Button;
 use jiff::Timestamp;
 use zbus::blocking::Connection;
 
+use crate::agents::Logged;
 use crate::follow::{Command, Update, Updates, spawn};
 use crate::pages::{Widgets, boxed, muted_row};
 use crate::view::{Anchor, Intent, SettingsView, intent};
@@ -55,14 +56,30 @@ impl SettingsView {
         let Some(receipts) = self.activity.clone() else {
             return vec![muted_row(&tr!("Looking for what was done…"))];
         };
-        if receipts.is_empty() {
+        let logged: Vec<Logged> = self
+            .agents
+            .log
+            .iter()
+            .filter(|entry| {
+                entry.receipt.is_empty()
+                    || !receipts
+                        .iter()
+                        .any(|receipt| receipt.receipt == entry.receipt)
+            })
+            .cloned()
+            .collect();
+        if receipts.is_empty() && logged.is_empty() {
             return vec![muted_row(&tr!(
                 "Changes made from Search, the command line and other programs appear here, where you can undo them for a day."
             ))];
         }
         let formats = self.date_formats();
         let mut rows = Vec::new();
+        let mut logged = logged.into_iter().peekable();
         for receipt in receipts {
+            while let Some(entry) = logged.next_if(|entry| entry.made > receipt.made) {
+                rows.push(self.logged_row(&entry, true));
+            }
             let when = Timestamp::from_second(receipt.made)
                 .map(|made| formats.date_time(&made.to_zoned(local_zone()), true))
                 .unwrap_or_default();
@@ -80,6 +97,9 @@ impl SettingsView {
             )
             .detail(Text::new(&detail, Tone::Muted).caption());
             rows.push(self.item_row(anchor(&receipt), row));
+        }
+        for entry in logged {
+            rows.push(self.logged_row(&entry, true));
         }
         rows
     }

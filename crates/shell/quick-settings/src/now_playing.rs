@@ -8,8 +8,8 @@ use bande_toolkit::{
     TextSystem,
 };
 
-use crate::media::{Command, Playback, Player};
 use crate::{Change, Changes};
+use bande_intents_media::mpris::{Command, Playback, Player, clock};
 
 const ART: f32 = 48.0;
 const ART_RADIUS: f32 = Radius::S;
@@ -61,16 +61,6 @@ pub fn height(player: &Player) -> f32 {
 
 fn scrubbable(player: &Player) -> bool {
     player.length.is_some() && player.position.is_some()
-}
-
-pub fn clock(duration: Duration) -> String {
-    let seconds = duration.as_secs();
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
 }
 
 fn triangle(left: f32, top: f32, width: f32, height: f32, forward: bool) -> Path {

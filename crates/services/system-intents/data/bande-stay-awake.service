@@ -1,0 +1,7 @@
+[Unit]
+Description=Keeps the computer awake for at most four hours
+PartOf=graphical-session.target
+
+[Service]
+Slice=session.slice
+ExecStart=/usr/libexec/bande-system-intents --stay-awake

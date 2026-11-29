@@ -91,6 +91,17 @@ fn replace(
     }
 }
 
+/// Renames `from` to `to` unless something is already there, which is `AlreadyExists`.
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use rustix::io::Errno;
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Err(Errno::INVAL) if to.symlink_metadata().is_ok() => Err(io::Error::from(Errno::EXIST)),
+        Err(Errno::INVAL) => fs::rename(from, to),
+        result => result.map_err(io::Error::from),
+    }
+}
+
 pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     replace(path, contents.as_ref(), None, None)
 }

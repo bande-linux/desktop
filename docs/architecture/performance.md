@@ -85,8 +85,10 @@ frame of a menu that opens or closes takes the GPU at most 3.7 ms and repaints 0
 the launcher at most 4.4 ms, the overview 7.2–7.8 ms at the median (up to 24 ms for the frames that draw
 its whole blur), dragging a window 3.7 ms and pointing at a window 0.1 ms; recording and submitting
 a frame takes the CPU 0.1–0.5 ms at the median. On lavapipe with two cores dragging a window takes about 19 ms a
-frame, resizing 34 ms and the overview 70 ms. A banner's first and last frames repaint the whole
-display (15 ms): its surface covers it and its first picture is uploaded whole.
+frame, resizing 34 ms and the overview 70 ms. A banner's surface is only the banners' column, up
+to the display edge they slide over, so its first picture uploads that column (about 5 MB on the
+benchmark's display rather than 21 MB for all of it); the surface covers the display only while
+Notifications shows, which closes when pressed beside it.
 
 ## Start-up
 

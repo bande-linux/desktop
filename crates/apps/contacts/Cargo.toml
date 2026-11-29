@@ -19,6 +19,7 @@ bande-dav.workspace = true
 bande-fs.workspace = true
 bande-discovery.workspace = true
 bande-inbox.workspace = true
+bande-intents.workspace = true
 bande-keyring.workspace = true
 bande-l10n.workspace = true
 bande-network.workspace = true
@@ -27,11 +28,15 @@ bande-toolkit.workspace = true
 bande-xdg.workspace = true
 image.workspace = true
 jiff.workspace = true
+rustix = { workspace = true, features = ["fs"] }
 tracing.workspace = true
 zbus.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+bande-cli.workspace = true
+bande-test-intents.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

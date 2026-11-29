@@ -109,6 +109,8 @@ pub enum Kind {
 pub struct Contact {
     pub name: Name,
     pub formatted: String,
+    pub nickname: String,
+    pub related: Vec<String>,
     pub organisation: String,
     pub title: String,
     pub emails: Vec<Labelled>,
@@ -285,6 +287,25 @@ pub fn parse_cards(text: &str) -> Parsed {
         }
     }
     Parsed { cards, skipped }
+}
+
+fn is_link(property: &Property) -> bool {
+    let value = property.value.trim();
+    match property.param("VALUE") {
+        Some(kind) if kind.eq_ignore_ascii_case("text") => false,
+        Some(kind) if kind.eq_ignore_ascii_case("uri") => true,
+        _ => {
+            ["urn:", "mailto:", "tel:", "data:"]
+                .iter()
+                .any(|scheme| value.starts_with(scheme))
+                || value.contains("://")
+        }
+    }
+}
+
+fn related_of(property: &Property) -> Option<String> {
+    let name = unescape(&property.value).trim().to_owned();
+    (!is_link(property) && !name.is_empty()).then_some(name)
 }
 
 fn types(property: &Property) -> impl Iterator<Item = String> + '_ {
@@ -705,6 +726,21 @@ impl Card {
                 suffix: component_text(&n, 4),
             },
             formatted: self.text("FN"),
+            nickname: self
+                .component
+                .all("NICKNAME")
+                .flat_map(|property| split_list(&property.value))
+                .map(|name| unescape(name).trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .take(MAX_VALUES)
+                .collect::<Vec<_>>()
+                .join(", "),
+            related: self
+                .component
+                .all("RELATED")
+                .filter_map(related_of)
+                .take(MAX_VALUES)
+                .collect(),
             organisation: [component_text(&org, 0), component_text(&org, 1)]
                 .into_iter()
                 .filter(|part| !part.is_empty())
@@ -842,6 +878,39 @@ impl Card {
     pub fn apply(&mut self, before: &Contact, contact: &Contact) {
         if before.name != contact.name || before.formatted != contact.formatted {
             self.write_name(contact);
+        }
+        if before.nickname != contact.nickname {
+            let names: Vec<String> = contact
+                .nickname
+                .split(',')
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(escape)
+                .collect();
+            let new = match names.is_empty() {
+                true => Vec::new(),
+                false => vec![Property::new("NICKNAME", names.join(","))],
+            };
+            self.replace(&["NICKNAME"], new);
+        }
+        if before.related != contact.related {
+            let mut kept: Vec<Property> = self
+                .component
+                .all("RELATED")
+                .filter(|property| {
+                    related_of(property).is_none_or(|name| contact.related.contains(&name))
+                })
+                .cloned()
+                .collect();
+            for name in contact.related.iter().map(|name| name.trim()) {
+                let is_there = kept
+                    .iter()
+                    .any(|property| related_of(property).as_deref() == Some(name));
+                if !name.is_empty() && !is_there {
+                    kept.push(Property::new("RELATED", escape(name)).with_param("VALUE", "text"));
+                }
+            }
+            self.replace(&["RELATED"], kept);
         }
         if before.organisation != contact.organisation {
             let new = match contact.organisation.trim() {
@@ -1029,6 +1098,24 @@ fn revision() -> String {
     jiff::Timestamp::now()
         .strftime("%Y%m%dT%H%M%SZ")
         .to_string()
+}
+
+/// The parts of a name written as one line: the last word is the family name, unless a comma
+/// follows it.
+pub fn name_parts(text: &str) -> Name {
+    let (given, family) = match text.split_once(',') {
+        Some((family, given)) => (given.trim().to_owned(), family.trim().to_owned()),
+        None => {
+            let mut words: Vec<&str> = text.split_whitespace().collect();
+            let family = words.pop().unwrap_or_default().to_owned();
+            (words.join(" "), family)
+        }
+    };
+    Name {
+        family,
+        given,
+        ..Name::default()
+    }
 }
 
 /// The name to show for a contact: its formatted name, else its name's parts, its

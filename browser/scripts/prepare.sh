@@ -75,6 +75,8 @@ open(install, 'w').write(s)
 PY
 sed -i "s/^%define RAW_DESCRIPTION .*/%define RAW_DESCRIPTION Bande's web browser, based on Mozilla Firefox source code/" debian/control.in
 sed -i 's/^Depends: ${shlibs:Depends},/Depends: bande-compositor, ${shlibs:Depends},/' debian/control.in
+sed -i 's/^Recommends: @LIBAVCODEC@$/Recommends: @LIBAVCODEC@, libnotify4/' debian/control.in
+grep -q '^Recommends: @LIBAVCODEC@, libnotify4$' debian/control.in
 sed -i -e "s/^Maintainer: .*/Maintainer: $maintainer/" -e '/^Uploaders:/d' debian/control.in
 rm -f debian/google.key debian/mls.key debian/browser.desktop.in debian/browser-symbolic.svg.in \
     debian/browser.preinst.in debian/browser.postrm.in debian/firefox.in
@@ -160,6 +162,7 @@ License: MPL-2.0
 
 Files: browser/base/content/bande-*
  browser/components/BandeApp.sys.mjs
+ browser/components/downloads/DownloadAlerts.sys.mjs
  widget/gtk/wayland/bande-app-v1-*
  browser/locales/en-US/browser/bande.ftl
  l10n-*/browser/browser/bande.ftl

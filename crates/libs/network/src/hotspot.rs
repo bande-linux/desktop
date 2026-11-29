@@ -6,7 +6,7 @@ use crate::connections::text;
 use crate::proxy::{ActiveConnectionProxyBlocking, SettingsProxyBlocking};
 use crate::{CONNECTION, Error, JoinOutcome, NetworkManager, Result, WIRELESS, WIRELESS_SECURITY};
 
-const ACCESS_POINT_MODE: &str = "ap";
+pub(crate) const ACCESS_POINT_MODE: &str = "ap";
 const PASSWORD_LENGTH: std::ops::RangeInclusive<usize> = 8..=63;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

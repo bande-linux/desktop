@@ -15,7 +15,7 @@ use bande_content::pdf::session::{Change, Phase, Session};
 use bande_inbox::{Inbox, Outbox};
 use bande_l10n::tr;
 use bande_pdf::{Orientation, PageSetup, Paper, keep_pages};
-use bande_printers::{Capabilities, JobOptions, PrintClient, PrinterInfo};
+use bande_printers::{Capabilities, JobOptions, PrintClient, PrinterInfo, parse_ranges};
 use bande_toolkit::ui::{
     Button, Context, Form, FormLine, FreeLayout, Label, PopUpButton, SegmentedControl, Size,
     Stepper, TextField, Ui, Widget, WidgetId,
@@ -234,21 +234,6 @@ fn side_name(side: &str) -> String {
         "two-sided-short-edge" => tr!("Short edge"),
         _ => tr!("Off"),
     }
-}
-
-pub fn parse_ranges(text: &str) -> Option<Vec<(i32, i32)>> {
-    let mut ranges = Vec::new();
-    for part in text
-        .split(',')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-    {
-        let (first, last) = part.split_once('-').unwrap_or((part, part));
-        let first: i32 = first.trim().parse().ok().filter(|page| *page > 0)?;
-        let last: i32 = last.trim().parse().ok().filter(|page| *page >= first)?;
-        ranges.push((first, last));
-    }
-    Some(ranges)
 }
 
 fn page_setup(media: &str, landscape: bool) -> PageSetup {

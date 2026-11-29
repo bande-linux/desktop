@@ -497,6 +497,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-agent-run"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-l10n",
+ "bande-log",
+ "bande-notify",
+ "bande-xdg",
+ "libc",
+ "rustix 1.1.6",
+ "signal-hook",
+ "tempfile",
+ "tracing",
+ "vte",
+ "zbus",
+]
+
+[[package]]
 name = "bande-agentd"
 version = "0.2.0"
 dependencies = [
@@ -1340,6 +1358,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-backups"
+version = "0.2.0"
+dependencies = [
+ "bande-backup",
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "jiff",
+ "zbus",
+]
+
+[[package]]
+name = "bande-intents-devices"
+version = "0.2.0"
+dependencies = [
+ "bande-bluetooth",
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-printers",
+ "sha2 0.11.1",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-intents-lookup"
 version = "0.2.0"
 dependencies = [
@@ -1372,6 +1416,18 @@ dependencies = [
  "jiff",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "bande-intents-network"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-network",
+ "sha2 0.11.1",
+ "tracing",
 ]
 
 [[package]]
@@ -1555,16 +1611,20 @@ dependencies = [
  "bande-app",
  "bande-app-menu",
  "bande-app-settings",
+ "bande-cli",
  "bande-datetime",
  "bande-discovery",
  "bande-fs",
  "bande-inbox",
+ "bande-intents",
  "bande-keyring",
  "bande-l10n",
  "bande-mail-core",
  "bande-notify",
+ "bande-rich-text",
  "bande-search",
  "bande-taskbar-model",
+ "bande-test-intents",
  "bande-toolkit",
  "bande-volumes",
  "bande-xdg",
@@ -1576,10 +1636,12 @@ dependencies = [
  "nettle",
  "ring",
  "rusqlite",
+ "rustix 1.1.6",
  "rustls-pki-types",
  "rustls-webpki",
  "sequoia-gpg-agent",
  "sequoia-openpgp",
+ "serde_json",
  "tempfile",
  "tracing",
  "x509-cert",
@@ -1639,6 +1701,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-media-mpris"
+version = "0.2.0"
+dependencies = [
+ "bande-inbox",
+ "bande-media",
+ "bande-xdg",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-media-view"
 version = "0.2.0"
 dependencies = [
@@ -1666,6 +1739,36 @@ dependencies = [
  "bande-xdg",
  "jiff",
  "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-music"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-content",
+ "bande-inbox",
+ "bande-intents",
+ "bande-l10n",
+ "bande-media",
+ "bande-media-mpris",
+ "bande-search",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "bande-watch",
+ "bande-xdg",
+ "gstreamer",
+ "jiff",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
  "tempfile",
  "tracing",
  "zbus",
@@ -1800,6 +1903,7 @@ dependencies = [
  "bande-inbox",
  "bande-l10n",
  "bande-media",
+ "bande-media-mpris",
  "bande-media-view",
  "bande-search",
  "bande-toolkit",
@@ -1812,7 +1916,6 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "tracing",
- "zbus",
 ]
 
 [[package]]
@@ -1914,6 +2017,36 @@ dependencies = [
  "bande-status",
  "bande-toolkit",
  "bande-xdg",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-recorder"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-audio",
+ "bande-datetime",
+ "bande-files-intents",
+ "bande-fs",
+ "bande-inbox",
+ "bande-intents",
+ "bande-intents-media",
+ "bande-l10n",
+ "bande-notify",
+ "bande-test-bus",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "bande-xdg",
+ "gstreamer",
+ "gstreamer-app",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2337,12 +2470,17 @@ dependencies = [
 name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
+ "bande-backup",
  "bande-cli",
  "bande-intents",
+ "bande-intents-backups",
+ "bande-intents-devices",
  "bande-intents-lookup",
  "bande-intents-media",
+ "bande-intents-network",
  "bande-intents-session",
  "bande-log",
+ "bande-printers",
  "bande-test-bus",
  "bande-test-intents",
  "tracing",

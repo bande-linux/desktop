@@ -111,6 +111,7 @@ pub struct ComposeView {
     closed: bool,
     discarded: Option<Original>,
     unsent: Option<PathBuf>,
+    by_agent: Option<String>,
     recovered: bool,
     autosaved: Option<Draft>,
     autosave_at: Option<Instant>,
@@ -164,6 +165,7 @@ impl ComposeView {
             answering,
             replaces,
             unsent,
+            by_agent,
         } = outgoing;
         let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
         let recovered = unsent.is_some();
@@ -285,6 +287,7 @@ impl ComposeView {
             closed: false,
             discarded: None,
             unsent,
+            by_agent,
             recovered,
             autosaved: None,
             autosave_at: None,
@@ -312,10 +315,23 @@ impl ComposeView {
             .widget_ref::<TextField>(self.subject)
             .map(TextField::text)
             .unwrap_or_default();
-        match subject.trim() {
+        let subject = match subject.trim() {
             "" => tr!("New Message"),
             subject => subject.to_owned(),
+        };
+        match &self.by_agent {
+            Some(agent) => tr!(
+                "{subject} — written by {agent}",
+                subject = subject,
+                agent = agent.clone()
+            ),
+            None => subject,
         }
+    }
+
+    /// Where the message is kept while it is written.
+    pub fn kept_at(&self) -> Option<&Path> {
+        self.unsent.as_deref()
     }
 
     pub fn set_bcc_field(&mut self, shown: bool) {
@@ -1088,6 +1104,7 @@ impl ComposeView {
             answering: self.answering.clone(),
             replaces: self.replaces.clone(),
             unsent: self.unsent.clone(),
+            by_agent: self.by_agent.clone(),
         }
     }
 

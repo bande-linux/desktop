@@ -10,11 +10,11 @@ front of the backup service. Work package D15.
 
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `backups.get` | `:only`, `properties` | `read` |  | ready | A |
-| `backups.find_version` | `files`, `before` | `read`; foreign where what is in it is |  | ready | A |
-| `backups.start` | `at` | `change` | `backups.stop` | ready | A |
+| `backups.get` | `:only`, `properties` | `read` |  | done but `size`, which the backup service does not report | A |
+| `backups.find_version` | `files`, `before` | `read`; foreign where what is in it is |  | part: the service lists versions only while it has the backup mounted for browsing, which takes longer than a `find` may; it needs a call that lists a file's versions | A |
+| `backups.start` | `at` | `change` | `backups.stop` | done but `at` (C8) | A |
 | `backups.restore` | `files`, `version`, `to`; keeps both | `change`; shared: `send` | `files.trash` | app | A |
-| `backups.stop` | `:only` | `disrupt` |  | ready | B |
+| `backups.stop` | `:only` | `disrupt` |  | done | B |
 | `backups.set_disk` | `disk`, `erase` | `critical` |  | ready | B |
 | `backups.pause`, `backups.resume` | `:only` | `disrupt`; `change` | each other | ready | C |
 | `backups.remove_disk` | `disk` | `critical` |  | ready | C |

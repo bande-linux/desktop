@@ -12,6 +12,7 @@ const NAME: usize = 80;
 const COMMAND: usize = 4096;
 const HOST: usize = 255;
 const FILE: &str = "agents.json";
+const HANDLE: usize = 16;
 const HOUR: i64 = 3600;
 /// The most changes an agent makes in an hour, so that its undos never push out the person's.
 pub const CHANGES: u32 = 50;
@@ -137,7 +138,7 @@ pub fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
 
 /// An unguessable handle.
 pub fn handle() -> Result<String, String> {
-    let mut bytes = [0u8; 16];
+    let mut bytes = [0u8; HANDLE];
     let mut filled = 0;
     while filled < bytes.len() {
         filled +=
@@ -145,6 +146,13 @@ pub fn handle() -> Result<String, String> {
                 .map_err(|error| tr!("No handle can be made: {error}", error = error))?;
     }
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn is_handle(text: &str) -> bool {
+    text.len() == 2 * HANDLE
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_shown_line(text: &str, most: usize) -> bool {
@@ -162,12 +170,18 @@ fn is_shown_line(text: &str, most: usize) -> bool {
 impl Agents {
     pub fn open(folder: PathBuf) -> io::Result<Self> {
         private_folder(&folder)?;
-        let list = match fs::read(folder.join(FILE)) {
+        let list: Vec<Agent> = match fs::read(folder.join(FILE)) {
             Ok(contents) => serde_json::from_slice(&contents)
                 .map_err(|error| io::Error::other(format!("cannot read the agents: {error}")))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error),
         };
+        if let Some(agent) = list.iter().find(|agent| !is_handle(&agent.token)) {
+            return Err(io::Error::other(format!(
+                "cannot read the agents: {} has no valid token",
+                agent.name
+            )));
+        }
         Ok(Self { folder, list })
     }
 

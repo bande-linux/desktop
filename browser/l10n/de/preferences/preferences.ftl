@@ -13,3 +13,6 @@ bande-home-page =
     .description = Leer lassen für die Seite „Neuer Tab“.
 bande-home-newtab-sites =
     .label = Websites, die Sie oft besuchen, auf der Seite „Neuer Tab“ anzeigen
+
+bande-search-engine-none =
+    .label = Keine

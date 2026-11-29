@@ -13,3 +13,6 @@ bande-home-page =
     .description = Lämna tomt för sidan Ny flik.
 bande-home-newtab-sites =
     .label = Visa webbplatser du ofta besöker på sidan Ny flik
+
+bande-search-engine-none =
+    .label = Ingen

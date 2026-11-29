@@ -18,6 +18,7 @@ const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 const ENDS_WITHIN: Duration = Duration::from_secs(10);
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
+const ALIVE: [&str; 4] = ["activating", "active", "reloading", "deactivating"];
 
 type UnitPath = zbus::zvariant::OwnedObjectPath;
 type Unit = (
@@ -70,7 +71,7 @@ pub fn wait_until_ended(session: &Connection, token: &str) {
     };
     let until = Instant::now() + ENDS_WITHIN;
     loop {
-        match units.list_units_by_patterns(&[], &[&pattern]) {
+        match units.list_units_by_patterns(&ALIVE, &[&pattern]) {
             Ok(left) if left.is_empty() => return,
             Ok(_) if Instant::now() >= until => {
                 tracing::warn!("the agent's scope had not ended after {ENDS_WITHIN:?}");
@@ -78,7 +79,7 @@ pub fn wait_until_ended(session: &Connection, token: &str) {
             }
             Ok(_) => std::thread::sleep(LOOKED_AT_EVERY),
             Err(error) => {
-                tracing::debug!("cannot follow the agent's scopes: {error}");
+                tracing::warn!("cannot follow the agent's scopes: {error}");
                 return;
             }
         }

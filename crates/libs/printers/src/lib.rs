@@ -167,9 +167,10 @@ pub fn queue_name(title: &str) -> String {
     }
 }
 
-/// The page ranges written as `1-3,7`, or `None` when they are not ranges of pages.
+/// The page ranges written as `1-3,7`, or `None` when they are not ascending ranges of pages that
+/// do not overlap.
 pub fn parse_ranges(text: &str) -> Option<Vec<(i32, i32)>> {
-    let mut ranges = Vec::new();
+    let mut ranges: Vec<(i32, i32)> = Vec::new();
     for part in text
         .split(',')
         .map(str::trim)
@@ -178,6 +179,12 @@ pub fn parse_ranges(text: &str) -> Option<Vec<(i32, i32)>> {
         let (first, last) = part.split_once('-').unwrap_or((part, part));
         let first: i32 = first.trim().parse().ok().filter(|page| *page > 0)?;
         let last: i32 = last.trim().parse().ok().filter(|page| *page >= first)?;
+        if ranges
+            .last()
+            .is_some_and(|(_, previous)| first <= *previous)
+        {
+            return None;
+        }
         ranges.push((first, last));
     }
     Some(ranges)

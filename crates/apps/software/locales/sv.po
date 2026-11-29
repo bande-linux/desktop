@@ -7,6 +7,117 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Package"
+msgstr "Paket"
+
+msgid "Update"
+msgstr "Uppdatering"
+
+msgid "Find Apps"
+msgstr "Hitta appar"
+
+msgid "Find Updates"
+msgstr "Hitta uppdateringar"
+
+msgid "Get Packages"
+msgstr "Hämta paket"
+
+msgid "Install"
+msgstr "Installera"
+
+msgid "Remove"
+msgstr "Ta bort"
+
+msgid "Check for Updates"
+msgstr "Sök efter uppdateringar"
+
+msgid "There is no such package"
+msgstr "Det finns inget sådant paket"
+
+msgid "There is no such update"
+msgstr "Det finns ingen sådan uppdatering"
+
+msgid "It was cancelled"
+msgstr "Det avbröts"
+
+msgid "Looking up packages needs PackageKit, which isn’t installed"
+msgstr "För att slå upp paket behövs PackageKit, som inte är installerat"
+
+msgid "The package sources can’t be reached. Check your internet connection and try again"
+msgstr "Paketkällorna går inte att nå. Kontrollera internetanslutningen och försök igen"
+
+msgid "Another installation or update is running. Try again when it finishes"
+msgstr "En annan installation eller uppdatering pågår. Försök igen när den är klar"
+
+msgid "Looking up packages wasn’t allowed"
+msgstr "Det var inte tillåtet att slå upp paket"
+
+msgid "PackageKit couldn’t look up the packages"
+msgstr "PackageKit kunde inte slå upp paketen"
+
+msgid "Neither XDG_DATA_HOME nor HOME is set"
+msgstr "Varken XDG_DATA_HOME eller HOME är satt"
+
+msgid "{name} is already installed"
+msgstr "{name} är redan installerat"
+
+msgid "{name} is not installed"
+msgstr "{name} är inte installerat"
+
+msgid "The package changed since this was prepared"
+msgstr "Paketet har ändrats sedan detta förbereddes"
+
+msgid "The system’s own permissions cannot be reset: {error}"
+msgstr "Systemets egna behörigheter kan inte återställas: {error}"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Source"
+msgstr "Källa"
+
+msgid "Download"
+msgstr "Hämtning"
+
+msgid "Permission"
+msgstr "Behörighet"
+
+msgid "Also installed"
+msgstr "Installeras också"
+
+msgid "Restart"
+msgstr "Omstart"
+
+msgid "The computer has to restart afterwards"
+msgstr "Datorn måste startas om efteråt"
+
+msgid "Install {packages}"
+msgstr "Installera {packages}"
+
+msgid "on: a Flatpak’s own files are kept when it is removed"
+msgstr "on: ett Flatpaks egna filer behålls när det tas bort"
+
+msgid "The desktop needs this, so it cannot be removed"
+msgstr "Skrivbordet behöver detta, så det kan inte tas bort"
+
+msgid "Also removed"
+msgstr "Tas också bort"
+
+msgid "Remove {packages}"
+msgstr "Ta bort {packages}"
+
+msgid "Check for updates"
+msgstr "Sök efter uppdateringar"
+
+msgid "Sources"
+msgstr "Källor"
+
+msgid "The package lists, the app catalogue and the updates are fetched again"
+msgstr "Paketlistorna, appkatalogen och uppdateringarna hämtas på nytt"
+
+msgid "The package lists could not be fetched"
+msgstr "Paketlistorna kunde inte hämtas"
+
 msgid "Software"
 msgstr "Programvara"
 
@@ -176,9 +287,6 @@ msgstr "Öppna"
 msgid "Installed"
 msgstr "Installerad"
 
-msgid "Install"
-msgstr "Installera"
-
 msgid "Show {count} More"
 msgstr "Visa {count} till"
 
@@ -206,9 +314,6 @@ msgstr "Ange en administratörs lösenord i dialogrutan för att installera {nam
 msgid "Enter an administrator’s password in the dialog to remove {name}, or cancel it to stop."
 msgstr "Ange en administratörs lösenord i dialogrutan för att ta bort {name}, eller avbryt för att sluta."
 
-msgid "Source"
-msgstr "Källa"
-
 msgid "{source} {version}"
 msgstr "{source} {version}"
 
@@ -220,9 +325,6 @@ msgstr "ett Flatpak i en sandlåda, installerat bara för dig och paketerat av u
 
 msgid "{source}: {note}"
 msgstr "{source}: {note}"
-
-msgid "Remove"
-msgstr "Ta bort"
 
 msgid "An update is available."
 msgstr "En uppdatering finns tillgänglig."
@@ -284,9 +386,6 @@ msgstr "Behörigheter"
 msgid "Runs in a sandbox with no access beyond its own files."
 msgstr "Körs i en sandlåda utan åtkomst till något utöver sina egna filer."
 
-msgid "Version"
-msgstr "Version"
-
 msgid "Installed Version"
 msgstr "Installerad version"
 
@@ -300,9 +399,6 @@ msgid "{size}, with 1 more package"
 msgid_plural "{size}, with {count} more packages"
 msgstr[0] "{size}, med ytterligare 1 paket"
 msgstr[1] "{size}, med ytterligare {count} paket"
-
-msgid "Download"
-msgstr "Hämtning"
 
 msgid "Category"
 msgstr "Kategori"

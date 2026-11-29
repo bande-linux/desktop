@@ -9,8 +9,11 @@ use crate::SessionBus;
 pub const ONLY_TRUSTED: u64 = 1 << 1;
 pub const SIMULATE: u64 = 1 << 2;
 pub const ONLY_DOWNLOAD: u64 = 1 << 3;
+const FILTER_INSTALLED: u64 = 1 << 2;
+const INFO_INSTALLED: u32 = 1;
 const INFO_AVAILABLE: u32 = 2;
 const INFO_INSTALLING: u32 = 12;
+const INFO_REMOVING: u32 = 13;
 const RESTART_NONE: u32 = 1;
 const EXIT_SUCCESS: u32 = 1;
 const TRANSACTION: &str = "org.freedesktop.PackageKit.Transaction";
@@ -43,6 +46,8 @@ impl Call {
 #[derive(Default)]
 struct World {
     updates: Vec<String>,
+    installed: Vec<String>,
+    available: Vec<String>,
     pulled_in: Vec<String>,
     calls: Vec<Call>,
     transactions: u32,
@@ -118,6 +123,29 @@ impl Transaction {
         _force: bool,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) {
+        record(&self.0, "RefreshCache", 0, Vec::new());
+        let _ = Self::finished(&emitter, EXIT_SUCCESS, 1).await;
+    }
+
+    async fn resolve(
+        &self,
+        filter: u64,
+        names: Vec<String>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) {
+        let (installed, available) = {
+            let world = lock(&self.0);
+            (world.installed.clone(), world.available.clone())
+        };
+        let named = |id: &&String| names.iter().any(|name| id.split(';').next() == Some(name));
+        for id in installed.iter().filter(named) {
+            let _ = Self::package(&emitter, INFO_INSTALLED, id, "").await;
+        }
+        if filter & FILTER_INSTALLED == 0 {
+            for id in available.iter().filter(named) {
+                let _ = Self::package(&emitter, INFO_AVAILABLE, id, "").await;
+            }
+        }
         let _ = Self::finished(&emitter, EXIT_SUCCESS, 1).await;
     }
 
@@ -179,6 +207,34 @@ impl Transaction {
         let _ = Self::finished(&emitter, EXIT_SUCCESS, 1).await;
     }
 
+    async fn install_packages(
+        &self,
+        flags: u64,
+        ids: Vec<String>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) {
+        record(&self.0, "InstallPackages", flags, ids);
+        let _ = Self::finished(&emitter, EXIT_SUCCESS, 1).await;
+    }
+
+    async fn remove_packages(
+        &self,
+        flags: u64,
+        ids: Vec<String>,
+        _allow_deps: bool,
+        _autoremove: bool,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) {
+        let pulled_in = lock(&self.0).pulled_in.clone();
+        if flags & SIMULATE != 0 {
+            for id in ids.iter().chain(&pulled_in) {
+                let _ = Self::package(&emitter, INFO_REMOVING, id, "").await;
+            }
+        }
+        record(&self.0, "RemovePackages", flags, ids);
+        let _ = Self::finished(&emitter, EXIT_SUCCESS, 1).await;
+    }
+
     #[zbus(signal)]
     async fn package(
         emitter: &SignalEmitter<'_>,
@@ -214,6 +270,14 @@ impl FakePackageKit {
             _daemon: daemon,
             world,
         })
+    }
+
+    pub fn install(&self, id: &str) {
+        lock(&self.world).installed.push(id.to_owned());
+    }
+
+    pub fn offer(&self, id: &str) {
+        lock(&self.world).available.push(id.to_owned());
     }
 
     pub fn pull_in(&self, id: &str) {

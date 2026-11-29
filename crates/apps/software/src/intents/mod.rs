@@ -13,9 +13,7 @@ use bande_intents::{
 };
 use bande_l10n::tr;
 use bande_packages::flatpak::{self, Permission, permissions};
-use bande_packages::{
-    Class, Client, Package as Available, Restart, debian_arch, running_release,
-};
+use bande_packages::{Class, Client, Package as Available, Restart, debian_arch, running_release};
 use zbus::blocking::Connection;
 
 pub use declared::{Find as FindPackages, FindUpdate, Get, Install, Package, Remove, StartCheck};
@@ -23,8 +21,8 @@ use declared::{NOTES, Update};
 
 use crate::catalog::{Bundle, Component, search};
 use crate::media::{Catalogue, catalogue};
-use crate::view::{Task, block_text, deb, flatpak_reference, origin_name, problem_text, sources};
 use crate::view::Source;
+use crate::view::{Task, block_text, deb, flatpak_reference, origin_name, problem_text, sources};
 use crate::worker::{self, Problem};
 
 const DOMAIN: &str = "software";
@@ -114,6 +112,29 @@ pub(crate) fn refused(error: &bande_packages::Error, task: Task, name: &str) -> 
         }
         Problem::NotFound => Refusal::not_found(message),
         _ => Refusal::failed(message),
+    }
+}
+
+pub(crate) fn unanswered(error: bande_packages::Error) -> Refusal {
+    let Some(failure) = worker::failure(&error) else {
+        return Refusal::new(bande_intents::Reason::Declined, tr!("It was cancelled"));
+    };
+    match failure.problem {
+        Problem::NoPackageKit => Refusal::unavailable(tr!(
+            "Looking up packages needs PackageKit, which isn’t installed"
+        )),
+        Problem::NoNetwork => Refusal::unavailable(tr!(
+            "The package sources can’t be reached. Check your internet connection and try again"
+        )),
+        Problem::Locked => Refusal::unavailable(tr!(
+            "Another installation or update is running. Try again when it finishes"
+        )),
+        Problem::NotAuthorized => Refusal::new(
+            bande_intents::Reason::Declined,
+            tr!("Looking up packages wasn’t allowed"),
+        ),
+        Problem::NotFound => no_package(),
+        _ => Refusal::failed(tr!("PackageKit couldn’t look up the packages")),
     }
 }
 
@@ -208,7 +229,8 @@ impl Packages {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
             Err(error) => return Err(unreachable(&error)),
         };
-        let system = Connection::system().map_err(|error| Refusal::unavailable(error.to_string()))?;
+        let system =
+            Connection::system().map_err(|error| Refusal::unavailable(error.to_string()))?;
         Ok(Self {
             system,
             arch: debian_arch(),
@@ -246,10 +268,7 @@ impl Packages {
         if let Some(updates) = fresh(&held) {
             return Ok(updates);
         }
-        let debs = self
-            .queries()
-            .updates()
-            .map_err(|error| refused(&error, Task::Install, &tr!("the updates")))?;
+        let debs = self.queries().updates().map_err(unanswered)?;
         let flatpaks = flatpak::updates(false).or_else(|error| match error {
             flatpak::Error::Missing => Ok(Vec::new()),
             error => Err(flatpak_refused(error)),
@@ -280,9 +299,9 @@ impl Packages {
     fn token(&self, key: &Key) -> String {
         let token = match key {
             Key::Deb(name) => self.references.token(DEB, name),
-            Key::Flatpak { remote, reference } => {
-                self.references.token(&format!("{FLATPAK}:{remote}"), reference)
-            }
+            Key::Flatpak { remote, reference } => self
+                .references
+                .token(&format!("{FLATPAK}:{remote}"), reference),
         };
         let mut known = locked(&self.known);
         if known.len() >= KNOWN {
@@ -326,13 +345,10 @@ impl Packages {
             .apps
             .iter()
             .flat_map(|app| keys_of(app, &catalogue));
-        let installed = catalogue
-            .flatpaks
-            .values()
-            .map(|installed| Key::Flatpak {
-                remote: installed.origin.clone(),
-                reference: installed.reference.clone(),
-            });
+        let installed = catalogue.flatpaks.values().map(|installed| Key::Flatpak {
+            remote: installed.origin.clone(),
+            reference: installed.reference.clone(),
+        });
         let debs: Vec<Key> = locked(&self.debs).iter().cloned().map(Key::Deb).collect();
         let found = catalogued
             .chain(installed)
@@ -371,10 +387,7 @@ impl Packages {
     }
 
     fn deb_installed(&self, name: &str) -> Result<bool, Refusal> {
-        let found = self
-            .queries()
-            .resolve_installed(name)
-            .map_err(|error| refused(&error, Task::Install, name))?;
+        let found = self.queries().resolve_installed(name).map_err(unanswered)?;
         Ok(found.iter().any(|package| package.name == name))
     }
 
@@ -413,13 +426,11 @@ impl Packages {
             .iter()
             .any(|property| wanted.has(property));
         if described && thing.summary.is_none() {
-            let found = queries
-                .resolve(&[name.to_owned()])
-                .map_err(|error| refused(&error, Task::Install, name))?;
+            let found = queries.resolve(&[name.to_owned()]).map_err(unanswered)?;
             if let Some(chosen) = found.iter().find(|package| package.name == name) {
                 let details = queries
                     .details(std::slice::from_ref(&chosen.id))
-                    .map_err(|error| refused(&error, Task::Install, name))?;
+                    .map_err(unanswered)?;
                 if let Some(details) = details.first() {
                     thing.summary = Some(Text::clipped(&details.summary));
                     thing.notes = wanted
@@ -432,8 +443,7 @@ impl Packages {
             .iter()
             .any(|property| wanted.has(property))
         {
-            let facts = worker::details(&queries, self.arch, name)
-                .map_err(|error| refused(&error, Task::Install, name))?;
+            let facts = worker::details(&queries, self.arch, name).map_err(unanswered)?;
             thing.version = facts
                 .installed
                 .clone()
@@ -448,12 +458,10 @@ impl Packages {
                 (!facts.origin.is_empty()).then(|| Name::new(&origin_name(&facts.origin)));
         }
         if wanted.has("restart") && !installed {
-            let found = queries
-                .resolve(&[name.to_owned()])
-                .map_err(|error| refused(&error, Task::Install, name))?;
+            let found = queries.resolve(&[name.to_owned()]).map_err(unanswered)?;
             if let Some(chosen) = bande_packages::native(&found, name, self.arch) {
                 let pulled = worker::pulled(&queries, std::slice::from_ref(&chosen.id))
-                    .map_err(|error| refused(&error, Task::Install, name))?;
+                    .map_err(unanswered)?;
                 thing.restart = Some(pulled.restart);
             }
         }
@@ -500,7 +508,9 @@ impl Store for Packages {
         let mut looked = String::new();
         for property in properties {
             match property.as_str() {
-                "installed" => looked.push_str(&format!("installed={}\n", self.installed_now(&key)?)),
+                "installed" => {
+                    looked.push_str(&format!("installed={}\n", self.installed_now(&key)?))
+                }
                 other => return Err(Refusal::invalid("properties", vec![other.to_owned()])),
             }
         }
@@ -614,17 +624,16 @@ impl Describe<Update> for Packages {
         Ok(match pending {
             Pending::Deb(package) => {
                 let key = Key::Deb(package.name.clone());
-                let failed = |error: bande_packages::Error| refused(&error, Task::Install, &package.name);
                 let size = match wanted.has("size") {
                     true => queries
                         .details(std::slice::from_ref(&package.id))
-                        .map_err(failed)?
+                        .map_err(unanswered)?
                         .first()
                         .map(|details| i64::try_from(details.download).unwrap_or(i64::MAX)),
                     false => None,
                 };
                 let restart = match wanted.has("restart") {
-                    true => Some(restarts(&queries, &package).map_err(failed)?),
+                    true => Some(restarts(&queries, &package).map_err(unanswered)?),
                     false => None,
                 };
                 Update {

@@ -35,7 +35,9 @@ pub fn search(apps: &[Component], text: &str, described: bool) -> Vec<usize> {
     let mut ranked: Vec<_> = apps
         .iter()
         .enumerate()
-        .filter_map(|(index, app)| rank(&query, app, described).map(|rank| (rank, &app.name, index)))
+        .filter_map(|(index, app)| {
+            rank(&query, app, described).map(|rank| (rank, &app.name, index))
+        })
         .collect();
     ranked.sort_by(|(left, a, _), (right, b, _)| right.cmp(left).then_with(|| a.cmp(b)));
     ranked.into_iter().map(|(_, _, index)| index).collect()

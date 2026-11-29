@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use bande_fs::format_size;
-use bande_intents::{Done, Effect, Job, Limits, Perform, Plan, Reason, Ref, Refs, Refusal, Row, RowKind, Undo, Unit};
+use bande_intents::{
+    Done, Effect, Job, Limits, Perform, Plan, Reason, Ref, Refs, Refusal, Row, RowKind, Undo, Unit,
+};
 use bande_l10n::tr;
 use bande_packages::flatpak::{self, Canceller, permissions};
 use bande_packages::x11::flatpak_needs_x11;
@@ -9,8 +11,8 @@ use bande_packages::{Client, Info, Mode, native};
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, Value};
 
-use super::{Key, Package, Packages, app_of, flatpak_id, flatpak_refused, refused};
 use super::{Install, Remove, StartCheck};
+use super::{Key, Package, Packages, app_of, flatpak_id, flatpak_refused, refused, unanswered};
 use crate::view::{Source, Task, origin_name, permission_text, problem_text, source_name};
 use crate::worker::{self, Problem, origin};
 
@@ -128,7 +130,11 @@ fn deduplicated(references: Refs<Package>) -> Vec<Ref<Package>> {
     seen
 }
 
-fn installing(owner: &Packages, references: Refs<Package>, limits: &Limits) -> Result<Plan<Plans>, Refusal> {
+fn installing(
+    owner: &Packages,
+    references: Refs<Package>,
+    limits: &Limits,
+) -> Result<Plan<Plans>, Refusal> {
     let catalogue = owner.catalogue();
     let queries = owner.queries();
     let mut plans = Plans {
@@ -151,7 +157,7 @@ fn installing(owner: &Packages, references: Refs<Package>, limits: &Limits) -> R
             Key::Deb(package) => {
                 let found = queries
                     .resolve(std::slice::from_ref(package))
-                    .map_err(|error| refused(&error, Task::Install, &name))?;
+                    .map_err(unanswered)?;
                 if found.iter().any(|candidate| {
                     candidate.name == *package && candidate.info == Info::Installed
                 }) {
@@ -160,7 +166,11 @@ fn installing(owner: &Packages, references: Refs<Package>, limits: &Limits) -> R
                 let chosen = native(&found, package, owner.arch).ok_or_else(|| {
                     Refusal::not_found(problem_text(Problem::NotFound, Task::Install, &name))
                 })?;
-                rows.push(Row::new(RowKind::Text, tr!("Version"), chosen.version.clone()));
+                rows.push(Row::new(
+                    RowKind::Text,
+                    tr!("Version"),
+                    chosen.version.clone(),
+                ));
                 rows.push(Row::new(
                     RowKind::Text,
                     tr!("Source"),
@@ -173,7 +183,11 @@ fn installing(owner: &Packages, references: Refs<Package>, limits: &Limits) -> R
                 if flatpak_needs_x11(&facts.metadata) {
                     return Err(needs_x11());
                 }
-                rows.push(Row::new(RowKind::Text, tr!("Version"), facts.version.clone()));
+                rows.push(Row::new(
+                    RowKind::Text,
+                    tr!("Version"),
+                    facts.version.clone(),
+                ));
                 rows.push(Row::new(
                     RowKind::Text,
                     tr!("Source"),
@@ -219,10 +233,22 @@ fn installing(owner: &Packages, references: Refs<Package>, limits: &Limits) -> R
         also.sort();
         also.dedup();
         if !also.is_empty() {
-            rows.push(Row::new(RowKind::Count, tr!("Also installed"), also.len().to_string()));
-            rows.push(Row::new(RowKind::Text, tr!("Also installed"), joined(&also)));
+            rows.push(Row::new(
+                RowKind::Count,
+                tr!("Also installed"),
+                also.len().to_string(),
+            ));
+            rows.push(Row::new(
+                RowKind::Text,
+                tr!("Also installed"),
+                joined(&also),
+            ));
         }
-        rows.push(Row::new(RowKind::Size, tr!("Download"), format_size(pulled.download)));
+        rows.push(Row::new(
+            RowKind::Size,
+            tr!("Download"),
+            format_size(pulled.download),
+        ));
         if pulled.restart {
             rows.push(Row::new(
                 RowKind::Text,
@@ -263,11 +289,9 @@ fn names_of(plans: &Plans) -> String {
 }
 
 fn undoing<I: bande_intents::Intent>(intent: I, touched: &[Ref<Package>]) -> Result<Undo, Refusal> {
-    Ok(touched
-        .iter()
-        .fold(Undo::by(intent)?, |undo, reference| {
-            undo.touching(reference, &["installed"])
-        }))
+    Ok(touched.iter().fold(Undo::by(intent)?, |undo, reference| {
+        undo.touching(reference, &["installed"])
+    }))
 }
 
 fn step<T>(job: &Job, done: Result<T, Refusal>) -> Result<T, Refusal> {
@@ -287,7 +311,10 @@ impl Perform<Packages> for Install {
 
     fn perform(plans: Plans, owner: &Packages, job: &Job) -> Result<Done<()>, Refusal> {
         let client = client(owner, job)?;
-        job.expect(Unit::Things, (plans.debs.len() + plans.flatpaks.len()) as u64);
+        job.expect(
+            Unit::Things,
+            (plans.debs.len() + plans.flatpaks.len()) as u64,
+        );
         let done = install(&plans, owner, &client, job);
         owner.changed();
         done?;
@@ -309,17 +336,18 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
             })
             .collect();
         let named = names(&plans.debs);
-        let found = client
-            .resolve(&wanted)
-            .map_err(|error| refused(&error, Task::Install, &named))?;
+        let found = client.resolve(&wanted).map_err(unanswered)?;
         let same = plans.debs.iter().zip(&wanted).all(|(frozen, name)| {
             native(&found, name, owner.arch).is_some_and(|chosen| chosen.id == frozen.id)
         });
         if !same {
             return Err(changed_since());
         }
-        let references: Vec<Ref<Package>> =
-            plans.debs.iter().map(|frozen| frozen.reference.clone()).collect();
+        let references: Vec<Ref<Package>> = plans
+            .debs
+            .iter()
+            .map(|frozen| frozen.reference.clone())
+            .collect();
         let undo = Remove {
             packages: Refs(references.clone()),
             keep_data: true,
@@ -349,8 +377,8 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
             keep_data: true,
         };
         job.keep(undoing(undo, std::slice::from_ref(&frozen.reference))?)?;
-        let installed =
-            flatpak::install(remote, reference, &|_| {}, &Canceller::default()).map_err(flatpak_refused);
+        let installed = flatpak::install(remote, reference, &|_| {}, &Canceller::default())
+            .map_err(flatpak_refused);
         if let Err(refusal) = installed {
             job.not_done()?;
             job.failed(frozen.reference.as_str(), refusal);
@@ -425,7 +453,11 @@ impl Perform<Packages> for Remove {
             )));
         }
         if !also.is_empty() {
-            rows.push(Row::new(RowKind::Count, tr!("Also removed"), also.len().to_string()));
+            rows.push(Row::new(
+                RowKind::Count,
+                tr!("Also removed"),
+                also.len().to_string(),
+            ));
             rows.push(Row::new(RowKind::Loss, tr!("Also removed"), joined(&also)));
         }
         plans.also = also;
@@ -446,7 +478,10 @@ impl Perform<Packages> for Remove {
 
     fn perform(plans: Plans, owner: &Packages, job: &Job) -> Result<Done<()>, Refusal> {
         let client = client(owner, job)?;
-        job.expect(Unit::Things, (plans.debs.len() + plans.flatpaks.len()) as u64);
+        job.expect(
+            Unit::Things,
+            (plans.debs.len() + plans.flatpaks.len()) as u64,
+        );
         let done = remove(&plans, owner, &client, job);
         owner.changed();
         done?;
@@ -518,7 +553,10 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
             continue;
         }
         if let Err(error) = flatpak::uninstall_unused() {
-            tracing::warn!("cannot remove the unused runtimes of {}: {error}", flatpak_id(&frozen.id));
+            tracing::warn!(
+                "cannot remove the unused runtimes of {}: {error}",
+                flatpak_id(&frozen.id)
+            );
         }
         job.advance(1);
     }
@@ -546,7 +584,7 @@ impl Perform<Packages> for StartCheck {
     fn perform((): (), owner: &Packages, job: &Job) -> Result<Done<()>, Refusal> {
         let client = client(owner, job)?;
         let refreshed = client.refresh(false, &|_| {}).map_err(|error| {
-            let refusal = refused(&error, Task::Install, "");
+            let refusal = unanswered(error);
             match refusal.reason {
                 Reason::Unavailable | Reason::Declined => refusal,
                 _ => Refusal::failed(tr!("The package lists could not be fetched")),

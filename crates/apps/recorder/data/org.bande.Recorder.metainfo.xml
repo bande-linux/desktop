@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.bande.Recorder</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Recorder</name>
+  <summary>Record sound from a microphone</summary>
+  <summary xml:lang="sv">Spela in ljud från en mikrofon</summary>
+  <description>
+    <p>Records from the microphone you choose to Opus or FLAC, with pause, marks and less background noise if you like. Recording goes on when the window is closed, and a notification says so. A recording survives a crash up to its last second.</p>
+    <p>Recordings can be renamed, played, shown in Files and trimmed into a copy, and other programs can find, start and export them with your permission.</p>
+  </description>
+  <developer id="org.bande">
+    <name>Bande</name>
+  </developer>
+  <launchable type="desktop-id">org.bande.Recorder.desktop</launchable>
+  <url type="homepage">https://github.com/bande-linux/desktop</url>
+  <content_rating type="oars-1.1"/>
+</component>

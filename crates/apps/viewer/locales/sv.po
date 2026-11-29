@@ -88,6 +88,27 @@ msgstr "{width} × {height} punkter"
 msgid "PDF version"
 msgstr "PDF-version"
 
+msgid "Form fields"
+msgstr "Formulärfält"
+
+msgid "{name}, {day}"
+msgstr "{name}, {day}"
+
+msgid "Signed by"
+msgstr "Signerat av"
+
+msgid "No changes"
+msgstr "Inga ändringar"
+
+msgid "Filling in forms"
+msgstr "Ifyllning av formulär"
+
+msgid "Filling in forms and adding notes"
+msgstr "Ifyllning av formulär och tillägg av anteckningar"
+
+msgid "Certified, allowing"
+msgstr "Certifierat, tillåter"
+
 msgid "Camera"
 msgstr "Kamera"
 
@@ -124,6 +145,18 @@ msgstr "Skapad med"
 msgid "Produced by"
 msgstr "Producerad av"
 
+msgid "New PDF from Pages"
+msgstr "Ny PDF av sidor"
+
+msgid "Fill In Form"
+msgstr "Fyll i formulär"
+
+msgid "Open Document"
+msgstr "Öppna dokument"
+
+msgid "Change Document"
+msgstr "Ändra dokument"
+
 msgid "Viewer"
 msgstr "Visare"
 
@@ -136,6 +169,15 @@ msgstr "Bilder och PDF-dokument"
 msgid "Save Rotated Copy"
 msgstr "Spara roterad kopia"
 
+msgid "PDF documents"
+msgstr "PDF-dokument"
+
+msgid "Insert Pages"
+msgstr "Infoga sidor"
+
+msgid "Save Page"
+msgstr "Spara sida"
+
 msgid "Properties"
 msgstr "Egenskaper"
 
@@ -147,6 +189,9 @@ msgstr "Visa i Filer"
 
 msgid "Move to Trash"
 msgstr "Flytta till papperskorgen"
+
+msgid "Undo Page Change"
+msgstr "Ångra sidändring"
 
 msgid "Undo Move to Trash"
 msgstr "Ångra flytt till papperskorgen"
@@ -220,6 +265,27 @@ msgstr "Spara roterad kopia…"
 msgid "Save Rotation"
 msgstr "Spara rotering"
 
+msgid "Rotate Page Left"
+msgstr "Rotera sidan åt vänster"
+
+msgid "Rotate Page Right"
+msgstr "Rotera sidan åt höger"
+
+msgid "Move Page Up"
+msgstr "Flytta sidan uppåt"
+
+msgid "Move Page Down"
+msgstr "Flytta sidan nedåt"
+
+msgid "Delete Page"
+msgstr "Ta bort sida"
+
+msgid "Insert Pages from File…"
+msgstr "Infoga sidor från fil…"
+
+msgid "Save Page as New Document…"
+msgstr "Spara sidan som nytt dokument…"
+
 msgid "File"
 msgstr "Arkiv"
 
@@ -235,11 +301,122 @@ msgstr "Gå"
 msgid "Tools"
 msgstr "Verktyg"
 
-msgid "Password"
-msgstr "Lösenord"
+msgid "Viewer is closing. Try again."
+msgstr "Visare stängs. Försök igen."
+
+msgid "The document was changed by something else"
+msgstr "Dokumentet ändrades av något annat"
+
+msgid "The file is larger than 512 MB."
+msgstr "Filen är större än 512 MB."
+
+msgid "a PDF document"
+msgstr "ett PDF-dokument"
+
+msgid "{name} is damaged or is not a PDF document"
+msgstr "{name} är skadat eller inte ett PDF-dokument"
+
+msgid "{name} is locked with a password"
+msgstr "{name} är låst med ett lösenord"
+
+msgid "Viewer does not change encrypted PDF documents"
+msgstr "Visare ändrar inte krypterade PDF-dokument"
+
+msgid "The PDF document is damaged; its pages can be saved as a new document"
+msgstr "PDF-dokumentet är skadat; dess sidor kan sparas som ett nytt dokument"
+
+msgid "at least one page"
+msgstr "minst en sida"
+
+msgid "a page of {name}; it has no page {page}"
+msgstr "en sida i {name}; det har ingen sida {page}"
+
+msgid "a field of the form; it has no field {name}"
+msgstr "ett fält i formuläret; det har inget fält {name}"
+
+msgid "a value that field {name} takes"
+msgstr "ett värde som fältet {name} tar"
+
+msgid "The font of field {name} cannot show this text"
+msgstr "Typsnittet i fältet {name} kan inte visa den här texten"
+
+msgid "The PDF document could not be changed"
+msgstr "PDF-dokumentet kunde inte ändras"
+
+msgid "a file name"
+msgstr "ett filnamn"
+
+msgid "pages such as 3, 2-5 or 2:1-4"
+msgstr "sidor som 3, 2-5 eller 2:1-4"
+
+msgid "multiples of 90 degrees, one or one for each item of pages"
+msgstr "multiplar av 90 grader, en eller en för varje post i pages"
+
+msgid "Document"
+msgstr "Dokument"
+
+msgid "Make the PDF document {name} of {count} pages"
+msgstr "Skapa PDF-dokumentet {name} med {count} sidor"
+
+msgid "In"
+msgstr "I"
+
+msgid "a field of the form"
+msgstr "ett fält i formuläret"
+
+msgid "one value for each name"
+msgstr "ett värde för varje namn"
+
+msgid "Signature"
+msgstr "Signatur"
+
+msgid "The document is certified against changes, so its signature will show as broken"
+msgstr "Dokumentet är certifierat mot ändringar, så dess signatur kommer att visas som bruten"
+
+msgid "Fill in the form {name}"
+msgstr "Fyll i formuläret {name}"
+
+msgid "Put back the earlier form of {name}"
+msgstr "Återställ den tidigare versionen av {name}"
+
+msgid "Open {name}"
+msgstr "Öppna {name}"
+
+msgid "This page cannot be changed that way."
+msgstr "Den här sidan kan inte ändras på det sättet."
 
 msgid "The file cannot be read."
 msgstr "Det går inte att läsa filen."
+
+msgid "The file to insert cannot be read."
+msgstr "Filen som ska infogas kan inte läsas."
+
+msgid "You may not have permission to change it, or the disk is full."
+msgstr "Du kanske inte har behörighet att ändra den, eller så är disken full."
+
+msgid "The document is damaged or is not a PDF document."
+msgstr "Dokumentet är skadat eller inte ett PDF-dokument."
+
+msgid "The file to insert is damaged or is not a PDF document."
+msgstr "Filen som ska infogas är skadad eller inte ett PDF-dokument."
+
+msgid "The file to insert is locked with a password."
+msgstr "Filen som ska infogas är låst med ett lösenord."
+
+msgid "Viewer does not change encrypted PDF documents."
+msgstr "Visare ändrar inte krypterade PDF-dokument."
+
+msgid "The document is damaged, so Viewer cannot add to it. Save its pages as a new document instead."
+msgstr "Dokumentet är skadat, så Visare kan inte lägga till i det. Spara dess sidor som ett nytt dokument i stället."
+
+msgid "The document could not be changed."
+msgstr "Dokumentet kunde inte ändras."
+
+msgid "Password"
+msgstr "Lösenord"
+
+msgid "Search"
+msgstr "Sök"
 
 msgid "Viewer does not open this kind of file."
 msgstr "Den här typen av fil kan inte öppnas i Visare."
@@ -261,9 +438,6 @@ msgstr "Bilden är för stor för att öppnas ({width} × {height} pixlar)."
 
 msgid "Sidebar"
 msgstr "Sidofält"
-
-msgid "Search"
-msgstr "Sök"
 
 msgid "No file is open"
 msgstr "Ingen fil är öppen"
@@ -295,6 +469,21 @@ msgstr "Det gick inte att öppna ”{name}”."
 msgid "{name}, {width} × {height}"
 msgstr "{name}, {width} × {height}"
 
+msgid "This document is signed."
+msgstr "Det här dokumentet är signerat."
+
+msgid "Its signatures cover it as it is now. After this change, programs that check signatures show that the document was changed after it was signed."
+msgstr "Dess signaturer gäller dokumentet som det är nu. Efter den här ändringen visar program som kontrollerar signaturer att dokumentet ändrades efter att det signerades."
+
+msgid "Cancel"
+msgstr "Avbryt"
+
+msgid "Change Pages"
+msgstr "Ändra sidor"
+
+msgid "The pages could not be changed."
+msgstr "Sidorna kunde inte ändras."
+
 msgid "“{name}” is locked."
 msgstr "”{name}” är låst."
 
@@ -307,11 +496,11 @@ msgstr "Ange dokumentets lösenord för att öppna det."
 msgid "{name} rotated"
 msgstr "{name} roterad"
 
+msgid "{name} page {page}"
+msgstr "{name} sida {page}"
+
 msgid "“{name}” could not be saved."
 msgstr "Det gick inte att spara ”{name}”."
-
-msgid "You may not have permission to change it, or the disk is full."
-msgstr "Du kanske inte har behörighet att ändra den, eller så är disken full."
 
 msgid "Viewer cannot change this file’s orientation without rewriting the picture, so the file is left as it is."
 msgstr "Visare kan inte ändra filens orientering utan att skriva om bilden, så filen lämnas som den är."

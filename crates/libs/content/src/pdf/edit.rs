@@ -518,6 +518,8 @@ fn put(out: &mut Vec<u8>, object: &Object<'_>, refs: &mut dyn Refs, depth: usize
 
 type Rewrite = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
 
+type SetKey<'a> = dyn FnMut(ObjRef, &[u8], Option<Vec<u8>>) + 'a;
+
 fn put_dict(
     out: &mut Vec<u8>,
     dict: &Dict<'_>,
@@ -1414,25 +1416,22 @@ fn fill(
                 .or_default()
                 .insert(key.to_vec(), value);
         };
-        let mut appear =
-            |lines: Vec<String>,
-             selected: Option<usize>,
-             set: &mut dyn FnMut(ObjRef, &[u8], Option<Vec<u8>>)| {
-                for (reference, widget) in &found.widgets {
-                    let reference = reference.ok_or(Refused::Damaged)?;
-                    let (dict, content) = look
-                        .appearance(found, widget, &lines, selected)
-                        .ok_or_else(|| Refused::Font(name.clone()))?;
-                    let stream = numbers.next();
-                    writer.stream(stream, &dict, &content);
-                    set(
-                        reference,
-                        b"AP",
-                        Some([b"<< /N ".as_slice(), &reference_bytes(stream), b" >>"].concat()),
-                    );
-                }
-                Ok::<(), Refused>(())
-            };
+        let mut appear = |lines: Vec<String>, selected: Option<usize>, set: &mut SetKey<'_>| {
+            for (reference, widget) in &found.widgets {
+                let reference = reference.ok_or(Refused::Damaged)?;
+                let (dict, content) = look
+                    .appearance(found, widget, &lines, selected)
+                    .ok_or_else(|| Refused::Font(name.clone()))?;
+                let stream = numbers.next();
+                writer.stream(stream, &dict, &content);
+                set(
+                    reference,
+                    b"AP",
+                    Some([b"<< /N ".as_slice(), &reference_bytes(stream), b" >>"].concat()),
+                );
+            }
+            Ok::<(), Refused>(())
+        };
         match found.kind() {
             FieldKind::Text { multiline } => {
                 let value = value.replace("\r\n", "\n");

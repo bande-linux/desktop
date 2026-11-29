@@ -1366,6 +1366,8 @@ dependencies = [
  "bande-intents",
  "bande-l10n",
  "jiff",
+ "rustix 1.1.6",
+ "tracing",
  "zbus",
 ]
 
@@ -2396,6 +2398,8 @@ dependencies = [
  "bande-log",
  "bande-test-bus",
  "bande-test-intents",
+ "rustix 1.1.6",
+ "tempfile",
  "tracing",
  "zbus",
 ]

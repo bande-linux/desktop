@@ -13,6 +13,8 @@ bande-bus.workspace = true
 bande-intents.workspace = true
 bande-l10n.workspace = true
 jiff.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+tracing.workspace = true
 zbus.workspace = true
 
 [lints]

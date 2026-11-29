@@ -2237,6 +2237,7 @@ dependencies = [
  "bande-test-bus",
  "bande-test-wayland",
  "bande-toolkit",
+ "bande-wallpaper",
  "bande-xdg",
  "smithay",
  "tracing",

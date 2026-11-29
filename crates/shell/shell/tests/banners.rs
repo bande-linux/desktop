@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Child;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bande_compositor::{Compositor, Snapshot};
@@ -10,44 +13,67 @@ use bande_notify::{NotificationServer, Urgency};
 use bande_test_wayland::keys::KEY_LEFTMETA;
 use bande_test_wayland::{Frames, chord, headless};
 use zbus::blocking::Connection;
+use zbus::blocking::connection::Builder;
+use zbus::zvariant::OwnedValue;
 
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 800;
 const KEY_N: u32 = 49;
 const BAR: i32 = 120;
 const SLACK: i32 = 100;
-const PATIENCE: Duration = Duration::from_secs(40);
-const STARTED: Duration = Duration::from_secs(3);
-const SETTLED: Duration = Duration::from_millis(700);
-const TOGGLED: Duration = Duration::from_millis(900);
+const CENTER_INSET: i32 = 100;
+const WALLPAPER: [u8; 3] = [0x2a, 0x6f, 0x4e];
+const REDUCE_MOTION: u32 = 1;
+const SAMPLE: (i32, i32) = (WIDTH / 2, 8);
+const PATIENCE: Duration = Duration::from_secs(120);
+
+struct Portal(Arc<AtomicBool>);
+
+#[zbus::interface(name = "org.freedesktop.portal.Settings")]
+impl Portal {
+    fn read_all(&self, _namespaces: Vec<String>) -> HashMap<String, HashMap<String, OwnedValue>> {
+        self.0.store(true, Ordering::SeqCst);
+        let motion = OwnedValue::from(REDUCE_MOTION);
+        HashMap::from([(
+            "org.freedesktop.appearance".to_owned(),
+            HashMap::from([("reduced-motion".to_owned(), motion)]),
+        )])
+    }
+}
 
 struct Session {
     server: Compositor,
     frames: Frames,
     shell: Child,
+    deadline: Instant,
 }
 
 impl Session {
-    fn turn(&mut self) -> Option<Snapshot> {
-        let rendered = self.frames.rendered();
+    fn draw(&mut self, what: &str) {
+        assert!(Instant::now() < self.deadline, "waited in vain for {what}");
         let now = self.frames.now();
         self.frames.draw_at(&mut self.server, now);
         std::thread::sleep(Duration::from_millis(1));
-        (self.frames.rendered() != rendered).then(|| self.frames.snapshot(&self.server))
     }
 
-    fn pass(&mut self, time: Duration) -> Vec<Snapshot> {
-        let until = Instant::now() + time;
-        let mut shown = Vec::new();
-        while Instant::now() < until {
-            shown.extend(self.turn());
+    fn next_frame(&mut self, what: &str) -> Snapshot {
+        let rendered = self.frames.rendered();
+        while self.frames.rendered() == rendered {
+            self.draw(what);
+        }
+        self.frames.snapshot(&self.server)
+    }
+
+    fn until(&mut self, what: &str, mut done: impl FnMut(&Snapshot) -> bool) -> Snapshot {
+        let mut shown = match self.frames.rendered() {
+            0 => self.next_frame(what),
+            _ => self.frames.snapshot(&self.server),
+        };
+        while !done(&shown) {
+            let waiting = format!("{what}; {SAMPLE:?} shows {:?}", pixel(&shown, SAMPLE));
+            shown = self.next_frame(&waiting);
         }
         shown
-    }
-
-    fn settled(&mut self) -> Snapshot {
-        self.pass(SETTLED);
-        self.frames.snapshot(&self.server)
     }
 }
 
@@ -58,20 +84,54 @@ impl Drop for Session {
     }
 }
 
-fn changed(before: &Snapshot, after: &Snapshot, (x, y): (i32, i32)) -> bool {
-    let at = ((y * before.size.w + x) * 4) as usize;
-    before.rgba[at..at + 4] != after.rgba[at..at + 4]
+fn pixel(shown: &Snapshot, (x, y): (i32, i32)) -> [u8; 4] {
+    let at = ((y * shown.size.w + x) * 4) as usize;
+    shown.rgba[at..at + 4].try_into().unwrap()
+}
+
+fn shows_wallpaper(shown: &Snapshot) -> bool {
+    let [red, green, blue, _] = pixel(shown, SAMPLE);
+    [red, green, blue]
+        .iter()
+        .zip(WALLPAPER)
+        .all(|(shown, wanted)| shown.abs_diff(wanted) <= 8)
 }
 
 fn leftmost_change(before: &Snapshot, after: &Snapshot) -> Option<i32> {
-    (0..WIDTH).find(|&x| (0..HEIGHT - BAR).any(|y| changed(before, after, (x, y))))
+    (0..WIDTH).find(|&x| (0..HEIGHT - BAR).any(|y| pixel(before, (x, y)) != pixel(after, (x, y))))
+}
+
+fn write_config() {
+    let config = bande_config::config_path().expect("a configuration folder");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, "bar { edge \"bottom\" }\n").unwrap();
+    let wallpapers = bande_xdg::data_home()
+        .expect("a data folder")
+        .join("bande/wallpapers");
+    std::fs::create_dir_all(&wallpapers).unwrap();
+    let [red, green, blue] = WALLPAPER;
+    let plain = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"10\">\
+         <rect width=\"16\" height=\"10\" fill=\"#{red:02x}{green:02x}{blue:02x}\"/></svg>"
+    );
+    for variant in ["light", "dark"] {
+        let name = format!("{}-{variant}.svg", bande_wallpaper::DEFAULT_WALLPAPER);
+        std::fs::write(wallpapers.join(name), &plain).unwrap();
+    }
 }
 
 #[test]
 fn banners_keep_their_place_while_notifications_open_and_close() {
-    let config = bande_config::config_path().expect("a configuration folder");
-    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, "bar { edge \"bottom\" }\n").unwrap();
+    write_config();
+    let asked = Arc::new(AtomicBool::new(false));
+    let _portal = Builder::session()
+        .unwrap()
+        .name("org.freedesktop.portal.Desktop")
+        .unwrap()
+        .serve_at("/org/freedesktop/portal/desktop", Portal(asked.clone()))
+        .unwrap()
+        .build()
+        .unwrap();
     let _server = NotificationServer::start(
         &Connection::session().unwrap(),
         &Connection::session().unwrap(),
@@ -85,39 +145,41 @@ fn banners_keep_their_place_while_notifications_open_and_close() {
         server,
         frames: Frames::start(),
         shell,
+        deadline: Instant::now() + PATIENCE,
     };
-    session.pass(STARTED);
-    let empty = session.settled();
-    let app = Connection::session().unwrap();
-    let request = Request {
-        app_name: "Mail",
-        replaces_id: 0,
-        app_icon: "",
-        summary: "Your code is 123456",
-        body: "",
-        actions: &[],
-        urgency: Urgency::Critical,
-        sound: None,
-        desktop_entry: None,
-    };
-    notify(&app, &request).expect("Notify");
-    let deadline = Instant::now() + PATIENCE;
-    while !session
-        .turn()
-        .is_some_and(|shown| leftmost_change(&empty, &shown).is_some())
-    {
-        assert!(Instant::now() < deadline, "no banner was shown");
+    while !asked.load(Ordering::SeqCst) {
+        session.draw("the appearance to be asked for");
     }
-    let banner = session.settled();
-    let column = leftmost_change(&empty, &banner).expect("the banner");
-    for _ in 0..4 {
-        chord(&mut session.server, &[KEY_LEFTMETA, KEY_N]);
-        for shown in session.pass(TOGGLED) {
-            let stray = leftmost_change(&empty, &shown).filter(|x| *x < column - SLACK);
+    let empty = session.until("the wallpaper", shows_wallpaper);
+    let app = Connection::session().unwrap();
+    let mut column = None;
+    for summary in ["Your code is 123456", "Your code is 654321"] {
+        let request = Request {
+            app_name: "Mail",
+            replaces_id: 0,
+            app_icon: "",
+            summary,
+            body: "",
+            actions: &[],
+            urgency: Urgency::Critical,
+            sound: None,
+            desktop_entry: None,
+        };
+        notify(&app, &request).expect("Notify");
+        let banner = session.until("a banner", |shown| leftmost_change(&empty, shown).is_some());
+        let column = *column.get_or_insert_with(|| leftmost_change(&empty, &banner).unwrap());
+        let center = (column + CENTER_INSET, CENTER_INSET);
+        let placed = |shown: &Snapshot| {
+            let stray = leftmost_change(&empty, shown).filter(|x| *x < column - SLACK);
             assert!(
                 stray.is_none(),
                 "a frame showed the banners at x = {stray:?}"
             );
-        }
+            pixel(shown, center) != pixel(&empty, center)
+        };
+        chord(&mut session.server, &[KEY_LEFTMETA, KEY_N]);
+        session.until("Notifications", placed);
+        chord(&mut session.server, &[KEY_LEFTMETA, KEY_N]);
+        session.until("Notifications to close", |shown| !placed(shown));
     }
 }

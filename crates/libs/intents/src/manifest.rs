@@ -128,11 +128,11 @@ impl Manifests {
             .find(|manifest| manifest.intents.keys().any(|id| domain(id) == wanted))
     }
 
-    /// The manifest of the program whose receipts are named with `of`'s domain: the one that
-    /// performs there.
-    pub fn performing(&self, of: &str) -> Option<&Manifest> {
+    /// The manifests of the programs that perform in `of`'s domain, each keeping receipts named
+    /// with it.
+    pub fn performing(&self, of: &str) -> impl Iterator<Item = &Manifest> {
         let wanted = domain(of);
-        self.0.iter().find(|manifest| {
+        self.0.iter().filter(move |manifest| {
             manifest
                 .intents
                 .iter()

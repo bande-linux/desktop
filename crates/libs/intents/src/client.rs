@@ -9,7 +9,7 @@ use zbus::zvariant::{Fd, OwnedFd, OwnedObjectPath};
 use crate::files::MOST_OPENED;
 use crate::job::{CANCELLED, DONE, FAILED};
 use crate::{
-    Access, Dict, Effect, Limits, Manifests, Opened, PATH, Refusal, Written, dict_to_json,
+    Access, Dict, Effect, Limits, Manifests, Opened, PATH, Reason, Refusal, Written, dict_to_json,
 };
 
 #[zbus::proxy(interface = "org.bande.Intents", default_path = "/org/bande/Intents")]
@@ -437,12 +437,18 @@ impl Client {
             .collect())
     }
 
-    /// Undoes `receipt`, with its owner found in `manifests`.
+    /// Undoes `receipt`, with the owner that keeps it found in `manifests`.
     pub fn undo(&self, manifests: &Manifests, receipt: &str) -> Result<String, Refusal> {
-        let owner = manifests
-            .performing(receipt)
-            .ok_or_else(|| Refusal::not_found(bande_l10n::tr!("There is nothing to undo")))?;
-        let prepared = self.prepare_undo(&owner.bus, receipt)?;
+        let mut prepared = Err(Refusal::not_found(bande_l10n::tr!(
+            "There is nothing to undo"
+        )));
+        for owner in manifests.performing(receipt) {
+            prepared = self.prepare_undo(&owner.bus, receipt);
+            if !matches!(&prepared, Err(refusal) if refusal.reason == Reason::Expired) {
+                break;
+            }
+        }
+        let prepared = prepared?;
         let summary = prepared.summary.clone();
         self.perform(prepared)?;
         Ok(summary)

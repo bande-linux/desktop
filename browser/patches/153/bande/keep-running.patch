@@ -273,7 +273,7 @@ Last-Update: 2026-11-25
  #ifdef MOZ_NORMANDY
 --- /dev/null
 +++ b/browser/components/BandeApp.sys.mjs
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,148 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -296,6 +296,7 @@ Last-Update: 2026-11-25
 +export const BandeApp = {
 +  keepsRunning: false,
 +  _sessionEnding: false,
++  _asking: null,
 +  _releasing: [],
 +
 +  init() {
@@ -345,7 +346,9 @@ Last-Update: 2026-11-25
 +      this._sessionEnding = false;
 +      this._quitKeepingWindows();
 +    } else {
-+      this._quitAsking().catch(console.error);
++      this._asking ??= this._quitAsking()
++        .catch(console.error)
++        .finally(() => (this._asking = null));
 +    }
 +  },
 +

@@ -80,7 +80,7 @@ impl State {
         layer.user_data().insert_if_missing(|| PlacedByCompositor);
     }
 
-    pub(crate) fn carry_layers_to(&mut self, to: usize, opening: Option<&str>) {
+    pub(crate) fn carry_layers_to(&mut self, to: usize, opening: Option<&str>) -> bool {
         let mut carried = false;
         for from in (0..self.screens.len()).filter(|from| *from != to) {
             let movable: Vec<LayerSurface> = layer_map_for_output(&self.screens[from].output)
@@ -106,8 +106,10 @@ impl State {
             }
         }
         if carried {
+            self.needs_redraw = true;
             self.relay_panel_anchors();
         }
+        carried
     }
 
     pub(crate) fn screen_of_surface(&self, surface: &WlSurface) -> usize {

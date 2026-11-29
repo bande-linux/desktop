@@ -110,7 +110,7 @@ impl State {
         self.show_launcher_on(self.asked_screen(), pressed);
     }
 
-    fn show_launcher_on(&mut self, screen: usize, pressed: u32) {
+    pub(crate) fn show_launcher_on(&mut self, screen: usize, pressed: u32) {
         self.carry_layers_to(screen, None);
         self.each_shell(|shell| shell.show_launcher(pressed));
     }
@@ -214,8 +214,9 @@ impl State {
     }
 
     fn toggle_panel_on(&mut self, panel: bande_shell_v1::Panel, screen: usize) {
-        self.carry_layers_to(screen, Some(panel_namespace(panel)));
-        self.relay_panel_anchors();
+        if !self.carry_layers_to(screen, Some(panel_namespace(panel))) {
+            self.relay_panel_anchors();
+        }
         self.each_shell(|shell| shell.toggle_panel(panel));
     }
 

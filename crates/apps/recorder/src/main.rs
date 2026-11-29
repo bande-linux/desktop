@@ -71,6 +71,7 @@ pub struct Recorder {
     problem: Option<String>,
     notices: Inbox<Notice>,
     notice: Option<u32>,
+    dismissed: bool,
     measured: Inbox<(u64, Result<Duration, capture::Error>)>,
     trimmed: Inbox<(PathBuf, Format, Result<Duration, capture::Error>)>,
     trimming: usize,
@@ -626,7 +627,10 @@ impl Recorder {
     }
 
     fn tell(&mut self, cx: &Cx<Self>) {
-        let wanted = self.active.is_some() && self.main.is_none();
+        if self.active.is_none() || self.main.is_some() {
+            self.dismissed = false;
+        }
+        let wanted = self.active.is_some() && self.main.is_none() && !self.dismissed;
         match (wanted, self.notice) {
             (true, None) => {
                 let Some(session) = cx.session().cloned() else {
@@ -666,7 +670,10 @@ impl Recorder {
                 Some(0) => self.notice = Some(id),
                 _ => self.withdraw(cx, id),
             },
-            Notice::Closed(id) if self.notice == Some(id) => self.notice = None,
+            Notice::Closed(id) if self.notice == Some(id) => {
+                self.notice = None;
+                self.dismissed = true;
+            }
             Notice::Invoked(id, action) if self.notice == Some(id) => match action.as_str() {
                 STOP => {
                     self.end(cx);
@@ -727,6 +734,7 @@ impl Program for Recorder {
             }),
             notices,
             notice: None,
+            dismissed: false,
             measured: Inbox::new()?,
             trimmed: Inbox::new()?,
             trimming: 0,

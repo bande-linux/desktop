@@ -90,8 +90,9 @@ impl Status {
     }
 }
 
-/// A due time that alerts up to `before` it can still reach, for a task due on a day or not at
-/// all: nine in the morning of that day, or of today, or the first full hour after that.
+/// A time on the day a task is due (or today) that its alerts, up to `before` it, can still
+/// reach: nine in the morning, else the first full hour they can, else nine as the person chose
+/// a day they cannot reach.
 pub fn alert_due(due: Option<&Moment>, before: &[Duration], now: &Zoned) -> Option<Moment> {
     let longest = before
         .iter()
@@ -102,17 +103,18 @@ pub fn alert_due(due: Option<&Moment>, before: &[Duration], now: &Zoned) -> Opti
     let earliest = now.checked_add(Span::new().seconds(longest)).ok()?;
     let day = due.map_or(now.date(), Moment::date);
     let morning = day.at(9, 0, 0, 0).to_zoned(now.time_zone().clone()).ok()?;
-    let at = match morning > earliest {
-        true => morning,
-        false => earliest
-            .with()
-            .minute(0)
-            .second(0)
-            .subsec_nanosecond(0)
-            .build()
-            .ok()?
-            .checked_add(Span::new().hours(1))
-            .ok()?,
+    let next_hour = earliest
+        .with()
+        .minute(0)
+        .second(0)
+        .subsec_nanosecond(0)
+        .build()
+        .ok()?
+        .checked_add(Span::new().hours(1))
+        .ok()?;
+    let at = match (morning > earliest, next_hour.date() == day) {
+        (true, _) | (false, false) => morning,
+        (false, true) => next_hour,
     };
     Some(Moment::in_zone(at))
 }
@@ -364,6 +366,10 @@ impl Todo {
             managed.push(Property::new("URL", self.url.clone()));
         }
         if let Some(start) = &self.start {
+            let start = match &self.due {
+                Some(due) if due.is_date() != start.is_date() => due.with_wall(start.wall()),
+                _ => start.clone(),
+            };
             managed.push(start.property("DTSTART"));
         }
         if let Some(due) = &self.due {

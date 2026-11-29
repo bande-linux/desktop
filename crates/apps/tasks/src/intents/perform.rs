@@ -134,9 +134,15 @@ impl Given {
     /// Gives alerts that count from a day (the due day, or the start of a task due on none) a
     /// time they can reach, as the window does.
     fn reach(&mut self, todo: Option<&Todo>) {
-        let Some(alerts) = self.alerts.clone().filter(|alerts| !alerts.is_empty()) else {
-            return;
+        let moved = self.due.is_some() || self.starts.is_some();
+        let alerts = match &self.alerts {
+            Some(alerts) => alerts.clone(),
+            None if moved => todo.map(Todo::alerts_before).unwrap_or_default(),
+            None => return,
         };
+        if alerts.is_empty() {
+            return;
+        }
         let due = self
             .due
             .clone()

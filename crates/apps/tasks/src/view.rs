@@ -1579,9 +1579,12 @@ impl TasksView {
                     minutes.iter().map(|it| Duration::minutes(*it)).collect();
                 let now = Zoned::now().with_time_zone(self.zone.clone());
                 self.change(&held, |todo| {
-                    let timed = todo.due.as_ref().is_some_and(|due| !due.is_date());
-                    if !before.is_empty() && !timed {
-                        todo.due = alert_due(todo.due.as_ref(), &before, &now).or(todo.due.take());
+                    let counted = match (&todo.due, &todo.start) {
+                        (None, Some(_)) => &mut todo.start,
+                        _ => &mut todo.due,
+                    };
+                    if !before.is_empty() && counted.as_ref().is_none_or(Moment::is_date) {
+                        *counted = alert_due(counted.as_ref(), &before, &now).or(counted.take());
                     }
                     todo.set_alerts(&before);
                 });

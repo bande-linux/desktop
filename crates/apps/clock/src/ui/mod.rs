@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 use bande_app::View;
 use bande_datetime::daylight::{Sky, place_of, sky};
 use bande_datetime::{DateFormats, city_name};
-use bande_l10n::{Text, text, tr};
+use bande_l10n::tr;
 use bande_sound::Alert as Sound;
 use bande_toolkit::ui::{
-    Alert, Axis, BUTTON_HEIGHT, Button, CheckState, Checkbox, Column, Context, Form, FormLine,
-    FreeLayout, Label, PopUpButton, Row, SEGMENTED_HEIGHT, ScrollState, ScrollView, SearchField,
-    SegmentedControl, Stack, Stepper, Table, TextField, Toggle, Ui, Widget, WidgetId,
+    Alert, Axis, BUTTON_HEIGHT, Button, CheckState, Checkbox, Column, Context, EmptyState, Form,
+    FormLine, FreeLayout, Label, PopUpButton, Row, SEGMENTED_HEIGHT, ScrollState, ScrollView,
+    SearchField, SegmentedControl, Stack, Stepper, Table, TextField, Toggle, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{
     Appearance, Header, HeaderInsets, Image, Rect, Scene, TextSystem, WINDOW_HEADER_HEIGHT, Window,
@@ -747,13 +747,13 @@ impl ClockView {
         self.refresh_live();
     }
 
-    fn empty(&self, key: Text) -> Box<dyn Widget> {
-        boxed(Stack::new(
-            Axis::Vertical,
-            0.0,
-            PADDING * 2.0,
-            vec![boxed(Label::new(&key.tr()).secondary())],
-        ))
+    fn empty(&self, title: &str, detail: &str, actions: Vec<Box<dyn Widget>>) -> Stack {
+        self.list(vec![boxed(EmptyState::new(title, detail, actions))])
+    }
+
+    fn add(&self, title: &str) -> Box<dyn Widget> {
+        let send = sender(&self.intents);
+        boxed(Button::new(title, move || send(Intent::Add)))
     }
 
     fn list(&self, lines: Vec<Box<dyn Widget>>) -> Stack {
@@ -762,7 +762,11 @@ impl ClockView {
 
     fn alarms_page(&mut self) -> Stack {
         if self.clock.alarms.is_empty() {
-            return self.list(vec![self.empty(text!("No Alarms"))]);
+            return self.empty(
+                &tr!("No Alarms"),
+                &tr!("An alarm rings at the time you set."),
+                vec![self.add(&tr!("New Alarm…"))],
+            );
         }
         let mut alarms = self.clock.alarms.clone();
         alarms.sort_by_key(|alarm| (alarm.hour, alarm.minute));
@@ -827,10 +831,14 @@ impl ClockView {
                 }))
             })
             .collect();
-        let mut lines = vec![boxed(Stack::new(Axis::Horizontal, 6.0, INSET, presets))];
         if self.clock.timers.is_empty() {
-            lines.push(self.empty(text!("No Timers")));
+            return self.empty(
+                &tr!("No Timers"),
+                &tr!("Choose a length to start a timer."),
+                presets,
+            );
         }
+        let mut lines = vec![boxed(Stack::new(Axis::Horizontal, 6.0, INSET, presets))];
         let boot = boot_now();
         for timer in &self.clock.timers {
             let id = timer.id;
@@ -941,7 +949,11 @@ impl ClockView {
 
     fn world_page(&mut self) -> Stack {
         if self.clock.cities.is_empty() {
-            return self.list(vec![self.empty(text!("No Cities"))]);
+            return self.empty(
+                &tr!("No Cities"),
+                &tr!("Add a city to see its time beside yours."),
+                vec![self.add(&tr!("Add City…"))],
+            );
         }
         let here = Zoned::now().with_time_zone(self.zone.clone());
         let lines = self

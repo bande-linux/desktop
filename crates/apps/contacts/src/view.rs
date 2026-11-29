@@ -12,8 +12,8 @@ use bande_dav::offer::Offer;
 use bande_fs::{natural_order, same_letter};
 use bande_l10n::{tr, trn};
 use bande_toolkit::ui::{
-    Alert, Axis, Button, Cell, Column, Form, FormLine, Heading, Label, Menu, MenuItem, PopUpButton,
-    Row, ScrollView, SearchField, Stack, Table, Ui, Widget, WidgetId, empty_state,
+    Alert, Axis, Button, Cell, Column, EmptyState, Form, FormLine, Heading, Label, Menu, MenuItem,
+    PopUpButton, Row, ScrollView, SearchField, Stack, Table, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{Appearance, HeaderInsets, Image, Palette, SHEET_INSET, TextSystem};
 
@@ -699,7 +699,7 @@ impl ContactsView {
                 button(tr!("Add Account…"), ADD_ACCOUNT),
             ],
         };
-        boxed(empty_state(&title, &message, actions))
+        boxed(EmptyState::new(&title, &message, actions))
     }
 
     fn account_page(&self, account: &Account) -> Box<dyn Widget> {

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use bande_l10n::tr;
-use bande_toolkit::ui::{Axis, Button, Centered, Label, ScrollView, Stack, Widget, empty_state};
+use bande_toolkit::ui::{Axis, Button, Centered, EmptyState, Label, ScrollView, Stack, Widget};
 
 use super::readiness::{Blocker, KVM_GROUP};
 use super::{Intent, Intents, push};
@@ -110,7 +110,7 @@ pub fn not_ready(blocker: &Blocker, installing: bool, intents: &Intents) -> Box<
 
 pub fn empty(intents: &Intents) -> Box<dyn Widget> {
     let new = Rc::clone(intents);
-    boxed(empty_state(
+    boxed(EmptyState::new(
         &tr!("No Virtual Machines"),
         &tr!("Make one from a Debian, Ubuntu or Fedora cloud image."),
         vec![boxed(Button::new(

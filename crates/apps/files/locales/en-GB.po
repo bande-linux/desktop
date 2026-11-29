@@ -13,8 +13,8 @@ msgstr "Are you sure you want to permanently erase the items in the Bin?"
 msgid "Empty Trash"
 msgstr "Empty Bin"
 
-msgid "The Trash is empty"
-msgstr "The Bin is empty"
+msgid "Trash Is Empty"
+msgstr "Bin Is Empty"
 
 msgid "Move to Trash"
 msgstr "Move to Bin"

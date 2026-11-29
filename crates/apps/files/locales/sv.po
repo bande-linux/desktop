@@ -234,11 +234,17 @@ msgstr "Stoppa"
 msgid "Keep Both"
 msgstr "Behåll båda"
 
-msgid "Waiting for the server…"
+msgid "Waiting for the Server…"
 msgstr "Väntar på servern…"
+
+msgid "Server Not Responding"
+msgstr "Servern svarar inte"
 
 msgid "The server isn’t responding. Files here can’t be reached right now."
 msgstr "Servern svarar inte. Filer här går inte att komma åt just nu."
+
+msgid "No Access"
+msgstr "Ingen åtkomst"
 
 msgid "You don’t have permission to see the contents of “{folder}”."
 msgstr "Du har inte behörighet att se innehållet i ”{folder}”."
@@ -246,17 +252,26 @@ msgstr "Du har inte behörighet att se innehållet i ”{folder}”."
 msgid "Empty Folder"
 msgstr "Tom mapp"
 
-msgid "The Trash is empty"
+msgid "Trash Is Empty"
 msgstr "Papperskorgen är tom"
 
-msgid "Files you open appear here"
-msgstr "Filer du öppnar visas här"
+msgid "No Recent Files"
+msgstr "Inga senaste filer"
 
-msgid "Computers and servers on your network appear here"
-msgstr "Datorer och servrar i ditt nätverk visas här"
+msgid "Files you open appear here."
+msgstr "Filer du öppnar visas här."
 
-msgid "No results for “{text}” in {folder}"
-msgstr "Inga resultat för ”{text}” i {folder}"
+msgid "No Computers or Servers"
+msgstr "Inga datorer eller servrar"
+
+msgid "Computers and servers on your network appear here."
+msgstr "Datorer och servrar i ditt nätverk visas här."
+
+msgid "No Results"
+msgstr "Inga resultat"
+
+msgid "No results for “{text}” in {folder}."
+msgstr "Inga resultat för ”{text}” i {folder}."
 
 msgid "Search Home"
 msgstr "Sök i hemmappen"
@@ -284,9 +299,6 @@ msgstr "Läsa och skriva"
 
 msgid "Read only"
 msgstr "Endast läsning"
-
-msgid "No Access"
-msgstr "Ingen åtkomst"
 
 msgid "Hide extension"
 msgstr "Dölj filändelse"

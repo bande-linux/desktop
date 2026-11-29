@@ -421,8 +421,11 @@ msgstr "Sök"
 msgid "Search {filter}"
 msgstr "Sök {filter}"
 
-msgid "No processes match “{text}”"
-msgstr "Inga processer matchar ”{text}”"
+msgid "No process matches “{text}”."
+msgstr "Ingen process matchar ”{text}”."
+
+msgid "No Results"
+msgstr "Inga resultat"
 
 msgid "Quit Process"
 msgstr "Avsluta process"

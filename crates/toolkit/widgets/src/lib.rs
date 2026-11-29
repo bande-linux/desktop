@@ -59,7 +59,7 @@ pub use disclosure::{DISCLOSURE_HEIGHT, Disclosure, chevron};
 pub use editor::{
     Alignment, ListMarker, ParagraphAttributes, PrintedBlock, RichText, TextAttributes,
 };
-pub use empty_state::empty_state;
+pub use empty_state::{EmptyState, EmptyText, actions_top};
 pub use form::{Form, FormLine};
 pub use free_layout::FreeLayout;
 pub use graph::{Band, Graph, GraphKind, Series, SeriesColor};

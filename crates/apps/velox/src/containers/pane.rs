@@ -6,7 +6,7 @@ use bande_app_menu::Entry;
 use bande_l10n::{Text, text, tr, trn};
 use bande_toolkit::Palette;
 use bande_toolkit::ui::{
-    Alert, Button, Label, SearchField, Table, Ui, Widget, WidgetId, empty_state,
+    Alert, Button, EmptyState, Label, SearchField, Table, Ui, Widget, WidgetId,
 };
 
 use super::compose::{Compose, Verb};
@@ -719,7 +719,7 @@ impl Containers {
     }
 
     fn empty_page() -> Box<dyn Widget> {
-        boxed(empty_state(
+        boxed(EmptyState::new(
             &tr!("No Containers"),
             &tr!("Run one with docker run."),
             Vec::new(),

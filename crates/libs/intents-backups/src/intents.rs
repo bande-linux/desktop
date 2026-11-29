@@ -1,4 +1,4 @@
-use bande_backup::client::{BackupProxy, Status, phase};
+use bande_backup::client::{BackupProxy, Status, phase, problem};
 use bande_intents::{
     Describe, Done, Effect, Intent, Job, Limits, List, Name, Perform, Plan, Ref, Refusal, Row,
     RowKind, Store, Text, Thing, Undo, Wanted,
@@ -11,7 +11,7 @@ use zbus::blocking::Connection;
 const DOMAIN: &str = "backups";
 const ONLY: &str = "only";
 const LAST: &str = "last";
-const HOURLY: i64 = 3600;
+const HOURLY: u64 = 3600;
 const RUNNING_PHASES: [&str; 4] = [
     phase::PREPARING,
     phase::BACKING_UP,
@@ -99,6 +99,17 @@ fn set_up() -> Result<Status, Refusal> {
     }
 }
 
+fn startable() -> Result<Status, Refusal> {
+    let status = set_up()?;
+    if status.phase == phase::DISK_AWAY {
+        return Err(Refusal::unavailable(match status.on_network {
+            true => tr!("{disk} can’t be reached", disk = status.disk_name.clone()),
+            false => tr!("{disk} isn’t connected", disk = status.disk_name.clone()),
+        }));
+    }
+    Ok(status)
+}
+
 fn zoned(seconds: i64) -> Option<Zoned> {
     let at = Timestamp::from_second(seconds).ok()?;
     Some(at.to_zoned(TimeZone::system()))
@@ -114,15 +125,17 @@ fn last(status: &Status) -> Option<Zoned> {
 
 fn next(status: &Status) -> Option<Zoned> {
     let unknown = [phase::NO_DISK, phase::DISK_AWAY, phase::WAITING_FOR_POWER];
-    if unknown.contains(&status.phase.as_str()) || runs(status) {
+    if unknown.contains(&status.phase.as_str())
+        || runs(status)
+        || status.problem == problem::DISK_FULL
+    {
         return None;
     }
-    let due = i64::try_from(status.last_success)
-        .ok()?
+    let due = status
+        .last_success
         .saturating_add(HOURLY)
-        .max(i64::try_from(status.paused_until).ok()?)
-        .max(Timestamp::now().as_second());
-    zoned(due)
+        .max(status.paused_until);
+    zoned(i64::try_from(due).ok()?.max(Timestamp::now().as_second()))
 }
 
 impl Store for Backups {
@@ -173,29 +186,23 @@ fn plan<P>(effect: Effect, summary: String, status: &Status, prepared: P) -> Pla
 }
 
 impl Perform<Backups> for Start {
-    type Prepared = bool;
+    type Prepared = ();
     type Output = ();
 
-    fn prepare(self, _owner: &Backups, limits: &Limits) -> Result<Plan<bool>, Refusal> {
+    fn prepare(self, _owner: &Backups, limits: &Limits) -> Result<Plan<()>, Refusal> {
         reach(&only(), limits)?;
         if self.at.is_some() {
             return Err(Refusal::unavailable(tr!(
                 "A backup cannot be started at a later time yet"
             )));
         }
-        let status = set_up()?;
-        if status.phase == phase::DISK_AWAY {
-            return Err(Refusal::unavailable(match status.on_network {
-                true => tr!("{disk} can’t be reached", disk = status.disk_name.clone()),
-                false => tr!("{disk} isn’t connected", disk = status.disk_name.clone()),
-            }));
-        }
+        let status = startable()?;
         let summary = tr!("Back up to {disk} now", disk = status.disk_name.clone());
-        Ok(plan(Effect::Change, summary, &status, runs(&status)))
+        Ok(plan(Effect::Change, summary, &status, ()))
     }
 
-    fn perform(running: bool, _owner: &Backups, job: &Job) -> Result<Done<()>, Refusal> {
-        if running || runs(&set_up()?) {
+    fn perform((): (), _owner: &Backups, job: &Job) -> Result<Done<()>, Refusal> {
+        if runs(&startable()?) {
             return Ok(Done::new(()));
         }
         let undo = Undo::by(Stop {})?.touching(&only(), &[LAST]);
@@ -215,7 +222,10 @@ impl Perform<Backups> for Stop {
     fn prepare(self, _owner: &Backups, limits: &Limits) -> Result<Plan<()>, Refusal> {
         reach(&only(), limits)?;
         let status = set_up()?;
-        let summary = tr!("Stop backing up to {disk}", disk = status.disk_name.clone());
+        let summary = tr!(
+            "Stop the running backup to {disk}",
+            disk = status.disk_name.clone()
+        );
         Ok(plan(Effect::Disrupt, summary, &status, ()))
     }
 

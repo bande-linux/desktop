@@ -13,7 +13,7 @@ by itself.
 | MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built; checked with scripted clients only, not with real agent programs |
 | Sandbox, routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, clock, calculator, dictionary, session, processes, media, notifications, clipboard and documents in Text Editor |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, clock, calculator, recordings, dictionary, session, processes, media, notifications, clipboard and documents in Text Editor |
 | Apps that serve without a window | Notes, Calendar, Contacts, Clock and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
 | Undo of mail flags, of event creation, history of a note; delayed send and outbox | not built |

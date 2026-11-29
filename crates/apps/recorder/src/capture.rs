@@ -102,6 +102,13 @@ impl From<std::io::Error> for Error {
     }
 }
 
+fn unwritten(flow: gst::FlowError) -> Error {
+    Error::Stream(tr!(
+        "The sound could not be written ({flow})",
+        flow = format!("{flow:?}")
+    ))
+}
+
 fn package(factory: &str) -> &'static str {
     match factory {
         "pipewiresrc" => "gstreamer1.0-pipewire",
@@ -218,9 +225,7 @@ impl Encoder {
         if let Some(error) = failure(&self.pipeline) {
             return Err(error);
         }
-        self.source
-            .push_buffer(buffer)
-            .map_err(|flow| Error::Stream(format!("{flow:?}")))?;
+        self.source.push_buffer(buffer).map_err(unwritten)?;
         self.frames += frames;
         Ok(())
     }
@@ -230,9 +235,7 @@ impl Encoder {
     }
 
     pub fn finish(self) -> Result<Duration, Error> {
-        self.source
-            .end_of_stream()
-            .map_err(|flow| Error::Stream(format!("{flow:?}")))?;
+        self.source.end_of_stream().map_err(unwritten)?;
         let ended = self.pipeline.bus().and_then(|bus| {
             bus.timed_pop_filtered(FINISHING, &[gst::MessageType::Eos, gst::MessageType::Error])
         });

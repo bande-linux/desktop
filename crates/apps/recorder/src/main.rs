@@ -72,6 +72,8 @@ pub struct Recorder {
     notices: Inbox<Notice>,
     notice: Option<u32>,
     measured: Inbox<(u64, Result<Duration, capture::Error>)>,
+    trimmed: Inbox<(PathBuf, Format, Result<Duration, capture::Error>)>,
+    trimming: usize,
     next: Option<Instant>,
 }
 
@@ -418,36 +420,45 @@ impl Recorder {
         };
         let end = match to.trim() {
             "" => None,
+            text if text == clock(entry.length) => None,
             text => Some(time(text)?),
         };
-        if end.is_some_and(|end| end <= begin) || begin >= entry.length {
+        if end.is_some_and(|end| end <= begin) || begin >= entry.length && !entry.length.is_zero() {
             return Err(tr!(
                 "The end must come after the beginning, within the recording"
             ));
         }
         let place = entry.path.parent().map_or_else(folder, Path::to_path_buf);
         let target = free_path(&place, &tr!("{name} (part)", name = entry.name()), format);
-        let length = fs::File::create_new(&target)
-            .map_err(capture::Error::from)
-            .and_then(|_| capture::export(&entry.path, &target, format, begin, end));
+        fs::File::create_new(&target).map_err(|error| error.to_string())?;
+        let (outbox, into) = (self.trimmed.outbox(), target.clone());
+        let spawned = std::thread::Builder::new()
+            .name("trim".to_owned())
+            .spawn(move || {
+                let length = capture::export(&entry.path, &into, format, begin, end);
+                outbox.send((into, format, length));
+            });
+        if let Err(error) = spawned {
+            let _ = fs::remove_file(&target);
+            return Err(error.to_string());
+        }
+        self.trimming += 1;
+        Ok(())
+    }
+
+    fn finish_trim(
+        &mut self,
+        cx: &mut Cx<Self>,
+        path: PathBuf,
+        format: Format,
+        length: Result<Duration, capture::Error>,
+    ) {
+        self.trimming = self.trimming.saturating_sub(1);
         match length {
-            Ok(length) => {
-                self.library.recordings.push(Entry {
-                    id: self.library.new_id(),
-                    path: target,
-                    format,
-                    started: Timestamp::now(),
-                    length,
-                    marks: Vec::new(),
-                    agent: None,
-                    finished: true,
-                });
-                self.save();
-                Ok(())
-            }
+            Ok(length) => self.add_copy(cx, path, format, length),
             Err(error) => {
-                let _ = fs::remove_file(&target);
-                Err(error.to_string())
+                let _ = fs::remove_file(&path);
+                self.problem = Some(error.to_string());
             }
         }
     }
@@ -717,6 +728,8 @@ impl Program for Recorder {
             notices,
             notice: None,
             measured: Inbox::new()?,
+            trimmed: Inbox::new()?,
+            trimming: 0,
             next: None,
         };
         recorder.recover();
@@ -795,7 +808,7 @@ impl Program for Recorder {
     }
 
     fn sources(&self) -> Vec<BorrowedFd<'_>> {
-        vec![self.notices.fd(), self.measured.fd()]
+        vec![self.notices.fd(), self.measured.fd(), self.trimmed.fd()]
     }
 
     fn source_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
@@ -805,9 +818,14 @@ impl Program for Recorder {
                     self.noticed(cx, notice);
                 }
             }
-            _ => {
+            1 => {
                 for (id, length) in self.measured.drain() {
                     self.recovered(id, length);
+                }
+            }
+            _ => {
+                for (path, format, length) in self.trimmed.drain() {
+                    self.finish_trim(cx, path, format, length);
                 }
             }
         }
@@ -838,7 +856,7 @@ impl Program for Recorder {
     }
 
     fn keeps_running(&self) -> bool {
-        self.active.is_some()
+        self.active.is_some() || self.trimming > 0
     }
 
     fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {

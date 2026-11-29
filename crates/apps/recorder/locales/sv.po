@@ -13,8 +13,14 @@ msgstr "Det här kräver paketet {package}. Installera det med Program."
 msgid "There is no sound in that part"
 msgstr "Det finns inget ljud i den delen"
 
+msgid "The sound could not be written ({flow})"
+msgstr "Ljudet kunde inte skrivas ({flow})"
+
 msgid "The file could not be finished in time"
 msgstr "Filen kunde inte göras klar i tid"
+
+msgid "Recorder"
+msgstr "Ljudinspelare"
 
 msgid "The sound has no channels"
 msgstr "Ljudet har inga kanaler"
@@ -24,84 +30,6 @@ msgstr "Mikrofonen byttes under inspelningen"
 
 msgid "The recording stopped unexpectedly"
 msgstr "Inspelningen avbröts oväntat"
-
-msgid "Recorder"
-msgstr "Ljudinspelare"
-
-msgid "Recordings"
-msgstr "Inspelningar"
-
-msgid "Paused at {time}"
-msgstr "Pausad vid {time}"
-
-msgid "Recording {time}"
-msgstr "Spelar in {time}"
-
-msgid "Microphone"
-msgstr "Mikrofon"
-
-msgid "Format"
-msgstr "Format"
-
-msgid "Reduce background noise"
-msgstr "Minska bakgrundsljud"
-
-msgid "To reduce background noise, install gstreamer1.0-plugins-bad with Software."
-msgstr "Installera gstreamer1.0-plugins-bad med Program för att minska bakgrundsljud."
-
-msgid "Record"
-msgstr "Spela in"
-
-msgid "Resume"
-msgstr "Fortsätt"
-
-msgid "Pause"
-msgstr "Pausa"
-
-msgid "Microphone level"
-msgstr "Mikrofonnivå"
-
-msgid "Add Mark"
-msgstr "Lägg till markering"
-
-msgid "Stop"
-msgstr "Stoppa"
-
-msgid "Recording goes on when the window is closed. A notification says so."
-msgstr "Inspelningen fortsätter när fönstret stängs. En avisering säger det."
-
-msgid "Name"
-msgstr "Namn"
-
-msgid "From"
-msgstr "Från"
-
-msgid "To"
-msgstr "Till"
-
-msgid "Rename"
-msgstr "Byt namn"
-
-msgid "Save Copy"
-msgstr "Spara kopia"
-
-msgid "Cancel"
-msgstr "Avbryt"
-
-msgid "Your recordings appear here."
-msgstr "Dina inspelningar visas här."
-
-msgid "Play"
-msgstr "Spela upp"
-
-msgid "Rename…"
-msgstr "Byt namn…"
-
-msgid "Trim…"
-msgstr "Klipp…"
-
-msgid "Show in Files"
-msgstr "Visa i Filer"
 
 msgid "Recording"
 msgstr "Inspelning"
@@ -139,6 +67,9 @@ msgstr "Ljudinspelare kunde inte starta eller håller på att avslutas. Försök
 msgid "Bande’s file service is not installed"
 msgstr "Bandes filtjänst är inte installerad"
 
+msgid "There is no home folder"
+msgstr "Det finns ingen hemmapp"
+
 msgid "The recordings folder is outside the home folder"
 msgstr "Mappen för inspelningar ligger utanför hemmappen"
 
@@ -150,6 +81,12 @@ msgstr "Ljudinspelare spelar redan in"
 
 msgid "the default microphone"
 msgstr "standardmikrofonen"
+
+msgid "Microphone"
+msgstr "Mikrofon"
+
+msgid "Name"
+msgstr "Namn"
 
 msgid "In"
 msgstr "I"
@@ -190,6 +127,9 @@ msgstr "Spara {name}"
 msgid "Part"
 msgstr "Del"
 
+msgid "Recordings"
+msgstr "Inspelningar"
+
 msgid "Recording {date}"
 msgstr "Inspelning {date}"
 
@@ -204,6 +144,9 @@ msgstr "Ljudinspelare spelar in"
 
 msgid "Recording goes on while Recorder’s window is closed."
 msgstr "Inspelningen fortsätter medan Ljudinspelares fönster är stängt."
+
+msgid "Stop"
+msgstr "Stoppa"
 
 msgid "Recorder could not save its list: {error}"
 msgstr "Ljudinspelare kunde inte spara sin lista: {error}"
@@ -235,10 +178,73 @@ msgstr "Standardmikrofon"
 msgid "Recorder’s list of recordings cannot be read, so nothing is added to it."
 msgstr "Ljudinspelares lista över inspelningar kan inte läsas, så inget läggs till i den."
 
+msgid "Add Mark"
+msgstr "Lägg till markering"
+
 msgid "The recording ended because the microphone is gone."
 msgstr "Inspelningen slutade eftersom mikrofonen försvann."
+
+msgid "Paused at {time}"
+msgstr "Pausad vid {time}"
+
+msgid "Recording {time}"
+msgstr "Spelar in {time}"
 
 msgid "Recording {time} · one mark"
 msgid_plural "Recording {time} · {count} marks"
 msgstr[0] "Spelar in {time} · en markering"
 msgstr[1] "Spelar in {time} · {count} markeringar"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Reduce background noise"
+msgstr "Minska bakgrundsljud"
+
+msgid "To reduce background noise, install gstreamer1.0-plugins-bad with Software."
+msgstr "Installera gstreamer1.0-plugins-bad med Program för att minska bakgrundsljud."
+
+msgid "Record"
+msgstr "Spela in"
+
+msgid "Resume"
+msgstr "Fortsätt"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Microphone level"
+msgstr "Mikrofonnivå"
+
+msgid "Recording goes on when the window is closed. A notification says so."
+msgstr "Inspelningen fortsätter när fönstret stängs. En avisering säger det."
+
+msgid "From"
+msgstr "Från"
+
+msgid "To"
+msgstr "Till"
+
+msgid "Rename"
+msgstr "Byt namn"
+
+msgid "Save Copy"
+msgstr "Spara kopia"
+
+msgid "Cancel"
+msgstr "Avbryt"
+
+msgid "Your recordings appear here."
+msgstr "Dina inspelningar visas här."
+
+msgid "Play"
+msgstr "Spela upp"
+
+msgid "Rename…"
+msgstr "Byt namn…"
+
+msgid "Trim…"
+msgstr "Klipp…"
+
+msgid "Show in Files"
+msgstr "Visa i Filer"

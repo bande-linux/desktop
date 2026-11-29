@@ -249,7 +249,8 @@ impl Recordings {
         if let Some(known) = known.as_ref().filter(|(known, _)| *known == path) {
             return Ok(known.clone());
         }
-        let home = std::env::home_dir().ok_or_else(|| Refusal::unavailable("no home folder"))?;
+        let home = std::env::home_dir()
+            .ok_or_else(|| Refusal::unavailable(tr!("There is no home folder")))?;
         let below = path.strip_prefix(&home).map_err(|_| {
             Refusal::unavailable(tr!("The recordings folder is outside the home folder"))
         })?;
@@ -334,6 +335,9 @@ impl Find<Recordings> for FindRecordings {
     type Thing = Recording;
 
     fn find(self, owner: &Recordings, limits: &Limits) -> Result<Found<Recording>, Refusal> {
+        if !folder().is_dir() {
+            return Ok(Found::new(Vec::new()));
+        }
         let (path, folder) = owner.reached(limits)?;
         let words: Vec<String> = self
             .text
@@ -386,6 +390,7 @@ impl Perform<Recordings> for StartRecording {
     type Output = Recording;
 
     fn prepare(self, owner: &Recordings, limits: &Limits) -> Result<Plan<Starting>, Refusal> {
+        fs::create_dir_all(folder()).map_err(failed)?;
         owner.reached(limits)?;
         let name = self.name.map(|name| name.0.trim().to_owned());
         if name.as_deref().is_some_and(|name| !usable_name(name)) {
@@ -655,7 +660,11 @@ impl Perform<Recordings> for CreateExport {
             None => (owner.reached(limits)?.1, true),
         };
         let client = Client::passing(&owner.connection, limits)?;
-        let (_, caused) = client.open_files(&owner.manifests, &[within.clone()], Access::Folder)?;
+        let (_, caused) = client.open_files(
+            &owner.manifests,
+            std::slice::from_ref(&within),
+            Access::Folder,
+        )?;
         let mut effects: Vec<Effect> = caused
             .into_iter()
             .filter(|effect| matches!(effect, Effect::Change | Effect::Send))
@@ -707,13 +716,13 @@ impl Perform<Recordings> for CreateExport {
         let client = Client::passing(&owner.connection, &exporting.limits)?;
         let (mut opened, _) = Client::new(&owner.connection).open_files(
             &owner.manifests,
-            &[exporting.file.clone()],
+            std::slice::from_ref(&exporting.file),
             Access::Read,
         )?;
         let source = opened.pop().ok_or_else(gone)?;
         let (mut folders, _) = client.open_files(
             &owner.manifests,
-            &[exporting.within.clone()],
+            std::slice::from_ref(&exporting.within),
             Access::Folder,
         )?;
         let place = folders.pop().ok_or_else(gone)?;
@@ -766,7 +775,11 @@ impl Perform<Recordings> for CreateExport {
         if exporting.into_recordings {
             let format = exporting.format;
             let listed = Client::new(&owner.connection)
-                .open_files(&owner.manifests, &[reference.clone()], Access::Read)
+                .open_files(
+                    &owner.manifests,
+                    std::slice::from_ref(&reference),
+                    Access::Read,
+                )
                 .and_then(|(mut opened, _)| opened.pop().ok_or_else(gone))
                 .and_then(|opened| {
                     let path = folder().join(opened.name);

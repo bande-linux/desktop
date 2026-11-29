@@ -2467,6 +2467,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-sync"
+version = "0.2.0"
+dependencies = [
+ "bande-datetime",
+ "bande-fs",
+ "bande-l10n",
+ "bande-watch",
+ "data-encoding",
+ "jiff",
+ "libc",
+ "rusqlite",
+ "rustix 1.1.6",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
@@ -2485,24 +2503,6 @@ dependencies = [
  "bande-test-intents",
  "tracing",
  "zbus",
-]
-
-[[package]]
-name = "bande-sync"
-version = "0.2.0"
-dependencies = [
- "bande-datetime",
- "bande-fs",
- "bande-l10n",
- "bande-watch",
- "data-encoding",
- "jiff",
- "libc",
- "rusqlite",
- "rustix 1.1.6",
- "sha2 0.11.1",
- "tempfile",
- "tracing",
 ]
 
 [[package]]

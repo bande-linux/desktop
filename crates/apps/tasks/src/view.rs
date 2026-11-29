@@ -1187,13 +1187,16 @@ impl TasksView {
                 notes.clone_into(&mut todo.description);
             }
             if let Some(due) = &due {
-                let mut alerts = todo.alerts_before();
                 let timed = |due: &Option<Moment>| due.as_ref().is_some_and(|it| !it.is_date());
-                if alerts.is_empty() && timed(due) && !timed(&todo.due) {
-                    alerts.push(Duration::minutes(0));
-                }
+                let alert_when_due =
+                    todo.alerts_before().is_empty() && timed(due) && !timed(&todo.due);
+                let from_due = todo.alerts_from_due();
                 todo.due.clone_from(due);
-                todo.set_alerts(&alerts);
+                if alert_when_due {
+                    todo.set_alerts(&[Duration::minutes(0)]);
+                } else if todo.alerts_from_due() != from_due {
+                    todo.anchor_alerts();
+                }
             }
         });
         if due.is_none() && (has(Field::Due) || has(Field::Time)) {

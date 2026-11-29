@@ -174,6 +174,7 @@ impl Given {
             && timed(self.due.as_ref())
             && !timed(todo.due.as_ref())
             && todo.alerts_before().is_empty();
+        let from_due = todo.alerts_from_due();
         if let Some(due) = &self.due {
             todo.due = Some(due.clone());
         }
@@ -192,8 +193,10 @@ impl Given {
         if let Some(url) = &self.url {
             url.clone_into(&mut todo.url);
         }
-        if let Some(alerts) = &self.alerts {
-            todo.set_alerts(alerts);
+        match &self.alerts {
+            Some(alerts) => todo.set_alerts(alerts),
+            None if todo.alerts_from_due() != from_due => todo.anchor_alerts(),
+            None => {}
         }
         if alert_when_due {
             todo.set_alerts(&[Duration::minutes(0)]);

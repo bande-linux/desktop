@@ -266,18 +266,29 @@ impl Todo {
 
     /// Alerts `before` it is due (or starts, when it has no due time).
     pub fn set_alerts(&mut self, before: &[Duration]) {
-        let from_end = self.due.is_some() || self.start.is_none();
         self.alarms.retain(|alarm| !alarm.is_shown());
         self.alarms.extend(before.iter().map(|before| {
-            let mut alarm = Alarm::before(Duration {
+            Alarm::before(Duration {
                 negative: before.total_seconds() != 0,
                 ..*before
-            });
+            })
+        }));
+        self.anchor_alerts();
+    }
+
+    /// Whether its alerts count from when it is due, as they do unless it only has a start.
+    pub fn alerts_from_due(&self) -> bool {
+        self.due.is_some() || self.start.is_none()
+    }
+
+    /// Counts its alerts from when it is due, or from its start when it has no due time.
+    pub fn anchor_alerts(&mut self) {
+        let from_end = self.alerts_from_due();
+        for alarm in self.alarms.iter_mut().filter(|alarm| alarm.is_shown()) {
             if let Trigger::Relative { from_end: end, .. } = &mut alarm.trigger {
                 *end = from_end;
             }
-            alarm
-        }));
+        }
     }
 
     /// When each of its alerts is due.

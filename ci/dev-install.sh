@@ -174,7 +174,8 @@ restart() {
     if has "${restarted[*]}" "$scope:$unit" || ! "${systemctl[@]}" is-active --quiet "$unit"; then
         return
     fi
-    if [ "$("${systemctl[@]}" show -P Type "$unit")" = oneshot ] || { [ $scope = system ] && has "$no_start" "$unit"; }; then
+    if [ "$("${systemctl[@]}" show -P Type "$unit")" = oneshot ] || [ "$("${systemctl[@]}" show -P RefuseManualStop "$unit")" = yes ] ||
+        { [ $scope = system ] && has "$no_start" "$unit"; }; then
         notes+=("$unit uses the change from its next start")
         return
     fi

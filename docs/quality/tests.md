@@ -127,6 +127,7 @@ Paths are under `crates/`.
 | `libs/intents/src/receipts.rs` | Durability: a job cut short, also inside a character, is undone by the steps that were kept whole. |
 | `libs/app/tests/intents.rs` | An app serves its intents without a window and then opens one. |
 | `services/settings-intents/tests/settings.rs` | `bande settings set` and `bande undo` after the owner restarted; the owners' harness: killed at every step, a state folder it cannot write, another program's plan, limits, a sandboxed caller. |
+| `shell/launcher/src/view.rs` `a_preview_that_arrives_for_the_next_file_is_shown` | Regression: moving from one file to another in Search draws the second file's preview once it is loaded; it was not drawn until something else changed. |
 | `shell/launcher/tests/offers.rs` | An intent run from a row in Search, its notice and Undo. |
 | `shell/launcher/src/model.rs` `late_offers_go_below_what_is_shown` | Regression: Search never waits for owners, and late offers move nothing. |
 | `apps/settings/tests/settings.rs` | Settings: a setting found by search and changed from the keyboard is written to `config.kdl` through `org.bande.Config`, as is the one Automatic updates choice; search finds each moved setting in the pane it now lives in (Night Light's switch while its other settings are hidden), Passwords, Mouse and Trackpad are panes of their own whatever is connected. |

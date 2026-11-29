@@ -1,0 +1,62 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "NetworkManager is not running"
+msgstr "NetworkManager körs inte"
+
+msgid "That connection is not there"
+msgstr "Den anslutningen finns inte"
+
+msgid "a saved connection"
+msgstr "en sparad anslutning"
+
+msgid "a Wi-Fi network, wired connection or VPN"
+msgstr "ett Wi-Fi-nätverk, en trådbunden anslutning eller ett VPN"
+
+msgid "Connection"
+msgstr "Anslutning"
+
+msgid "This was changed by something else"
+msgstr "Det här har ändrats av något annat"
+
+msgid "Disconnects"
+msgstr "Kopplar från"
+
+msgid "Connect to {connection}"
+msgstr "Anslut till {connection}"
+
+msgid "Could not connect to {connection}: {reason}"
+msgstr "Kunde inte ansluta till {connection}: {reason}"
+
+msgid "Online"
+msgstr "Uppkoppling"
+
+msgid "This computer may go offline, and so may an agent that works over it"
+msgstr "Datorn kan bli frånkopplad, och det kan en agent som arbetar via den också"
+
+msgid "Disconnect {connection}"
+msgstr "Koppla från {connection}"
+
+msgid "Find Connections"
+msgstr "Hitta anslutningar"
+
+msgid "Get Connections"
+msgstr "Hämta anslutningar"
+
+msgid "Connect"
+msgstr "Anslut"
+
+msgid "connect {connection}"
+msgstr "anslut {connection}"
+
+msgid "Disconnect"
+msgstr "Koppla från"
+
+msgid "disconnect {connection}"
+msgstr "koppla från {connection}"

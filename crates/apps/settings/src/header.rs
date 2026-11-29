@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use bande_l10n::{text, tr, trn};
-use bande_network::VpnState;
+use bande_network::ConnectionState;
 use bande_settings_panes::{Group, Pane, PaneId, Value};
 use bande_toolkit::ui::{ScrollView, Toggle, Widget};
 use bande_toolkit::{Color, Image, TextRole};
@@ -176,7 +176,7 @@ impl SettingsView {
                     network
                         .vpns
                         .iter()
-                        .filter(|vpn| vpn.state == VpnState::Connected)
+                        .filter(|vpn| vpn.state == ConnectionState::Connected)
                         .map(|vpn| tr!("VPN “{vpn}” connected", vpn = vpn.name.clone())),
                 );
                 (!parts.is_empty()).then(|| parts.join(" · "))

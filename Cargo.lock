@@ -1374,6 +1374,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-network"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-network",
+ "sha2 0.11.1",
+ "tracing",
+]
+
+[[package]]
 name = "bande-intents-session"
 version = "0.2.0"
 dependencies = [
@@ -2320,6 +2332,7 @@ dependencies = [
  "bande-intents",
  "bande-intents-lookup",
  "bande-intents-media",
+ "bande-intents-network",
  "bande-intents-session",
  "bande-log",
  "bande-test-bus",

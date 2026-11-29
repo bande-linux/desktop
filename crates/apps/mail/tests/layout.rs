@@ -140,7 +140,7 @@ fn every_pane_keeps_clear_of_the_window_buttons_and_the_list_acts_by_swipe_and_k
 
     view.scene(1280, 800);
     let empty = list(&view).description().unwrap_or_default().to_owned();
-    assert!(empty.starts_with("Inbox is empty"), "{empty}");
+    assert!(empty.starts_with("No Messages"), "{empty}");
     let edge = Point::new(list(&view).bounds().unwrap().x1 as f32, 400.0);
     let moved = Point::new(edge.x + 40.0, edge.y);
     view.handle(&Event::PointerDown(Pointer::at(edge)));

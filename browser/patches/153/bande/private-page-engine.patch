@@ -1,11 +1,21 @@
-Description: Name no search engine on the private window's page until one is picked
+Description: Name no search engine on the private window's page until one is picked, and hand what is typed there to the address bar without one
 Author: Mikael Hug <mikaelhug@gmail.com>
 Forwarded: not-needed
-Last-Update: 2026-11-25
+Last-Update: 2026-11-29
 
 --- a/browser/actors/ContentSearchParent.sys.mjs
 +++ b/browser/actors/ContentSearchParent.sys.mjs
-@@ -639,10 +639,12 @@
+@@ -509,6 +509,9 @@
+     let searchEngine = inPrivateBrowsing
+       ? lazy.SearchService.defaultPrivateEngine
+       : lazy.SearchService.defaultEngine;
++    if (!Services.prefs.getBoolPref("keyword.enabled")) {
++      searchEngine = null;
++    }
+     let isFirstChange = true;
+ 
+     // It's possible that this is a handoff from about:home / about:newtab,
+@@ -639,10 +642,12 @@
      let engine = usePrivate
        ? await lazy.SearchService.getDefaultPrivate()
        : await lazy.SearchService.getDefault();
@@ -21,16 +31,18 @@ Last-Update: 2026-11-25
  
 --- a/browser/components/search/content/contentSearchHandoffUI.mjs
 +++ b/browser/components/search/content/contentSearchHandoffUI.mjs
-@@ -121,6 +121,9 @@
-           ? "about-private-browsing-search-placeholder"
-           : "newtab-search-box-text"
-       );
-+    } else if (engine.picked === false) {
+@@ -108,7 +108,10 @@
+     if (!fakeButton || !fakeInput) {
+       return;
+     }
+-    if (!engine || this._shouldHandOffToSearchMode) {
++    if (engine?.picked === false) {
 +      document.l10n.setAttributes(fakeButton, "bande-private-address-button");
 +      document.l10n.setAttributes(fakeInput, "bande-private-address");
-     } else if (!engine.isConfigEngine) {
++    } else if (!engine || this._shouldHandOffToSearchMode) {
        document.l10n.setAttributes(
          fakeButton,
+         this._isAboutPrivateBrowsing
 --- a/browser/components/privatebrowsing/content/aboutPrivateBrowsing.html
 +++ b/browser/components/privatebrowsing/content/aboutPrivateBrowsing.html
 @@ -27,6 +27,7 @@

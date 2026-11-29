@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, WindowId};
 use bande_app_menu::{Entry, edit_submenu};
 use bande_datetime::ClockChanges;
+use bande_datetime::timedate::zone_changes;
 use bande_dav::offer::Offer;
 use bande_dav::{Error, Lock, Service, new_uid};
 use bande_dav_sheet::problem;
@@ -25,6 +26,7 @@ use bande_tasks::view::{
 };
 use bande_tasks::worker::{Job, Reply, Worker};
 use bande_toolkit::Appearance;
+use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use zbus::blocking::Connection;
 
@@ -53,6 +55,7 @@ struct Tasks {
     _lock: Lock,
     names: Option<Names>,
     online: Inbox<bool>,
+    zone: Inbox<String>,
     notices: Notices,
     wake: ClockChanges,
     syncing: bool,
@@ -67,16 +70,28 @@ fn follow_network(outbox: &Outbox<bool>) -> Result<(), bande_network::Error> {
     bande_network::follow_online(&Connection::system()?, |online| outbox.send(online))
 }
 
-fn follow_online(outbox: Outbox<bool>) {
+fn follow_zone(outbox: &Outbox<String>) -> zbus::Result<()> {
+    for zone in zone_changes(&Connection::system()?)? {
+        if !outbox.send(zone) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn follow<E: std::fmt::Display>(
+    what: &'static str,
+    work: impl FnOnce() -> Result<(), E> + Send + 'static,
+) {
     let spawned = std::thread::Builder::new()
-        .name("online".to_owned())
+        .name(what.to_owned())
         .spawn(move || {
-            if let Err(error) = follow_network(&outbox) {
-                tracing::debug!("cannot follow the network: {error}");
+            if let Err(error) = work() {
+                tracing::debug!("cannot follow the {what}: {error}");
             }
         });
     if let Err(error) = spawned {
-        tracing::warn!("cannot follow the network: {error}");
+        tracing::warn!("cannot follow the {what}: {error}");
     }
 }
 
@@ -442,7 +457,11 @@ impl Program for Tasks {
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let replies = Inbox::new()?;
         let online = Inbox::new()?;
-        follow_online(online.outbox());
+        let network = online.outbox();
+        follow("network", move || follow_network(&network));
+        let zone = Inbox::new()?;
+        let zones = zone.outbox();
+        follow("time zone", move || follow_zone(&zones));
         let outbox = replies.outbox();
         let service = KEEPER.lend(move |reply| {
             outbox.send(reply);
@@ -462,6 +481,7 @@ impl Program for Tasks {
             _lock: service.lock,
             names,
             online,
+            zone,
             notices: Notices::start()?,
             wake: ClockChanges::new()?,
             syncing: service.syncing,
@@ -579,6 +599,7 @@ impl Program for Tasks {
             self.replies.fd(),
             self.online.fd(),
             self.notices.fd(),
+            self.zone.fd(),
             self.wake.as_fd(),
         ]
     }
@@ -607,6 +628,15 @@ impl Program for Tasks {
                     if let Some(view) = self.view(cx) {
                         view.select_held(&held);
                     }
+                }
+            }
+            3 => {
+                if let Some(name) = self.zone.drain().last()
+                    && let Some(view) = self.view(cx)
+                {
+                    view.set_zone(
+                        TimeZone::get(name).unwrap_or_else(|_| bande_datetime::local_zone()),
+                    );
                 }
             }
             _ => {

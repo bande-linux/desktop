@@ -415,7 +415,8 @@ impl TasksView {
             UNDO => !self.history.is_empty(),
             RENAME_LIST => list.is_some_and(|list| !self.library.lists[list].info.read_only),
             DELETE_LIST => list.is_some_and(|list| {
-                self.library.lists.len() > 1 && !self.library.lists[list].info.read_only
+                let info = &self.library.lists[list].info;
+                (self.library.lists.len() > 1 || info.gone) && !info.read_only
             }),
             REMOVE_ACCOUNT => {
                 list.is_some_and(|list| self.library.lists[list].info.account != LOCAL_ACCOUNT)
@@ -854,6 +855,12 @@ impl TasksView {
         }
     }
 
+    /// Shows the tasks in `zone`, the system's time zone now.
+    pub fn set_zone(&mut self, zone: TimeZone) {
+        self.zone = zone;
+        self.refresh();
+    }
+
     /// Shows the lists and the selected task again, after a change.
     pub fn refresh(&mut self) {
         self.seen = self.library.revision();
@@ -1146,7 +1153,7 @@ impl TasksView {
         if day.trim().is_empty() {
             return Ok(None);
         }
-        let today = Zoned::now().date();
+        let today = Zoned::now().with_time_zone(self.zone.clone()).date();
         let Some(day) = self.formats.parse_date(&day) else {
             return Err(tr!(
                 "Enter the day it is due, such as {day}.",
@@ -1211,7 +1218,8 @@ impl TasksView {
             if let Some(due) = &due {
                 let timed = |due: &Option<Moment>| due.as_ref().is_some_and(|it| !it.is_date());
                 let alert_when_due = !todo.has_alerts() && timed(due) && !timed(&todo.due);
-                let untimed = timed(&todo.due) && !timed(due);
+                let untimed =
+                    (timed(&todo.due) && !timed(due)) || (todo.due.is_some() && due.is_none());
                 let from_due = todo.alerts_from_due();
                 todo.due.clone_from(due);
                 if alert_when_due {
@@ -1378,17 +1386,20 @@ impl TasksView {
                 .map(|(found, task)| (found.list, task.todo.uid.clone())),
             false => None,
         };
-        let writable = |list: &usize| !self.library.lists[*list].info.read_only;
+        let takes_tasks = |list: &usize| {
+            let info = &self.library.lists[*list].info;
+            !info.read_only && !info.gone
+        };
         let list = under
             .as_ref()
             .map(|(list, _)| *list)
-            .or_else(|| self.current_list().filter(writable))
+            .or_else(|| self.current_list().filter(takes_tasks))
             .or_else(|| {
                 self.selected_task()
                     .map(|(found, _)| found.list)
-                    .filter(writable)
+                    .filter(takes_tasks)
             })
-            .or_else(|| (0..self.library.lists.len()).find(writable));
+            .or_else(|| (0..self.library.lists.len()).find(takes_tasks));
         let Some(list) = list else {
             return;
         };
@@ -1665,7 +1676,7 @@ impl TasksView {
                 .library
                 .lists
                 .get(list)
-                .is_none_or(|it| it.info.read_only)
+                .is_none_or(|it| it.info.read_only || it.info.gone)
         {
             self.refresh();
             return;

@@ -284,6 +284,7 @@ fn in_list(
             let usable = |local: bool| {
                 library.lists.iter().position(|list| {
                     !list.info.read_only
+                        && !list.info.gone
                         && covers(limits, &list.info)
                         && (!local || list.info.account == LOCAL_ACCOUNT)
                 })
@@ -292,7 +293,7 @@ fn in_list(
         }
     };
     let info = &library.lists[index].info;
-    match info.read_only {
+    match info.read_only || info.gone {
         true => Err(read_only(library, info)),
         false => Ok(index),
     }
@@ -482,10 +483,11 @@ impl Perform<Tasks> for Update {
             let found = task_at(library, &names, &self.task, &limits)?;
             writable(library, found)?;
             let to = match &self.list {
-                Some(list) => Some(in_list(library, Some(list), &limits)?),
-                None => None,
-            }
-            .filter(|to| *to != found.list);
+                Some(list) if list_of(library, list, &limits)? != found.list => {
+                    Some(in_list(library, Some(list), &limits)?)
+                }
+                _ => None,
+            };
             let parent = parent_uid(
                 library,
                 &names,

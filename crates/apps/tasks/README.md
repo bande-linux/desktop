@@ -21,9 +21,9 @@ and in sync. Packaged as `bande-tasks`.
   `If-Match`. An edit that meets a task changed elsewhere is kept as a second task beside the
   server's version. A resource with an event as well as a to-do is Calendar's and read-only here;
   one with only an event is kept by its address alone. A list removed elsewhere that still holds
-  tasks typed here and not sent stays on this computer, marked as no longer on the server, until
-  its tasks are moved to another list or the list is deleted; once it holds nothing unsent, the
-  next sync removes it.
+  tasks typed here and not sent stays on this computer, marked as no longer on the server and
+  taking no new tasks, until its tasks are moved to another list or the list is deleted; once it
+  holds nothing unsent, the next sync removes it, and if the server has it again, it is read anew.
 - **To-dos.** `VTODO` (RFC 5545) with summary, notes, link, due and start (a day or a time in a
   zone), status and completion, priority, repeats (`RRULE`, expanded by `bande-icalendar`),
   alerts (`VALARM` before it is due) and subtasks (`RELATED-TO`); every property and component

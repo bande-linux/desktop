@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
@@ -106,12 +107,18 @@ fn send_list(client: &Client, list: &TaskList) -> Result<(), Error> {
 fn run(job: Job, passwords: &mut Passwords, reply: &dyn Fn(Reply)) {
     match job {
         Job::Sync { homes, lists } => {
+            let mut listed = HashMap::new();
             for (at, home) in homes {
                 match client(passwords, &at).calendars(&home) {
-                    Ok(lists) => reply(Reply::Lists {
-                        account: at.account,
-                        lists,
-                    }),
+                    Ok(lists) => {
+                        let urls: Vec<String> =
+                            lists.iter().map(|found| found.url.clone()).collect();
+                        listed.insert(at.account.clone(), urls);
+                        reply(Reply::Lists {
+                            account: at.account,
+                            lists,
+                        });
+                    }
                     Err(error) => reply(Reply::Failed {
                         account: at.account,
                         error,
@@ -119,6 +126,14 @@ fn run(job: Job, passwords: &mut Passwords, reply: &dyn Fn(Reply)) {
                 }
             }
             for (at, list) in lists {
+                let info = &list.info;
+                let gone = info.unsent != Some(Unsent::Make)
+                    && listed
+                        .get(&at.account)
+                        .is_some_and(|urls| !urls.iter().any(|url| info.url.as_ref() == Some(url)));
+                if gone {
+                    continue;
+                }
                 let client = client(passwords, &at);
                 if let Some(unsent) = list.info.unsent {
                     match send_list(&client, &list) {

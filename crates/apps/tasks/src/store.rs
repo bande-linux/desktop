@@ -442,6 +442,9 @@ impl Library {
                         kept.unsent = Some(Unsent::Rename);
                     }
                     let back = std::mem::take(&mut kept.gone);
+                    if back {
+                        (kept.ctag, kept.sync_token) = (None, None);
+                    }
                     let changed = made
                         || back
                         || (kept.read_only, kept.shared) != (info.read_only, info.shared)
@@ -466,7 +469,6 @@ impl Library {
         added
     }
 
-    /// Forgets the lists their server no longer has once they keep nothing unsent.
     fn forget_gone(&mut self) {
         for index in (0..self.lists.len()).rev() {
             let list = &self.lists[index];

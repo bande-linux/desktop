@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use bande_bus::portal_settings::APPEARANCE;
 use bande_compositor::{Compositor, Snapshot};
 use bande_notify::client::{Request, notify};
 use bande_notify::{NotificationServer, Urgency};
@@ -35,7 +36,7 @@ impl Portal {
         self.0.store(true, Ordering::SeqCst);
         let motion = OwnedValue::from(REDUCE_MOTION);
         HashMap::from([(
-            "org.freedesktop.appearance".to_owned(),
+            APPEARANCE.to_owned(),
             HashMap::from([("reduced-motion".to_owned(), motion)]),
         )])
     }
@@ -99,6 +100,14 @@ fn shows_wallpaper(shown: &Snapshot) -> bool {
 
 fn leftmost_change(before: &Snapshot, after: &Snapshot) -> Option<i32> {
     (0..WIDTH).find(|&x| (0..HEIGHT - BAR).any(|y| pixel(before, (x, y)) != pixel(after, (x, y))))
+}
+
+fn assert_in_column(empty: &Snapshot, shown: &Snapshot, column: i32) {
+    let stray = leftmost_change(empty, shown).filter(|x| *x < column - SLACK);
+    assert!(
+        stray.is_none(),
+        "a frame showed the banners at x = {stray:?}"
+    );
 }
 
 fn write_config() {
@@ -168,16 +177,19 @@ fn banners_keep_their_place_while_notifications_open_and_close() {
         };
         notify(&app, &request).expect("Notify");
         let banner = session.until("a banner", |shown| {
+            if let Some(column) = column {
+                assert_in_column(&empty, shown, column);
+            }
             leftmost_change(&before, shown).is_some()
         });
-        let column = *column.get_or_insert_with(|| leftmost_change(&empty, &banner).unwrap());
+        let column = *column.get_or_insert_with(|| {
+            let first = leftmost_change(&empty, &banner).unwrap();
+            assert!(first > WIDTH / 2, "the first banner showed at x = {first}");
+            first
+        });
         let center = (column + CENTER_INSET, CENTER_INSET);
         let placed = |shown: &Snapshot| {
-            let stray = leftmost_change(&empty, shown).filter(|x| *x < column - SLACK);
-            assert!(
-                stray.is_none(),
-                "a frame showed the banners at x = {stray:?}"
-            );
+            assert_in_column(&empty, shown, column);
             pixel(shown, center) != pixel(&empty, center)
         };
         chord(&mut session.server, &[KEY_LEFTMETA, KEY_N]);

@@ -153,8 +153,8 @@ Last-Update: 2026-11-29
      updateZoomUI(gBrowser.selectedBrowser);
    },
  
-+  _onPageViewShow() {
-+    updateZoomUI(gBrowser.selectedBrowser);
++  _onPageViewShow(event) {
++    event.detail.addBlocker(updateZoomUI(gBrowser.selectedBrowser));
 +  },
 +
    _onHelpViewShow() {

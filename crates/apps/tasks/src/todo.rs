@@ -90,9 +90,9 @@ impl Status {
     }
 }
 
-/// A time on the day a task is due (or today) that its alerts, up to `before` it, can still
-/// reach: nine in the morning, else the first full hour they can, else nine as the person chose
-/// a day they cannot reach.
+/// A time that its alerts, up to `before` it, can still reach: on the day a task is due, nine in
+/// the morning, else the first full hour they can, else nine as the person chose a day they
+/// cannot reach; for a task due on no day, nine today, else the first full hour they can.
 pub fn alert_due(due: Option<&Moment>, before: &[Duration], now: &Zoned) -> Option<Moment> {
     let longest = before
         .iter()
@@ -112,7 +112,7 @@ pub fn alert_due(due: Option<&Moment>, before: &[Duration], now: &Zoned) -> Opti
         .ok()?
         .checked_add(Span::new().hours(1))
         .ok()?;
-    let at = match (morning > earliest, next_hour.date() == day) {
+    let at = match (morning > earliest, due.is_none() || next_hour.date() == day) {
         (true, _) | (false, false) => morning,
         (false, true) => next_hour,
     };
@@ -262,6 +262,11 @@ impl Todo {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Whether it has alerts that tell the person here, of any kind.
+    pub fn has_alerts(&self) -> bool {
+        self.alarms.iter().any(Alarm::is_shown)
     }
 
     /// Alerts `before` it is due (or starts, when it has no due time).

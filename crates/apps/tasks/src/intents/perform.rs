@@ -156,7 +156,7 @@ impl Given {
             (None, Some(starts)) => (starts, &mut self.starts),
             (None, None) => return,
         };
-        if !from.is_date() {
+        if !from.is_date() || (self.alerts.is_none() && counted.is_none()) {
             return;
         }
         let now = Zoned::now().with_time_zone(bande_datetime::local_zone());
@@ -173,7 +173,7 @@ impl Given {
         let alert_when_due = self.alerts.is_none()
             && timed(self.due.as_ref())
             && !timed(todo.due.as_ref())
-            && todo.alerts_before().is_empty();
+            && !todo.has_alerts();
         let from_due = todo.alerts_from_due();
         if let Some(due) = &self.due {
             todo.due = Some(due.clone());

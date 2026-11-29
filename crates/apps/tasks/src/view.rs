@@ -902,7 +902,7 @@ impl TasksView {
         let due = todo.due.as_ref().map(|due| due.to_zoned(&self.zone));
         let before = todo.alerts_before();
         let alert = match before.as_slice() {
-            [] => Some(0),
+            [] if !todo.has_alerts() => Some(0),
             [one] => ALERTS
                 .iter()
                 .position(|minutes| *minutes == Some(one.total_seconds() / 60)),
@@ -1188,8 +1188,7 @@ impl TasksView {
             }
             if let Some(due) = &due {
                 let timed = |due: &Option<Moment>| due.as_ref().is_some_and(|it| !it.is_date());
-                let alert_when_due =
-                    todo.alerts_before().is_empty() && timed(due) && !timed(&todo.due);
+                let alert_when_due = !todo.has_alerts() && timed(due) && !timed(&todo.due);
                 let from_due = todo.alerts_from_due();
                 todo.due.clone_from(due);
                 if alert_when_due {

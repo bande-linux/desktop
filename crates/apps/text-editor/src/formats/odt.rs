@@ -16,6 +16,19 @@ const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
+const UNREAD_MARKS: [(&str, &str); 10] = [
+    (TEXT, "note"),
+    (TEXT, "tracked-changes"),
+    (OFFICE, "annotation"),
+    (TEXT, "table-of-content"),
+    (TEXT, "alphabetical-index"),
+    (TEXT, "illustration-index"),
+    (TEXT, "table-index"),
+    (TEXT, "object-index"),
+    (TEXT, "user-index"),
+    (TEXT, "bibliography"),
+];
 const BASE_POINTS: f32 = 12.0;
 const BASE_SIZE: f32 = 14.0;
 const MIMETYPE: &str = "application/vnd.oasis.opendocument.text";
@@ -130,6 +143,7 @@ impl Reader {
 
     fn inline(&mut self, node: Node<'_, '_>, attributes: &TextAttributes, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children() {
@@ -188,6 +202,7 @@ impl Reader {
 
     fn block(&mut self, node: Node<'_, '_>, list: Option<(&[ListMarker], u8)>, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children().filter(Node::is_element) {
@@ -257,7 +272,11 @@ impl Reader {
                 "frame" => {
                     self.lossy = true;
                 }
-                _ => {}
+                _ => {
+                    self.lossy |= child.descendants().any(|node| {
+                        node.has_tag_name((TEXT, "p")) || node.has_tag_name((TEXT, "h"))
+                    })
+                }
             }
         }
     }
@@ -280,15 +299,32 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
         styles,
         lossy: false,
     };
-    if let Some(text) = document
+    match document
         .descendants()
         .find(|node| node.has_tag_name((OFFICE, "text")))
     {
-        reader.block(text, None, 0);
+        Some(text) => reader.block(text, None, 0),
+        None => reader.lossy = true,
     }
+    let unread_parts = archive.file_names().any(|name| {
+        name.map_or(true, |name| {
+            name.starts_with("Pictures/") || name.starts_with("Object")
+        })
+    });
+    let unread_marks = document.descendants().any(|node| {
+        node.tag_name().namespace() == Some(DRAW)
+            || UNREAD_MARKS
+                .iter()
+                .any(|&(namespace, name)| node.has_tag_name((namespace, name)))
+    }) || (!shared.is_empty()
+        && Document::parse_with_options(&shared, super::options()).map_or(true, |parsed| {
+            parsed.descendants().any(|node| {
+                node.has_tag_name((STYLE, "header")) || node.has_tag_name((STYLE, "footer"))
+            })
+        }));
     Ok(Opened {
         rich: reader.builder.finish(),
-        lossy: reader.lossy,
+        lossy: reader.lossy || unread_parts || unread_marks,
     })
 }
 

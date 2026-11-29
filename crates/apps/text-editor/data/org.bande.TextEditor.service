@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.bande.TextEditor
+Exec=/usr/bin/bande-text-editor --intents

@@ -31,7 +31,7 @@ msgstr "iCalendar"
 msgid "Import Events"
 msgstr "Importera händelser"
 
-msgid "Cannot export {file}: {error}"
+msgid "Can’t export {file}: {error}"
 msgstr "Det gick inte att exportera {file}: {error}"
 
 msgid "System Time Zone"

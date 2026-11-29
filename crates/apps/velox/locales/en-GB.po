@@ -10,8 +10,8 @@ msgstr ""
 msgid "Virtualization is not ready."
 msgstr "Virtualisation is not ready."
 
-msgid "Cannot install virtualization"
-msgstr "Cannot install virtualisation"
+msgid "Can’t install virtualization"
+msgstr "Can’t install virtualisation"
 
 msgid "Install virtualization to continue"
 msgstr "Install virtualisation to continue"

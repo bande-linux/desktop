@@ -54,7 +54,7 @@ impl Refusal {
             Self::AccountExpired => {
                 tr!("This account has expired. Ask your administrator to renew it.")
             }
-            Self::Denied => tr!("This account cannot sign in here."),
+            Self::Denied => tr!("This account can’t sign in here."),
             Self::TooManyAttempts => tr!("Too many attempts. Wait a moment and try again."),
             Self::Unavailable => tr!("Signing in is not available right now."),
         }

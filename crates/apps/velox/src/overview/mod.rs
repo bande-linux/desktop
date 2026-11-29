@@ -444,7 +444,7 @@ impl Pane for Overview {
         };
         match result {
             Ok(reclaimed) => tell(ui, &tr!("Reclaimed {size}", size = size(*reclaimed)), ""),
-            Err(message) => tell(ui, &tr!("Cannot reclaim space"), message),
+            Err(message) => tell(ui, &tr!("Can’t reclaim space"), message),
         }
         true
     }

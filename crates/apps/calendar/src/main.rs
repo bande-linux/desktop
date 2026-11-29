@@ -147,7 +147,7 @@ fn choose(
                 Some((_, data)) => match bande_xdg::replace_file(&chosen, data) {
                     Ok(()) => return,
                     Err(error) => Chosen::Failed(tr!(
-                        "Cannot export {file}: {error}",
+                        "Can’t export {file}: {error}",
                         file = chosen.display().to_string(),
                         error = error.to_string()
                     )),

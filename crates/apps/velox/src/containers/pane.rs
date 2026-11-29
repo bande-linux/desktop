@@ -408,9 +408,9 @@ impl Containers {
                 drop(model);
                 if let Some(message) = failure {
                     let title = match verb {
-                        Verb::Up => text!("Cannot start the project “{name}”"),
-                        Verb::Down => text!("Cannot take down the project “{name}”"),
-                        Verb::Restart => text!("Cannot restart the project “{name}”"),
+                        Verb::Up => text!("Can’t start the project “{name}”"),
+                        Verb::Down => text!("Can’t take down the project “{name}”"),
+                        Verb::Restart => text!("Can’t restart the project “{name}”"),
                     };
                     alert(
                         ui,
@@ -961,13 +961,13 @@ impl Containers {
 
 fn failure_title(action: Action, name: &str) -> String {
     let key = match action {
-        Action::Start => text!("Cannot start “{name}”"),
-        Action::Stop => text!("Cannot stop “{name}”"),
-        Action::Restart => text!("Cannot restart “{name}”"),
-        Action::Pause => text!("Cannot pause “{name}”"),
-        Action::Resume => text!("Cannot resume “{name}”"),
-        Action::Kill => text!("Cannot kill “{name}”"),
-        Action::Remove => text!("Cannot delete “{name}”"),
+        Action::Start => text!("Can’t start “{name}”"),
+        Action::Stop => text!("Can’t stop “{name}”"),
+        Action::Restart => text!("Can’t restart “{name}”"),
+        Action::Pause => text!("Can’t pause “{name}”"),
+        Action::Resume => text!("Can’t resume “{name}”"),
+        Action::Kill => text!("Can’t kill “{name}”"),
+        Action::Remove => text!("Can’t delete “{name}”"),
     };
     key.tr_args(&[("name", &name.to_owned() as &dyn std::fmt::Display)])
 }

@@ -24,7 +24,7 @@ fn toggles() -> Vec<FormLine> {
         Ok(found) => found,
         Err(error) => {
             let message = tr!(
-                "The accounts cannot be read: {error}",
+                "The accounts can’t be read: {error}",
                 error = error.to_string()
             );
             lines.push(FormLine::Wide(Box::new(Label::new(&message).secondary())));

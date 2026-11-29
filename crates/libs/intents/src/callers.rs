@@ -19,7 +19,7 @@ pub(crate) struct Callers(Mutex<HashMap<String, String>>);
 fn refused() -> Refusal {
     Refusal::new(
         Reason::AccessDenied,
-        tr!("A program in a sandbox cannot do this"),
+        tr!("A program in a sandbox can’t do this"),
     )
 }
 
@@ -82,7 +82,7 @@ impl Callers {
         }
         Err(Refusal::new(
             Reason::AccessDenied,
-            tr!("This program cannot act for an agent"),
+            tr!("This program can’t act for an agent"),
         ))
     }
 }

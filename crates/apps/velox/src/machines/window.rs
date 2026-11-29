@@ -681,7 +681,7 @@ impl MachineWindow {
         }
         let message = match (&self.failure, &self.session) {
             (Some(reason), _) if !reason.is_empty() => {
-                tr!("Cannot show the display: {reason}", reason = reason.clone())
+                tr!("Can’t show the display: {reason}", reason = reason.clone())
             }
             (Some(_), _) => tr!("The machine has no picture to show."),
             (None, Some(console)) if console.has_closed_picture() => {

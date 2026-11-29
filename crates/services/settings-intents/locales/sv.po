@@ -61,5 +61,5 @@ msgstr "Sida"
 msgid "Settings is not installed"
 msgstr "Inställningar är inte installerat"
 
-msgid "The earlier value cannot be read"
+msgid "The earlier value can’t be read"
 msgstr "Det tidigare värdet kan inte läsas"

@@ -409,7 +409,7 @@ impl NotesView {
         self.seen = self.revision();
         let banner = match locked {
             true => tr!(
-                "This note has pictures or attachments that Notes cannot show. Editing it here keeps only its text."
+                "This note has pictures or attachments that Notes can’t show. Editing it here keeps only its text."
             ),
             false => String::new(),
         };

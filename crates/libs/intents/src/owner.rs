@@ -849,13 +849,13 @@ impl Shared {
         if unkept {
             if limits.agent().is_some() {
                 return Err(Refusal::unavailable(tr!(
-                    "Undo cannot be kept now, so this is not done"
+                    "Undo can’t be kept now, so this is not done"
                 )));
             }
             ready.rows.push(Row::new(
                 RowKind::Loss,
                 tr!("Undo"),
-                tr!("This cannot be undone: there is no room to keep it"),
+                tr!("This can’t be undone: there is no room to keep it"),
             ));
         }
         self.hold(Held {

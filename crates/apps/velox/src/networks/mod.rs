@@ -338,9 +338,9 @@ impl Pane for Networks {
     fn finished(&mut self, ui: &mut Ui, task: &Task, result: &Result<u64, String>) -> bool {
         let title = match (task, result) {
             (Task::CreateNetwork(name, _), Err(_)) => {
-                tr!("Cannot create “{name}”", name = name.clone())
+                tr!("Can’t create “{name}”", name = name.clone())
             }
-            (Task::RemoveNetworks(_), Err(_)) => tr!("Cannot remove every network"),
+            (Task::RemoveNetworks(_), Err(_)) => tr!("Can’t remove every network"),
             _ => return false,
         };
         if let Err(message) = result {

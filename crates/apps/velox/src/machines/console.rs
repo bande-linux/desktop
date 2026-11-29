@@ -197,7 +197,7 @@ impl Console {
         }
         if !window.supports_dmabuf(dmabuf.fourcc, dmabuf.modifier) {
             return Err(tr!(
-                "this display cannot show the 3D picture; turn 3D graphics off in Settings"
+                "this display can’t show the 3D picture; turn 3D graphics off in Settings"
             ));
         }
         let Some(surface) = self.surface.as_mut() else {

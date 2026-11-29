@@ -931,7 +931,7 @@ impl SettingsView {
         let mut lines = vec![heading(text!("Rules"))];
         let rules = self.read("the rules", Store::rules);
         match &rules {
-            None => lines.push(note(text!("Mail cannot read its rules."))),
+            None => lines.push(note(text!("Mail can’t read its rules."))),
             Some(rules) if rules.is_empty() => lines.push(note(text!("No rules yet."))),
             Some(_) => {}
         }

@@ -663,7 +663,7 @@ msgid_plural "Erase all {count} items in the Trash?"
 msgstr[0] "Vill du radera objektet i papperskorgen?"
 msgstr[1] "Vill du radera alla {count} objekt i papperskorgen?"
 
-msgid "This cannot be undone."
+msgid "This can’t be undone."
 msgstr "Det går inte att ångra."
 
 msgid "Empty Trash…"

@@ -85,7 +85,7 @@ msgstr "Sök"
 msgid "Accounts"
 msgstr "Konton"
 
-msgid "The accounts cannot be read: {error}"
+msgid "The accounts can’t be read: {error}"
 msgstr "Kontona kan inte läsas: {error}"
 
 msgid "Notes are kept on this computer. To keep them in a mail account as well, choose File ▸ Add Account…."
@@ -124,7 +124,7 @@ msgstr "Anteckningar ({account})"
 msgid "{account} — {status}"
 msgstr "{account} – {status}"
 
-msgid "This note has pictures or attachments that Notes cannot show. Editing it here keeps only its text."
+msgid "This note has pictures or attachments that Notes can’t show. Editing it here keeps only its text."
 msgstr "Anteckningen har bilder eller bilagor som Anteckningar inte kan visa. Om du redigerar den här behålls bara texten."
 
 msgid "No Notes"

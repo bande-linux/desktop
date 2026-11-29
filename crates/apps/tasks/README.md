@@ -32,8 +32,8 @@ and in sync. Packaged as `bande-tasks`.
   What is typed is kept a second after typing stops, when another task is chosen, and when the
   window closes or Tasks quits. Search finds titles and notes in every list.
 - **Alerts.** A task's alerts are notifications that open it; a due time given to a task without
-  alerts brings an alert at that time, which Alert ▸ None turns off; clearing the time turns off
-  the alerts that counted from it.
+  alerts brings an alert at that time, which Alert ▸ None turns off; clearing the time, or the day,
+  turns off the alerts that counted from it.
   Tasks runs in the background (`--background`, from its autostart entry) while a task waits to
   alert, and shows those it missed in the last day once. An alert a program adds while Tasks does
   not run is shown at the next start of Tasks, until a process that only serves intents can turn

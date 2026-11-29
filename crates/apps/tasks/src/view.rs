@@ -171,6 +171,16 @@ pub struct Status {
     pub failed: Vec<(String, String)>,
 }
 
+impl Status {
+    /// Keeps what went wrong with `account`, once until the next full sync.
+    pub fn fail(&mut self, account: String, problem: String) {
+        let failure = (account, problem);
+        if !self.failed.contains(&failure) {
+            self.failed.push(failure);
+        }
+    }
+}
+
 pub struct TasksView {
     ui: Ui,
     host: WidgetId,
@@ -1192,7 +1202,7 @@ impl TasksView {
             if let Some(due) = &due {
                 let timed = |due: &Option<Moment>| due.as_ref().is_some_and(|it| !it.is_date());
                 let alert_when_due = !todo.has_alerts() && timed(due) && !timed(&todo.due);
-                let untimed = timed(&todo.due) && due.as_ref().is_some_and(Moment::is_date);
+                let untimed = timed(&todo.due) && !timed(due);
                 let from_due = todo.alerts_from_due();
                 todo.due.clone_from(due);
                 if alert_when_due {
@@ -1874,6 +1884,7 @@ impl TasksView {
         };
         let info = self.library.lists[list].info.clone();
         if let (Some(url), Some(account)) = (&info.url, self.library.account(&info.account))
+            && info.unsent != Some(Unsent::Make)
             && let AccountKind::CalDav { user, .. } = &account.kind
         {
             let at = SignedIn {

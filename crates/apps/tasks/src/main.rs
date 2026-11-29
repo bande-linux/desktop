@@ -227,14 +227,14 @@ impl Tasks {
                     return;
                 };
                 for (title, status) in &synced.refused {
-                    view.status.failed.push((
+                    view.status.fail(
                         account.clone(),
                         tr!(
                             "The server did not accept “{title}” ({status}). Your change is kept on this computer and sent again at the next sync.",
                             title = title.clone(),
                             status = *status
                         ),
-                    ));
+                    );
                 }
                 let applied = apply(&mut view.library, synced);
                 view.refresh();
@@ -275,7 +275,7 @@ impl Tasks {
                     if error == Error::Unauthorized {
                         view.ask_password(&account);
                     }
-                    view.status.failed.push((account, problem(ASKER, &error)));
+                    view.status.fail(account, problem(ASKER, &error));
                     view.refresh();
                 }
             }

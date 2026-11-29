@@ -487,7 +487,9 @@ impl TaskObject {
 
     /// The first to-do of `text` that is no changed instance of a series.
     pub fn parse(text: &str) -> Option<Self> {
-        let roots = lines::parse(text).ok()?;
+        let roots = lines::parse(text)
+            .inspect_err(|error| tracing::warn!("cannot read a task: {error}"))
+            .ok()?;
         let root = roots.into_iter().find(|root| root.name == "VCALENDAR")?;
         let zones = Zones::from_calendar(&root);
         let at = root

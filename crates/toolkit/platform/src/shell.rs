@@ -52,7 +52,6 @@ struct Toplevel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppWindow {
     pub identifier: String,
-    pub app_id: String,
     pub title: String,
 }
 
@@ -115,7 +114,6 @@ impl Window {
             .filter(|toplevel| toplevel.app_id == app_id)
             .map(|toplevel| AppWindow {
                 identifier: toplevel.identifier.clone(),
-                app_id: toplevel.app_id.clone(),
                 title: toplevel.title.clone(),
             })
             .collect()

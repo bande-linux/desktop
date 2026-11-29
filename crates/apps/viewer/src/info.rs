@@ -120,7 +120,40 @@ pub fn document_rows(opened: &Opened) -> Vec<Row> {
             .iter()
             .map(|(key, value)| (detail_label(key), value.clone())),
     );
+    if !opened.fields.is_empty() {
+        rows.push((tr!("Form fields"), opened.fields.len().to_string()));
+    }
+    for signature in &opened.signatures {
+        let by = signature
+            .signer
+            .clone()
+            .filter(|signer| !signer.is_empty())
+            .unwrap_or_else(|| signature.field.clone());
+        let day = signature.when.as_deref().and_then(signing_day);
+        let shown = match day {
+            Some(day) => tr_with(text!("{name}, {day}"), &[("name", by), ("day", day)]),
+            None => by,
+        };
+        rows.push((tr!("Signed by"), shown));
+        if let Some(allowed) = signature.certifies {
+            let allows = match allowed {
+                1 => tr!("No changes"),
+                2 => tr!("Filling in forms"),
+                _ => tr!("Filling in forms and adding notes"),
+            };
+            rows.push((tr!("Certified, allowing"), allows));
+        }
+    }
     rows
+}
+
+fn signing_day(when: &str) -> Option<String> {
+    let digits = when.strip_prefix("D:").unwrap_or(when);
+    let (year, month, day) = (digits.get(0..4)?, digits.get(4..6)?, digits.get(6..8)?);
+    [year, month, day]
+        .iter()
+        .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| format!("{year}-{month}-{day}"))
 }
 
 pub struct InfoPanel {

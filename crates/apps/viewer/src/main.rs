@@ -1,18 +1,22 @@
 use std::os::fd::BorrowedFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Instant;
 
 use accesskit::TreeUpdate;
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, View, WindowId};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, View, WindowId};
 use bande_app_menu::Entry;
 use bande_inbox::Inbox;
+use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::ui::{Ui, WidgetId};
 use bande_toolkit::{Appearance, Rect, Scene, Window, WindowEvent};
+use bande_viewer::owner::{Desk, Identity, domain};
 use bande_viewer::{
-    FileView, InfoPanel, Request, Row, Saving, SidebarMode, WORKER_FLAG, Zoom, argument_path,
-    document_rows, file_rows, info_ui, picture_rows,
+    FileView, InfoPanel, PageEdit, Request, Row, Saving, SidebarMode, WORKER_FLAG, Zoom,
+    argument_path, document_rows, file_rows, info_ui, picture_rows,
 };
 
 static INFO: Info = Info {
@@ -24,6 +28,7 @@ static INFO: Info = Info {
     settings: None,
 };
 
+const PROGRAM: &str = "/usr/bin/bande-viewer";
 const WINDOW_SIZE: (u32, u32) = (900, 680);
 const INFO_SIZE: (u32, u32) = (380, 460);
 const INFO_TAG: &str = "info";
@@ -53,6 +58,14 @@ const FIND_PREVIOUS: &str = "find-previous";
 const THUMBNAILS: &str = "thumbnails";
 const CONTENTS: &str = "contents";
 const NEXT: &str = "next";
+const ROTATE_PAGE_LEFT: &str = "rotate-page-left";
+const ROTATE_PAGE_RIGHT: &str = "rotate-page-right";
+const MOVE_PAGE_UP: &str = "move-page-up";
+const MOVE_PAGE_DOWN: &str = "move-page-down";
+const DELETE_PAGE: &str = "delete-page";
+const INSERT_PAGES: &str = "insert-pages";
+const EXTRACT_PAGE: &str = "extract-page";
+const UNDO_PAGES: &str = "undo-pages";
 const PREVIOUS: &str = "previous";
 
 enum Pane {
@@ -60,9 +73,16 @@ enum Pane {
     Info(Box<Ui>, WidgetId),
 }
 
+#[derive(Clone, Copy)]
+enum PagesTo {
+    Insert(usize),
+    Extract(usize),
+}
+
 struct Viewer {
     chosen: Option<Inbox<PathBuf>>,
     copies: Option<Inbox<(WindowId, PathBuf)>>,
+    pages_to: Option<Inbox<(WindowId, PagesTo, PathBuf)>>,
     info: Option<WindowId>,
 }
 
@@ -192,6 +212,50 @@ impl Viewer {
         }
     }
 
+    fn choose_pages(&mut self, cx: &mut Cx<Self>, window: WindowId, to: PagesTo) {
+        let Some(session) = cx.session().cloned() else {
+            return;
+        };
+        let name = match cx.view(window) {
+            Some(Pane::Main(view)) => view.page_copy_name(),
+            _ => return,
+        };
+        if self.pages_to.is_none() {
+            self.pages_to = Inbox::new()
+                .inspect_err(|error| tracing::warn!("cannot open the chooser: {error}"))
+                .ok();
+        }
+        let Some(outbox) = self.pages_to.as_ref().map(Inbox::outbox) else {
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("pages".to_owned())
+            .spawn(move || {
+                let chosen = match to {
+                    PagesTo::Insert(_) => {
+                        let filter = (
+                            tr!("PDF documents"),
+                            vec![(1, "application/pdf".to_owned())],
+                        );
+                        bande_app::choose_file(&session, &tr!("Insert Pages"), Some(filter))
+                    }
+                    PagesTo::Extract(_) => {
+                        bande_app::choose_save_file(&session, &tr!("Save Page"), &name)
+                    }
+                };
+                match chosen {
+                    Ok(Some(path)) => {
+                        outbox.send((window, to, path));
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!("cannot choose a file: {error}"),
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!("cannot open the chooser: {error}");
+        }
+    }
+
     fn main_view(cx: &Cx<Self>) -> Option<&FileView> {
         match cx.view(Self::last_main(cx)?)? {
             Pane::Main(view) => Some(view),
@@ -281,6 +345,48 @@ impl Viewer {
         bande_app::show_in_files(Some(shown), vec![path]);
     }
 
+    fn reveal(
+        &mut self,
+        cx: &mut Cx<Self>,
+        path: PathBuf,
+        page: Option<usize>,
+        text: Option<String>,
+    ) {
+        let showing = cx.windows().find(|window| {
+            matches!(cx.view(*window), Some(Pane::Main(view)) if view.path() == Some(path.as_path()))
+        });
+        let window = match showing {
+            Some(window) => window,
+            None => {
+                self.open_window(cx, vec![path.clone()]);
+                match cx.windows().last() {
+                    Some(window) => window,
+                    None => return,
+                }
+            }
+        };
+        if let Some((shown, Pane::Main(view))) = cx.window(window) {
+            view.reveal(page, text);
+            shown.request_redraw();
+        }
+        cx.raise(window, None);
+    }
+
+    fn file_changed(cx: &mut Cx<Self>, identity: Identity) {
+        let windows: Vec<WindowId> = cx.windows().collect();
+        for window in windows {
+            if let Some((shown, Pane::Main(view))) = cx.window(window)
+                && view
+                    .path()
+                    .and_then(|path| std::fs::metadata(path).ok())
+                    .is_some_and(|metadata| (metadata.dev(), metadata.ino()) == identity)
+            {
+                view.reload();
+                shown.request_redraw();
+            }
+        }
+    }
+
     fn serve(&mut self, cx: &mut Cx<Self>, window: WindowId) {
         let requests = match cx.window(window) {
             Some((_, Pane::Main(view))) => view.take_requests(),
@@ -322,6 +428,7 @@ impl Program for Viewer {
         let mut viewer = Self {
             chosen: None,
             copies: None,
+            pages_to: None,
             info: None,
         };
         if !arguments.is_empty() {
@@ -341,6 +448,9 @@ impl Program for Viewer {
         let contents = view.is_some_and(FileView::has_contents);
         let several = view.is_some_and(FileView::has_sidebar);
         let saving = view.and_then(FileView::rotation_saving);
+        let page = view.and_then(FileView::editable_page);
+        let pages = view.map_or(0, FileView::page_count);
+        let pages_undo = view.is_some_and(FileView::can_undo_pages);
         let item = |key: Text, action: &str, shortcut: Option<&str>, enabled: bool| {
             let entry = Entry::item(&key.tr(), action).enabled(enabled);
             match shortcut {
@@ -364,13 +474,17 @@ impl Program for Viewer {
             Entry::separator(),
             bande_app_menu::print_item(file),
         ]);
-        let edit = vec![
-            item(
+        let undo = match pages_undo {
+            true => item(text!("Undo Page Change"), UNDO_PAGES, Some("Ctrl+Z"), true),
+            false => item(
                 text!("Undo Move to Trash"),
                 UNDO_TRASH,
                 Some("Ctrl+Z"),
                 view.is_some_and(FileView::can_undo_trash),
             ),
+        };
+        let edit = vec![
+            undo,
             Entry::separator(),
             item(text!("Copy"), COPY, Some("Ctrl+C"), copyable),
             Entry::separator(),
@@ -414,7 +528,7 @@ impl Program for Viewer {
             item(text!("Next"), NEXT, Some("Right"), file),
             item(text!("Previous"), PREVIOUS, Some("Left"), file),
         ];
-        let tools = vec![
+        let mut tools = vec![
             item(
                 text!("Rotate Left"),
                 ROTATE_LEFT,
@@ -456,6 +570,45 @@ impl Program for Viewer {
                 ),
             },
         ];
+        if document {
+            let at = |wanted: bool| page.is_some() && wanted;
+            tools.extend([
+                Entry::separator(),
+                item(text!("Rotate Page Left"), ROTATE_PAGE_LEFT, None, at(true)),
+                item(
+                    text!("Rotate Page Right"),
+                    ROTATE_PAGE_RIGHT,
+                    None,
+                    at(true),
+                ),
+                item(
+                    text!("Move Page Up"),
+                    MOVE_PAGE_UP,
+                    Some("Alt+Up"),
+                    at(page.is_some_and(|page| page > 0)),
+                ),
+                item(
+                    text!("Move Page Down"),
+                    MOVE_PAGE_DOWN,
+                    Some("Alt+Down"),
+                    at(page.is_some_and(|page| page + 1 < pages)),
+                ),
+                item(text!("Delete Page"), DELETE_PAGE, None, at(pages > 1)),
+                Entry::separator(),
+                item(
+                    text!("Insert Pages from File…"),
+                    INSERT_PAGES,
+                    None,
+                    at(true),
+                ),
+                item(
+                    text!("Save Page as New Document…"),
+                    EXTRACT_PAGE,
+                    None,
+                    at(true),
+                ),
+            ]);
+        }
         Menus {
             menus: vec![
                 Entry::submenu(&tr!("File"), file_menu),
@@ -486,6 +639,36 @@ impl Program for Viewer {
         if command == bande_app_menu::PRINT {
             return Self::print(cx, window);
         }
+        let page = match cx.view(window) {
+            Some(Pane::Main(view)) => view.editable_page(),
+            _ => None,
+        };
+        let page_edit = page.and_then(|at| match command {
+            ROTATE_PAGE_LEFT => Some(PageEdit::Rotate {
+                at,
+                clockwise: false,
+            }),
+            ROTATE_PAGE_RIGHT => Some(PageEdit::Rotate {
+                at,
+                clockwise: true,
+            }),
+            MOVE_PAGE_UP => Some(PageEdit::Move { at, earlier: true }),
+            MOVE_PAGE_DOWN => Some(PageEdit::Move { at, earlier: false }),
+            DELETE_PAGE => Some(PageEdit::Remove { at }),
+            _ => None,
+        });
+        match (command, page) {
+            (INSERT_PAGES, Some(at)) => return self.choose_pages(cx, window, PagesTo::Insert(at)),
+            (EXTRACT_PAGE, Some(at)) => return self.choose_pages(cx, window, PagesTo::Extract(at)),
+            _ => {}
+        }
+        if let Some(edit) = page_edit
+            && let Some((shown, Pane::Main(view))) = cx.window(window)
+        {
+            view.edit_pages(edit);
+            shown.request_redraw();
+            return self.serve(cx, window);
+        }
         if command == SAVE_ROTATION {
             self.save_rotation(cx, window);
             return self.serve(cx, window);
@@ -511,6 +694,7 @@ impl Program for Viewer {
                 FLIP_VERTICAL => view.flip(true),
                 TRASH => view.move_to_trash(),
                 UNDO_TRASH => view.undo_trash(),
+                UNDO_PAGES => view.undo_pages(),
                 NEXT => view.go(true),
                 PREVIOUS => view.go(false),
                 _ => return,
@@ -571,9 +755,17 @@ impl Program for Viewer {
         self.serve(cx, window);
     }
 
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        let desk = Arc::new(OpenWindows(main_loop.clone()));
+        Some(Owner::new(INFO.id, PROGRAM).with(domain(desk)))
+    }
+
     fn sources(&self) -> Vec<BorrowedFd<'_>> {
         let chosen = self.chosen.iter().map(Inbox::fd);
-        chosen.chain(self.copies.iter().map(Inbox::fd)).collect()
+        chosen
+            .chain(self.copies.iter().map(Inbox::fd))
+            .chain(self.pages_to.iter().map(Inbox::fd))
+            .collect()
     }
 
     fn source_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
@@ -585,6 +777,17 @@ impl Program for Viewer {
                 view.save_copy(path);
                 shown.request_redraw();
             }
+        }
+        let pages_to = self.pages_to.as_mut().map(Inbox::drain).unwrap_or_default();
+        for (window, to, path) in pages_to {
+            if let Some((shown, Pane::Main(view))) = cx.window(window) {
+                view.edit_pages(match to {
+                    PagesTo::Insert(at) => PageEdit::Insert { at, from: path },
+                    PagesTo::Extract(at) => PageEdit::Extract { at, to: path },
+                });
+                shown.request_redraw();
+            }
+            self.serve(cx, window);
         }
     }
 }
@@ -664,6 +867,28 @@ impl View for Pane {
         match self {
             Self::Main(view) => view.text_input_area(),
             Self::Info(ui, _) => ui.text_input_area(),
+        }
+    }
+}
+
+struct OpenWindows(MainLoop<Viewer>);
+
+impl Desk for OpenWindows {
+    fn show(
+        &self,
+        path: PathBuf,
+        page: Option<usize>,
+        text: Option<String>,
+    ) -> Result<(), Refusal> {
+        let shown = self
+            .0
+            .run_started(move |viewer, cx| viewer.reveal(cx, path, page, text))?;
+        shown.ok_or_else(|| Refusal::unavailable(tr!("Viewer is closing. Try again.")))
+    }
+
+    fn changed(&self, identity: Identity) {
+        if let Err(refusal) = self.0.run(move |_, cx| Viewer::file_changed(cx, identity)) {
+            tracing::warn!("cannot show the changed document again: {refusal}");
         }
     }
 }

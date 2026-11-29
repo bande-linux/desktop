@@ -20,15 +20,15 @@ Part of [Bande Intents](../../intents.md). Main nouns `document`, `workbook`, `p
 | `documents.append` | `document`, `body` | as `create` | the earlier content | done | A |
 | `documents.update` | `document`, `find`, `replace` (`text`) | as `create`, and foreign | the earlier content | done | A |
 | `documents.create_export` | `document`, `format` (`pdf`, `docx`, `odt`, `html`, `txt`), `within`, `recognise_text`, `language` | as `create` | `files.trash` | new | A |
-| `documents.create_from_pages` | `documents`, `pages`, `rotations`, `name`, `within` | as `create` | `files.trash` | part: the toolkit's PDF writing keeps pages | A |
+| `documents.create_from_pages` | `documents`, `pages`, `rotations`, `name`, `within` | as `create` | `files.trash` | done | A |
 | `spreadsheets.create` | `name`, `within`, `format`, `values` | `change`; shared: `send` | `files.trash` | new | B |
 | `spreadsheets.update_range` | `workbook`, `sheet`, `range`, `values`, `formulas` | as `create` | the earlier content | new | B |
 | `spreadsheets.append` | `workbook`, `sheet`, `values` | as `create` | the earlier content | new | B |
 | `spreadsheets.create_export` | `workbook`, `sheet`, `format`, `within` | as `create` | `files.trash` | new | B |
 | `presentations.create` | `name`, `within`, `format`, `outline` | `change`; shared: `send` | `files.trash` | new | B |
 | `presentations.create_export` | `presentation`, `format`, `within` | as `create` | `files.trash` | new | B |
-| `documents.open` | `document`, `page`, `text`; as `files.open` | `show` |  | app | B |
-| `documents.update_form` | `document`, `names`, `values` | as `create`, and foreign | the earlier content | new | B |
+| `documents.open` | `document`, `page`, `text` | `show` |  | done | B |
+| `documents.update_form` | `document`, `names`, `values` | as `create`, and foreign | the earlier content | done for fields whose font has a Latin encoding | B |
 | `presentations.append` | `presentation`, `title`, `body` | as `create` | the earlier content | new | C |
 
 `body` and `outline` are `rich_text`; a heading starts a section or a slide. `values` are `rows`:
@@ -40,3 +40,10 @@ parts it does not read, such as headers, notes, comments, tracked changes or pic
 OpenDocument file with parts it does not write, such as settings and themes. In a window with changes not saved, plain text is changed there as one step to undo and
 nothing is saved; rich text there, text being composed, a document still being opened and the undo
 are `Conflict`. The person opens one with `documents.open` or `files.reveal`.
+
+Viewer changes a PDF in its confined editor by appending an incremental update, so the earlier
+revision stays inside the file and signatures keep covering what they signed; it keeps the earlier
+content for the undo. A new PDF from pages copies only those pages and what they use. Pages are
+`3`, `2-5` or `2:1-4` (pages of the second document), every page of every document when absent,
+and `rotations` is one angle for all or one for each item. An encrypted or damaged PDF, and a value
+the field's font cannot show, are `Conflict`; a form certified against changes has a `loss` row.

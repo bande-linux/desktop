@@ -612,8 +612,7 @@ impl<'a, B: Backend> Server<'a, B> {
         };
         let replacing = is_within(&taking.name, &format!("{OWN}/replaced"));
         if replacing && !known && self.is_still_there(&taking.name, &taking.path)? {
-            remove_own(self.backend, &taking.name)?;
-            self.store.taken(&taking.name)?;
+            self.keep_as_it_is(&taking.name, &taking.path)?;
             return Ok(false);
         }
         let gone =
@@ -874,7 +873,7 @@ impl<'a, B: Backend> Server<'a, B> {
         match self.replace_linked(temporary, path, agreed, kept) {
             Err(fault) if !fault.stops() => {
                 if self.is_still_there(kept, path)? {
-                    remove_own(self.backend, kept)?;
+                    self.keep_as_it_is(kept, path)?;
                 } else {
                     self.put_back(kept, path)?;
                 }
@@ -901,6 +900,18 @@ impl<'a, B: Backend> Server<'a, B> {
             self.put_back(kept, path)?;
         }
         Ok(known)
+    }
+
+    fn keep_as_it_is(&self, kept: &str, path: &str) -> Result<()> {
+        let digest = self.digest(kept)?.0;
+        let taking = Taking {
+            name: kept.to_owned(),
+            path: path.to_owned(),
+            target: None,
+            digest: Some(digest),
+            missed: None,
+        };
+        self.store.keep(&taking, Some(&digest))
     }
 
     fn is_still_there(&self, kept: &str, path: &str) -> Result<bool> {

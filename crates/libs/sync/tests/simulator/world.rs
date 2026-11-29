@@ -576,7 +576,7 @@ impl World {
             tree.names
                 .iter()
                 .filter(|(path, _)| !path.is_empty() && !within(path, OWN))
-                .map(|(path, _)| path.to_lowercase())
+                .map(|(path, _)| path.clone())
                 .collect::<BTreeSet<_>>()
         };
         self.steady[actor] = Some([items(&self.disks[actor]), items(&self.server)]);
@@ -599,9 +599,10 @@ impl World {
                 _ => continue,
             };
             steady.retain(|known| {
+                let known = known.to_lowercase();
                 !paths
                     .iter()
-                    .any(|path| *known == *path || within(known, path))
+                    .any(|path| known == *path || within(&known, path))
             });
         }
     }
@@ -614,9 +615,9 @@ impl World {
         } else {
             &self.disks[place]
         };
-        let steady = self.steady[actor].as_ref().is_some_and(|steady| {
-            steady[usize::from(place == SERVER)].contains(&path.to_lowercase())
-        });
+        let steady = self.steady[actor]
+            .as_ref()
+            .is_some_and(|steady| steady[usize::from(place == SERVER)].contains(path));
         tree.names.get(path).filter(|_| !hidden && steady)
     }
 

@@ -5,7 +5,21 @@ Last-Update: 2026-11-29
 
 --- a/browser/actors/ContentSearchParent.sys.mjs
 +++ b/browser/actors/ContentSearchParent.sys.mjs
-@@ -509,6 +509,9 @@
+@@ -191,6 +191,13 @@
+       });
+       this._processEventQueue();
+     }
++    if (pref == "keyword.enabled") {
++      this._eventQueue.push(
++        { type: "Observe", data: "engine-default" },
++        { type: "Observe", data: "engine-default-private" }
++      );
++      this._processEventQueue();
++    }
+   },
+ 
+   removeFormHistoryEntry(browser, entry) {
+@@ -509,6 +516,9 @@
      let searchEngine = inPrivateBrowsing
        ? lazy.SearchService.defaultPrivateEngine
        : lazy.SearchService.defaultEngine;
@@ -15,7 +29,7 @@ Last-Update: 2026-11-29
      let isFirstChange = true;
  
      // It's possible that this is a handoff from about:home / about:newtab,
-@@ -639,10 +642,12 @@
+@@ -639,10 +649,12 @@
      let engine = usePrivate
        ? await lazy.SearchService.getDefaultPrivate()
        : await lazy.SearchService.getDefault();

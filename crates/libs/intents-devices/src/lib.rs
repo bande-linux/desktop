@@ -2,7 +2,9 @@ mod bluetooth;
 mod intents;
 mod printing;
 
-use bande_intents::{Domain, Refusal, Store, Undo};
+use std::time::{Duration, Instant};
+
+use bande_intents::{Domain, Job, Refusal, Store, Text, Undo};
 use bande_l10n::tr;
 use sha2::{Digest, Sha256};
 use zbus::blocking::Connection;
@@ -10,6 +12,7 @@ use zbus::blocking::Connection;
 use crate::intents::{devices, print};
 
 const TOKEN_BYTES: usize = 16;
+const SEARCH_STEP: Duration = Duration::from_millis(250);
 
 /// The things of both domains, reached through BlueZ and the print service on each call.
 pub struct Devices {
@@ -21,6 +24,18 @@ fn token(key: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+fn words(text: Option<Text<256>>) -> Vec<String> {
+    text.map(|text| text.0.split_whitespace().map(str::to_lowercase).collect())
+        .unwrap_or_default()
+}
+
+fn wait(search: Duration, job: &Job) {
+    let until = Instant::now() + search;
+    while Instant::now() < until && !job.cancelled() {
+        std::thread::sleep(SEARCH_STEP);
+    }
 }
 
 fn searched_only_when_prepared() -> Refusal {

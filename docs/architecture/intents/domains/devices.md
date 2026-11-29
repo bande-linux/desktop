@@ -36,5 +36,7 @@ it, Bluetooth first searches for ten seconds without making the computer visible
 `print.find_printer` has the print service search the network for five. `paper` asks the printer,
 so it is not in `find`. A printer the print service cannot reach is `stopped` with the reason
 `offline-report`; a CUPS queue gives its own state and reasons. Jobs are the print service's and
-the person's own in CUPS. `print.start` prints a PDF file, on the default printer when none is
-named, and gives the job.
+the person's own in CUPS, and a job is within its printer. `print.start` prints a PDF file, on the
+default printer when none is named; a printer that was only found nearby is searched for again for
+five seconds. It gives the job, except on a CUPS queue, which takes the job over under its own
+number: `print.find_job` finds it there.

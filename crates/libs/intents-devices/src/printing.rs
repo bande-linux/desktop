@@ -3,11 +3,13 @@ use std::time::{Duration, Instant};
 
 use bande_intents::{
     Access, Client, Describe, Done, Effect, Find, Found, Job, Limits, List, Manifests, Name,
-    Perform, Plan, Ref, Refusal, Row, RowKind, Text, Wanted, Words,
+    Perform, Plan, Reason, Ref, Refusal, Row, RowKind, Text, Wanted, Words,
 };
 use bande_l10n::tr;
 use bande_printers::{Cups, JobInfo, JobOptions, JobState as CupsState, Kind, PrintClient};
 use bande_printers::{PrinterInfo, PrinterState};
+
+use zbus::blocking::Connection;
 
 use crate::Devices;
 use crate::intents::print::{
@@ -22,7 +24,6 @@ const QUEUED_JOB: &str = "c";
 const OFFLINE: &str = "offline-report";
 const PDF: &str = "application/pdf";
 const SEARCH: Duration = Duration::from_secs(5);
-const SEARCH_STEP: Duration = Duration::from_millis(250);
 
 type Keywords = List<Text<KEYWORD_BYTES>, LISTED>;
 
@@ -35,9 +36,7 @@ fn refusal(error: zbus::Error) -> Refusal {
 
 fn cups_refusal(error: bande_printers::Error) -> Refusal {
     match error {
-        bande_printers::Error::NotAllowed => {
-            Refusal::new(bande_intents::Reason::AccessDenied, error.to_string())
-        }
+        bande_printers::Error::NotAllowed => Refusal::new(Reason::AccessDenied, error.to_string()),
         other => Refusal::failed(other.to_string()),
     }
 }
@@ -46,8 +45,8 @@ fn client(owner: &Devices) -> Result<PrintClient<'static>, Refusal> {
     PrintClient::new(&owner.connection).map_err(refusal)
 }
 
-fn printer_reference(printer: &PrinterInfo) -> Ref<Printer> {
-    Ref::new(&crate::token(printer.id.as_bytes()))
+fn printer_reference(id: &str) -> Ref<Printer> {
+    Ref::new(&crate::token(id.as_bytes()))
 }
 
 fn no_printer() -> Refusal {
@@ -58,6 +57,14 @@ fn no_job() -> Refusal {
     Refusal::not_found(tr!("That print job is not there"))
 }
 
+fn listed(client: &PrintClient<'_>, wanted: &Ref<Printer>) -> Result<Option<PrinterInfo>, Refusal> {
+    Ok(client
+        .printers()
+        .map_err(refusal)?
+        .into_iter()
+        .find(|printer| printer_reference(&printer.id).as_str() == wanted.as_str()))
+}
+
 fn printer(
     client: &PrintClient<'_>,
     wanted: &Ref<Printer>,
@@ -66,12 +73,32 @@ fn printer(
     if !limits.covers(DOMAIN, wanted.as_str()) {
         return Err(no_printer());
     }
-    client
-        .printers()
-        .map_err(refusal)?
-        .into_iter()
-        .find(|printer| printer_reference(printer).as_str() == wanted.as_str())
-        .ok_or_else(no_printer)
+    listed(client, wanted)?.ok_or_else(no_printer)
+}
+
+fn reached(
+    client: &PrintClient<'_>,
+    wanted: &Ref<Printer>,
+    limits: &Limits,
+) -> Result<(PrinterInfo, Option<Connection>), Refusal> {
+    match printer(client, wanted, limits) {
+        Err(refused)
+            if refused.reason == Reason::NotFound && limits.covers(DOMAIN, wanted.as_str()) =>
+        {
+            let session = bande_bus::session()?;
+            let watching = PrintClient::new(&session).map_err(refusal)?;
+            watching.watch().map_err(refusal)?;
+            let until = Instant::now() + SEARCH;
+            while Instant::now() < until {
+                if let Some(found) = listed(&watching, wanted)? {
+                    return Ok((found, Some(session)));
+                }
+                std::thread::sleep(crate::SEARCH_STEP);
+            }
+            Err(refused)
+        }
+        other => other.map(|found| (found, None)),
+    }
 }
 
 fn keywords(values: &[String]) -> Keywords {
@@ -166,7 +193,7 @@ fn described(
         false => None,
     };
     Ok(Printer {
-        reference: printer_reference(printer),
+        reference: printer_reference(&printer.id),
         title: name.clone(),
         name: Some(name),
         state,
@@ -189,11 +216,6 @@ impl Describe<Printer> for Devices {
     }
 }
 
-fn words(text: Option<Text<256>>) -> Vec<String> {
-    text.map(|text| text.0.split_whitespace().map(str::to_lowercase).collect())
-        .unwrap_or_default()
-}
-
 fn matching(
     client: &PrintClient<'_>,
     text: &[String],
@@ -207,7 +229,7 @@ fn matching(
             let name = printer.name.to_lowercase();
             text.iter().all(|word| name.contains(word.as_str()))
         })
-        .filter(|printer| limits.covers(DOMAIN, printer_reference(printer).as_str()))
+        .filter(|printer| limits.covers(DOMAIN, printer_reference(&printer.id).as_str()))
         .collect())
 }
 
@@ -218,8 +240,13 @@ impl Find<Devices> for FindPrinter {
         if self.nearby == Some(true) {
             return Err(crate::searched_only_when_prepared());
         }
-        let found = matching(&client(owner)?, &words(self.text), limits)?;
-        Ok(Found::new(found.iter().map(printer_reference).collect()))
+        let found = matching(&client(owner)?, &crate::words(self.text), limits)?;
+        Ok(Found::new(
+            found
+                .iter()
+                .map(|printer| printer_reference(&printer.id))
+                .collect(),
+        ))
     }
 }
 
@@ -234,10 +261,7 @@ fn watching(job: &Job) -> Result<zbus::blocking::Connection, Refusal> {
     PrintClient::new(&session)
         .and_then(|client| client.watch())
         .map_err(refusal)?;
-    let until = Instant::now() + SEARCH;
-    while Instant::now() < until && !job.cancelled() {
-        std::thread::sleep(SEARCH_STEP);
-    }
+    crate::wait(SEARCH, job);
     Ok(session)
 }
 
@@ -275,7 +299,7 @@ impl Perform<Devices> for FindPrinter {
             references: Vec::new(),
             prepared: Search {
                 nearby,
-                text: words(self.text),
+                text: crate::words(self.text),
                 limits: limits.clone(),
             },
         })
@@ -347,17 +371,20 @@ fn queued(client: &PrintClient<'_>) -> Result<Vec<Queued>, Refusal> {
     Ok(jobs)
 }
 
+fn reachable(job: &Queued, limits: &Limits) -> bool {
+    limits.covers(DOMAIN, printer_reference(&job.printer).as_str())
+        || limits.covers(DOMAIN, job.reference.as_str())
+}
+
 fn job(
     client: &PrintClient<'_>,
     wanted: &Ref<print::Job>,
     limits: &Limits,
 ) -> Result<Queued, Refusal> {
-    if !limits.covers(DOMAIN, wanted.as_str()) {
-        return Err(no_job());
-    }
     queued(client)?
         .into_iter()
         .find(|job| job.reference.as_str() == wanted.as_str())
+        .filter(|job| reachable(job, limits))
         .ok_or_else(no_job)
 }
 
@@ -393,8 +420,8 @@ impl Find<Devices> for FindJob {
             queued(&client)?
                 .into_iter()
                 .filter(|job| of.as_ref().is_none_or(|printer| printer.id == job.printer))
+                .filter(|job| reachable(job, limits))
                 .map(|job| job.reference)
-                .filter(|reference| limits.covers(DOMAIN, reference.as_str()))
                 .collect(),
         ))
     }
@@ -438,6 +465,8 @@ impl Perform<Devices> for CancelJob {
 }
 
 pub struct Printing {
+    watch: Option<Connection>,
+    queue: bool,
     title: String,
     printer: String,
     options: JobOptions,
@@ -450,7 +479,7 @@ fn default_printer(client: &PrintClient<'_>, limits: &Limits) -> Result<PrinterI
         .map_err(refusal)?
         .into_iter()
         .find(|printer| printer.default)
-        .filter(|printer| limits.covers(DOMAIN, printer_reference(printer).as_str()))
+        .filter(|printer| limits.covers(DOMAIN, printer_reference(&printer.id).as_str()))
         .ok_or_else(|| Refusal::invalid("printer", vec![tr!("a printer, as there is no default")]))
 }
 
@@ -460,9 +489,9 @@ impl Perform<Devices> for Start {
 
     fn prepare(self, owner: &Devices, limits: &Limits) -> Result<Plan<Printing>, Refusal> {
         let client = client(owner)?;
-        let target = match &self.printer {
-            Some(wanted) => printer(&client, wanted, limits)?,
-            None => default_printer(&client, limits)?,
+        let (target, watch) = match &self.printer {
+            Some(wanted) => reached(&client, wanted, limits)?,
+            None => (default_printer(&client, limits)?, None),
         };
         let pages = match &self.pages {
             Some(pages) => bande_printers::parse_ranges(&pages.0).ok_or_else(|| {
@@ -534,6 +563,8 @@ impl Perform<Devices> for Start {
             rows,
             references: vec![self.file.to_string()],
             prepared: Printing {
+                watch,
+                queue: target.kind == Kind::Cups,
                 title: file.name,
                 printer: target.id,
                 options: JobOptions {
@@ -558,18 +589,27 @@ impl Perform<Devices> for Start {
         owner: &Devices,
         _job: &Job,
     ) -> Result<Done<Vec<print::Job>>, Refusal> {
-        let id = client(owner)?
+        let submitted = client(owner)?
             .submit(
                 &printing.title,
                 &printing.printer,
                 &printing.options,
                 printing.document,
             )
-            .map_err(refusal)?;
-        Ok(Done::new(vec![print::Job {
-            reference: Ref::new(&format!("{SERVICE_JOB}{id}")),
-            title: Text::clipped(&printing.title),
-            state: Some(JobState::Waiting),
-        }]))
+            .map_err(refusal);
+        if let Some(watch) = printing.watch
+            && let Err(error) = watch.close()
+        {
+            tracing::debug!("cannot end the search for printers: {error}");
+        }
+        let id = submitted?;
+        Ok(Done::new(match printing.queue {
+            true => Vec::new(),
+            false => vec![print::Job {
+                reference: Ref::new(&format!("{SERVICE_JOB}{id}")),
+                title: Text::clipped(&printing.title),
+                state: Some(JobState::Waiting),
+            }],
+        }))
     }
 }

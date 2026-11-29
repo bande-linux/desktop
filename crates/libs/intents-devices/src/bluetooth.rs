@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bande_bluetooth::{Bluetooth, Kind as BluezKind, Radio};
 use bande_intents::{
@@ -13,7 +13,6 @@ use crate::intents::devices::{self, Connect, Device, Disconnect, Kind};
 const DOMAIN: &str = "devices";
 const CONNECTED: &str = "connected";
 const SEARCH: Duration = Duration::from_secs(10);
-const SEARCH_STEP: Duration = Duration::from_millis(250);
 
 pub struct Order {
     device: Ref<Device>,
@@ -98,11 +97,6 @@ fn thing(device: &bande_bluetooth::Device) -> Device {
     }
 }
 
-fn words(text: Option<bande_intents::Text<256>>) -> Vec<String> {
-    text.map(|text| text.0.split_whitespace().map(str::to_lowercase).collect())
-        .unwrap_or_default()
-}
-
 fn matching(
     radio: Radio,
     text: &[String],
@@ -165,7 +159,7 @@ impl Find<Devices> for devices::Find {
         }
         let radio = radio(&bluetooth()?)?;
         Ok(Found::new(
-            matching(radio, &words(self.text), self.kind, limits)
+            matching(radio, &crate::words(self.text), self.kind, limits)
                 .iter()
                 .map(reference)
                 .collect(),
@@ -178,12 +172,11 @@ fn look_nearby(bluetooth: &Bluetooth, job: &Job) -> Result<Radio, Refusal> {
         return Err(Refusal::unavailable(tr!("Bluetooth is off")));
     }
     bluetooth.set_searching(true).map_err(refusal)?;
-    let until = Instant::now() + SEARCH;
-    while Instant::now() < until && !job.cancelled() {
-        std::thread::sleep(SEARCH_STEP);
-    }
+    crate::wait(SEARCH, job);
     let seen = radio(bluetooth);
-    bluetooth.set_searching(false).map_err(refusal)?;
+    if let Err(error) = bluetooth.set_searching(false) {
+        tracing::warn!("cannot end the search for Bluetooth devices: {error}");
+    }
     seen
 }
 
@@ -212,7 +205,7 @@ impl Perform<Devices> for devices::Find {
             references: Vec::new(),
             prepared: Search {
                 nearby,
-                text: words(self.text),
+                text: crate::words(self.text),
                 kind: self.kind,
                 limits: limits.clone(),
             },
@@ -268,16 +261,15 @@ fn unchanged(bluetooth: &Bluetooth, order: &Order) -> Result<(), Refusal> {
 }
 
 fn changed(
+    bluetooth: &Bluetooth,
     order: Order,
     job: &Job,
     undo: Undo,
     change: impl FnOnce(&Bluetooth, &bande_bluetooth::Device) -> zbus::Result<()>,
 ) -> Result<Done<()>, Refusal> {
-    let bluetooth = bluetooth()?;
-    unchanged(&bluetooth, &order)?;
     let undo = undo.touching(&order.device, &[CONNECTED]);
     job.keep(undo.clone())?;
-    if let Err(error) = change(&bluetooth, &order.found) {
+    if let Err(error) = change(bluetooth, &order.found) {
         job.not_done()?;
         return Err(refusal(error));
     }
@@ -295,13 +287,15 @@ impl Perform<Devices> for Connect {
     }
 
     fn perform(order: Order, _owner: &Devices, job: &Job) -> Result<Done<()>, Refusal> {
+        let bluetooth = bluetooth()?;
+        unchanged(&bluetooth, &order)?;
         if order.found.connected {
             return Ok(Done::new(()));
         }
         let undo = Undo::by(Disconnect {
             device: order.device.clone(),
         })?;
-        changed(order, job, undo, Bluetooth::connect)
+        changed(&bluetooth, order, job, undo, Bluetooth::connect)
     }
 }
 
@@ -324,12 +318,14 @@ impl Perform<Devices> for Disconnect {
     }
 
     fn perform(order: Order, _owner: &Devices, job: &Job) -> Result<Done<()>, Refusal> {
+        let bluetooth = bluetooth()?;
+        unchanged(&bluetooth, &order)?;
         if !order.found.connected {
             return Ok(Done::new(()));
         }
         let undo = Undo::by(Connect {
             device: order.device.clone(),
         })?;
-        changed(order, job, undo, Bluetooth::disconnect)
+        changed(&bluetooth, order, job, undo, Bluetooth::disconnect)
     }
 }

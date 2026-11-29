@@ -1,16 +1,15 @@
 use std::rc::Rc;
 
 use bande_l10n::tr;
-use bande_toolkit::ui::{Axis, Button, Label, ScrollView, Stack, Widget};
+use bande_toolkit::ui::{Axis, Button, Centered, Label, ScrollView, Stack, Widget, empty_state};
 
 use super::readiness::{Blocker, KVM_GROUP};
 use super::{Intent, Intents, push};
-use crate::ui::{Centered, Code, Ends};
+use crate::ui::{Code, Ends};
 
 const PAGE_WIDTH: f32 = 560.0;
 const SPACING: f32 = 12.0;
 const PADDING: f32 = 24.0;
-const EMPTY_WIDTH: f32 = 360.0;
 
 fn boxed(widget: impl Widget + 'static) -> Box<dyn Widget> {
     Box::new(widget)
@@ -111,31 +110,13 @@ pub fn not_ready(blocker: &Blocker, installing: bool, intents: &Intents) -> Box<
 
 pub fn empty(intents: &Intents) -> Box<dyn Widget> {
     let new = Rc::clone(intents);
-    boxed(Centered::new(
-        boxed(Stack::new(
-            Axis::Vertical,
-            6.0,
-            0.0,
-            vec![
-                boxed(Label::new(&tr!("No Virtual Machines"))),
-                boxed(
-                    Label::new(&tr!(
-                        "Make one from a Debian, Ubuntu or Fedora cloud image."
-                    ))
-                    .secondary(),
-                ),
-                boxed(Stack::new(
-                    Axis::Horizontal,
-                    0.0,
-                    0.0,
-                    vec![boxed(Button::new(
-                        &tr!("New Virtual Machine…"),
-                        move || push(&new, Intent::New),
-                    ))],
-                )),
-            ],
-        )),
-        EMPTY_WIDTH,
+    boxed(empty_state(
+        &tr!("No Virtual Machines"),
+        &tr!("Make one from a Debian, Ubuntu or Fedora cloud image."),
+        vec![boxed(Button::new(
+            &tr!("New Virtual Machine…"),
+            move || push(&new, Intent::New),
+        ))],
     ))
 }
 

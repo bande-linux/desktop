@@ -265,7 +265,7 @@ msgstr "Sidofält"
 msgid "Search"
 msgstr "Sök"
 
-msgid "No file is open"
+msgid "No File Open"
 msgstr "Ingen fil är öppen"
 
 msgid "Open an image or a PDF document with File ▸ Open…, from Files or by dropping it here."

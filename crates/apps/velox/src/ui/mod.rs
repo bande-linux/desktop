@@ -16,7 +16,7 @@ use bande_toolkit::{Appearance, Header, HeaderInsets, Image, Palette, SHEET_INSE
 
 pub use self::places::{Place, Places};
 pub use self::widgets::SIDEBAR_WIDTH;
-pub(crate) use self::widgets::{Centered, Code, Ends, Root, dot, symbol};
+pub(crate) use self::widgets::{Code, Ends, Root, dot, symbol};
 use self::widgets::{Light, Pill};
 use crate::containers::{self, Containers};
 use crate::engine::{
@@ -653,8 +653,8 @@ impl VeloxView {
                 let lifecycle = self.controlling.take();
                 if let (Controlled::Failed(message), Some(lifecycle)) = (controlled, lifecycle) {
                     let title = match lifecycle.start {
-                        true => tr!("Cannot start the engine"),
-                        false => tr!("Cannot stop the engine"),
+                        true => tr!("Can’t start the engine"),
+                        false => tr!("Can’t stop the engine"),
                     };
                     crate::resources::tell(&mut self.ui, &title, &message);
                 }

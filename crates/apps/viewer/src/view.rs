@@ -255,7 +255,7 @@ impl FileView {
 
     fn show_empty(&mut self) {
         let (title, detail) = (
-            tr!("No file is open"),
+            tr!("No File Open"),
             tr!(
                 "Open an image or a PDF document with File ▸ Open…, from Files or by dropping it here."
             ),

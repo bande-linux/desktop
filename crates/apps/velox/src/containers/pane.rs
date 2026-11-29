@@ -6,7 +6,7 @@ use bande_app_menu::Entry;
 use bande_l10n::{Text, text, tr, trn};
 use bande_toolkit::Palette;
 use bande_toolkit::ui::{
-    Alert, Axis, Button, Label, SearchField, Stack, Table, Ui, Widget, WidgetId,
+    Alert, Button, Label, SearchField, Table, Ui, Widget, WidgetId, empty_state,
 };
 
 use super::compose::{Compose, Verb};
@@ -20,14 +20,13 @@ use super::widgets::{PortLinks, Split};
 use super::work::{Event, Request as Work};
 use crate::engine::{Action, Container, Engine, EngineInfo, Flavor, Sample};
 use crate::shell::ShellTarget;
-use crate::ui::{Centered, Request, symbol};
+use crate::ui::{Request, symbol};
 
 const START_SYMBOL: &str = include_str!("../../data/symbols/start.svg");
 const STOP_SYMBOL: &str = include_str!("../../data/symbols/stop.svg");
 const RESTART_SYMBOL: &str = include_str!("../../data/symbols/restart.svg");
 const DELETE_SYMBOL: &str = include_str!("../../data/symbols/delete.svg");
 const INSPECTOR_SYMBOL: &str = include_str!("../../data/symbols/inspector.svg");
-const EMPTY_WIDTH: f32 = 360.0;
 const SHELL: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -720,17 +719,10 @@ impl Containers {
     }
 
     fn empty_page() -> Box<dyn Widget> {
-        boxed(Centered::new(
-            boxed(Stack::new(
-                Axis::Vertical,
-                6.0,
-                0.0,
-                vec![
-                    boxed(Label::new(&tr!("No Containers"))),
-                    boxed(Label::new(&tr!("Run one with docker run.")).secondary()),
-                ],
-            )),
-            EMPTY_WIDTH,
+        boxed(empty_state(
+            &tr!("No Containers"),
+            &tr!("Run one with docker run."),
+            Vec::new(),
         ))
     }
 

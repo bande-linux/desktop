@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use bande_l10n::tr;
-use bande_toolkit::ui::{Axis, Button, Disclosure, Label, ScrollView, Stack, Widget};
+use bande_toolkit::ui::{Axis, Button, Centered, Disclosure, Label, ScrollView, Stack, Widget};
 
-use super::widgets::{Centered, Code, Ends};
+use super::widgets::{Code, Ends};
 use super::{Intent, Intents, boxed, push};
 use crate::readiness::Readiness;
 

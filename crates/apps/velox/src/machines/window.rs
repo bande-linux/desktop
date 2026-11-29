@@ -7,8 +7,8 @@ use accesskit::TreeUpdate;
 use bande_app::View;
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::ui::{
-    Axis, Button, Context, Form, FormLine, Label, PopUpButton, ScrollView, SegmentedControl, Stack,
-    Stepper, Table, TextField, Toggle, Ui, Widget, WidgetId,
+    Axis, Button, Centered, Context, Form, FormLine, Label, PopUpButton, ScrollView,
+    SegmentedControl, Stack, Stepper, Table, TextField, Toggle, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{
     Appearance, FrameRegions, Header, HeaderInsets, Palette, Rect, Scene, TextSystem,
@@ -23,7 +23,7 @@ use super::sheet::{CONTINUE, port_free};
 use super::snapshots::{self, Sheet, Tool, ToolIds};
 use super::widgets::{Bar, Slot, ToolRow};
 use super::{Intent, Intents, Request, push};
-use crate::ui::{Centered, symbol};
+use crate::ui::symbol;
 
 pub const MACHINE_WINDOW_SIZE: (u32, u32) = (720, 520);
 const TOOLBAR: f32 = WINDOW_HEADER_HEIGHT as f32;

@@ -604,8 +604,8 @@ impl MailView {
                 tr!("{mailbox} is empty", mailbox = self.title()),
                 self.sync_line(),
             ),
-            ("", Filter::Unread) => (tr!("No unread messages"), String::new()),
-            ("", Filter::Flagged) => (tr!("No flagged messages"), String::new()),
+            ("", Filter::Unread) => (tr!("No Unread Messages"), String::new()),
+            ("", Filter::Flagged) => (tr!("No Flagged Messages"), String::new()),
             (search, _) => (
                 tr!("No messages match “{search}”", search = search.to_owned()),
                 tr!("Search looks in the sender, recipients, subject and text."),
@@ -1050,7 +1050,7 @@ impl MailView {
             let (message, hint) = match (self.messages.len(), chosen) {
                 (0, _) => (String::new(), String::new()),
                 (_, 0 | 1) => (
-                    tr!("No message selected"),
+                    tr!("No Message Selected"),
                     tr!("Up and Down choose a message. Ctrl+N starts a new one."),
                 ),
                 (_, count) => (

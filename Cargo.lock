@@ -1370,6 +1370,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-devices"
+version = "0.2.0"
+dependencies = [
+ "bande-bluetooth",
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-printers",
+ "sha2 0.11.1",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-intents-lookup"
 version = "0.2.0"
 dependencies = [
@@ -1687,6 +1701,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-media-mpris"
+version = "0.2.0"
+dependencies = [
+ "bande-inbox",
+ "bande-media",
+ "bande-xdg",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-media-view"
 version = "0.2.0"
 dependencies = [
@@ -1714,6 +1739,36 @@ dependencies = [
  "bande-xdg",
  "jiff",
  "rustix 1.1.6",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-music"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-content",
+ "bande-inbox",
+ "bande-intents",
+ "bande-l10n",
+ "bande-media",
+ "bande-media-mpris",
+ "bande-search",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "bande-watch",
+ "bande-xdg",
+ "gstreamer",
+ "jiff",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
  "tempfile",
  "tracing",
  "zbus",
@@ -1848,6 +1903,7 @@ dependencies = [
  "bande-inbox",
  "bande-l10n",
  "bande-media",
+ "bande-media-mpris",
  "bande-media-view",
  "bande-search",
  "bande-toolkit",
@@ -1860,7 +1916,6 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "tracing",
- "zbus",
 ]
 
 [[package]]
@@ -1962,6 +2017,36 @@ dependencies = [
  "bande-status",
  "bande-toolkit",
  "bande-xdg",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-recorder"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-audio",
+ "bande-datetime",
+ "bande-files-intents",
+ "bande-fs",
+ "bande-inbox",
+ "bande-intents",
+ "bande-intents-media",
+ "bande-l10n",
+ "bande-notify",
+ "bande-test-bus",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "bande-xdg",
+ "gstreamer",
+ "gstreamer-app",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2389,11 +2474,13 @@ dependencies = [
  "bande-cli",
  "bande-intents",
  "bande-intents-backups",
+ "bande-intents-devices",
  "bande-intents-lookup",
  "bande-intents-media",
  "bande-intents-network",
  "bande-intents-session",
  "bande-log",
+ "bande-printers",
  "bande-test-bus",
  "bande-test-intents",
  "tracing",

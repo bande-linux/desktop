@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.bande.Music</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Music</name>
+  <name xml:lang="sv">Musik</name>
+  <summary>Play the music in your Music folder</summary>
+  <summary xml:lang="sv">Spela musiken i din musikmapp</summary>
+  <description>
+    <p>Your songs by album, artist and playlist, with a queue, search and media keys. Music reads the tags of the files in your Music folder and keeps playlists as M3U files.</p>
+    <p xml:lang="sv">Dina låtar efter album, artist och spellista, med kö, sökning och medietangenter. Musik läser taggarna i filerna i din musikmapp och sparar spellistor som M3U-filer.</p>
+  </description>
+  <developer id="org.bande">
+    <name>Bande</name>
+  </developer>
+  <launchable type="desktop-id">org.bande.Music.desktop</launchable>
+  <url type="homepage">https://github.com/bande-linux/desktop</url>
+  <content_rating type="oars-1.1"/>
+</component>

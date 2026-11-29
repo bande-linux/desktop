@@ -1,7 +1,6 @@
 use bande_intents::{Intent, List, Name, Ref, Refs, Text, Thing};
 use bande_l10n::text;
 
-/// The most bytes of a package's description.
 pub const NOTES: usize = 64 * 1024;
 
 /// Software that can be installed: a Debian package or a Flatpak, from a source already set up.

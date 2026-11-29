@@ -22,7 +22,9 @@ use declared::{NOTES, Update};
 use crate::catalog::{Bundle, Component, search};
 use crate::media::{Catalogue, catalogue};
 use crate::view::Source;
-use crate::view::{Task, block_text, deb, flatpak_reference, origin_name, problem_text, sources};
+use crate::view::{
+    Task, block_text, deb, flatpak_reference, origin_name, problem_text, source_name, sources,
+};
 use crate::worker::{self, Problem};
 
 const DOMAIN: &str = "software";
@@ -315,8 +317,6 @@ impl Packages {
         Ref::new(&self.token(key))
     }
 
-    /// The reference of a Debian package that need not be in the catalogue, which is remembered
-    /// so that it is found again after a restart.
     fn deb(&self, name: &str) -> Ref<Package> {
         let mut debs = locked(&self.debs);
         if debs.insert(name.to_owned()) {
@@ -453,7 +453,8 @@ impl Packages {
                 true => facts.size,
                 false => facts.download,
             };
-            thing.size = Some(i64::try_from(size).unwrap_or(i64::MAX));
+            let known = facts.installed.is_some() || facts.available.is_some();
+            thing.size = known.then(|| i64::try_from(size).unwrap_or(i64::MAX));
             thing.source =
                 (!facts.origin.is_empty()).then(|| Name::new(&origin_name(&facts.origin)));
         }
@@ -477,7 +478,7 @@ impl Packages {
         thing: &mut Package,
     ) -> Result<(), Refusal> {
         thing.restart = Some(false);
-        thing.source = Some(Name::new(remote));
+        thing.source = Some(Name::new(&source_name(&Source::Flatpak(remote.to_owned()))));
         if !["version", "size", "permissions"]
             .iter()
             .any(|property| wanted.has(property))
@@ -574,7 +575,10 @@ impl Describe<Package> for Packages {
         let key = self.key(reference, limits)?;
         let catalogue = self.catalogue();
         let app = app_of(&catalogue, &key);
-        let installed = self.is_installed(&key, &catalogue)?;
+        let installed = match &key {
+            Key::Deb(name) => self.deb_installed(name)?,
+            Key::Flatpak { .. } => self.is_installed(&key, &catalogue)?,
+        };
         let name = Name::new(&self.name(&key, &catalogue));
         let mut thing = Package {
             reference: reference.clone(),

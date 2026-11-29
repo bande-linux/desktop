@@ -87,8 +87,6 @@ fn session_of(system: &Connection) -> zbus::Result<OwnedObjectPath> {
     Ok(display)
 }
 
-/// Drops what polkit lets this session do without asking again, so that an agent's plan is always
-/// asked about by the system too.
 fn drop_authorisations(system: &Connection) -> Result<(), Refusal> {
     let dropped = || -> zbus::Result<()> {
         let session = session_of(system)?;
@@ -146,7 +144,7 @@ fn installing(
     for reference in deduplicated(references) {
         let key = owner.key(&reference, limits)?;
         let name = owner.name(&key, &catalogue);
-        if owner.is_installed(&key, &catalogue)? {
+        if matches!(key, Key::Flatpak { .. }) && owner.is_installed(&key, &catalogue)? {
             return Err(already_installed(&name));
         }
         if app_of(&catalogue, &key).is_some_and(|app| app.needs_x11) {
@@ -221,17 +219,7 @@ fn installing(
         }
     }
     if !plans.debs.is_empty() {
-        let ids: Vec<String> = plans.debs.iter().map(|frozen| frozen.id.clone()).collect();
-        let pulled = worker::pulled(&queries, &ids)
-            .map_err(|error| refused(&error, Task::Install, &names(&plans.debs)))?;
-        let mut also: Vec<String> = pulled
-            .packages
-            .iter()
-            .filter(|package| !plans.debs.iter().any(|frozen| frozen.id == package.id))
-            .map(|package| package.name.clone())
-            .collect();
-        also.sort();
-        also.dedup();
+        let (pulled, also) = pulled_in(&queries, &plans.debs)?;
         if !also.is_empty() {
             rows.push(Row::new(
                 RowKind::Count,
@@ -271,6 +259,21 @@ fn installing(
             .collect(),
         prepared: plans,
     })
+}
+
+fn pulled_in(client: &Client, debs: &[Frozen]) -> Result<(worker::Pulled, Vec<String>), Refusal> {
+    let ids: Vec<String> = debs.iter().map(|frozen| frozen.id.clone()).collect();
+    let pulled = worker::pulled(client, &ids)
+        .map_err(|error| refused(&error, Task::Install, &names(debs)))?;
+    let mut also: Vec<String> = pulled
+        .packages
+        .iter()
+        .filter(|package| !debs.iter().any(|frozen| frozen.id == package.id))
+        .map(|package| package.name.clone())
+        .collect();
+    also.sort();
+    also.dedup();
+    Ok((pulled, also))
 }
 
 fn names(frozen: &[Frozen]) -> String {
@@ -343,10 +346,21 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
         if !same {
             return Err(changed_since());
         }
+        let (pulled, also) = pulled_in(client, &plans.debs)?;
+        if also != plans.also {
+            return Err(changed_since());
+        }
+        let new: Vec<&String> = pulled
+            .packages
+            .iter()
+            .filter(|package| package.info == Info::Installing && also.contains(&package.name))
+            .map(|package| &package.name)
+            .collect();
         let references: Vec<Ref<Package>> = plans
             .debs
             .iter()
             .map(|frozen| frozen.reference.clone())
+            .chain(new.into_iter().map(|name| owner.deb(name)))
             .collect();
         let undo = Remove {
             packages: Refs(references.clone()),
@@ -367,7 +381,13 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
         let Key::Flatpak { remote, reference } = &frozen.key else {
             continue;
         };
-        let facts = flatpak::facts(remote, reference, false).map_err(flatpak_refused)?;
+        let facts = match flatpak::facts(remote, reference, false) {
+            Ok(facts) => facts,
+            Err(error) => {
+                job.failed(frozen.reference.as_str(), flatpak_refused(error));
+                continue;
+            }
+        };
         if facts.version != frozen.version {
             job.failed(frozen.reference.as_str(), changed_since());
             continue;

@@ -56,8 +56,8 @@ by the last sync.**
   just before, so the next look reads it again. On SFTP size and time decide; a server time within
   two seconds of the listing, by the server's clock, is compared by content, and every file is read
   again over 30 days at idle, which is when a change there that kept size and time is found. Absence
-  is looked at again in its place before anything is deleted for it: a listing made while names
-  change can miss one.
+  is looked at again in its place, with the marker there, before anything is deleted for it: a
+  listing made while names change can miss one.
 - **The brake.** Counted over a rolling hour per side: more than 20 deletions that are a tenth of
   the folder, more than 500, or everything (two or more files); more than 100 replaced files that
   are a third of it, or any 20 whose time goes backwards. It offers Continue, Put Back (from the
@@ -80,15 +80,17 @@ by the last sync.**
   or stale lock stops the batch. Who breaks a stale lock first removes what its holder was
   uploading, so that a rename still on its way finds nothing, and a computer whose answer was lost
   leaves its lock to go stale; one's own from before a crash is taken over at once. Just before
-  replacing, the version there is kept in `.bande-sync/replaced` (`hardlink@openssh.com`) and compared; if it is not the known one it
-  becomes a conflict. The gap left is another program writing between those two requests; set-up
-  says so. Without hard links or atomic replace, the version there is renamed to `replaced`,
-  compared, and put back if it is not the known one; the new one then takes the free name. That
-  leaves no gap (a copy would) but the name is gone for a moment. A new file is put in place with a
-  rename that refuses an existing name.
+  replacing, the version there is kept in `.bande-sync/replaced` (`hardlink@openssh.com`) and
+  compared; if it is not the known one it becomes a conflict. The gap left is another program
+  writing between those two requests; set-up says so. Without hard links or atomic replace, the
+  version there is renamed to `replaced`, compared, and put back if it is not the known one; the new
+  one then takes the free name. That leaves no gap (a copy would) but the name is gone for a moment;
+  if something takes it then, the version set aside comes back beside it. A new file is put in place
+  with a rename that refuses an existing name.
 - **What may be no edit** (its time is not newer, both sides once agreed on that content, or it is
   empty: a restored backup, or what a power cut left) replaces a version only after that one went to
-  Trash here or to `replaced` there, since nothing else would hold it.
+  Trash here or to `replaced` there, since nothing else would hold it; if the write then fails, that
+  version comes back.
 - **Versions.** The version recorded is the one in the write's own answer. Without it the file is
   read back and its digest compared; on a difference only our upload is recorded and the server's is
   a new change. Every write's intended digest is stored first, so a server version with that content
@@ -108,11 +110,12 @@ by the last sync.**
   are not made again for the same two digests.
 - **Interrupted anywhere** (crash, power, network, logout), the next run starts from the three
   states again; an action is done only when seen on both sides. What is here is flushed before it is
-  recorded, so that a power cut does not look like a deletion; more than 20 files at once with one
-  `syncfs`, and new downloads a hundred at a time. A request whose answer was lost may still be
-  carried out later, so what was to be moved away is looked for for another day. Moving to Trash,
-  into place and to `deleted` or `replaced` is written down first and checked again by the next
-  run. A full disk, a quota or one unacceptable file holds that file, not the pair.
+  recorded, and so is the staging folder a placed file came from, so that a power cut does not look
+  like a deletion; more than 20 files at once with one `syncfs`, and new downloads a hundred at a
+  time. A request whose answer was lost may still be carried out later, so what was to be moved away
+  is looked for for another day and put back if it is not what was taken, file or folder. Moving to
+  Trash, into place and to `deleted` or `replaced` is written down first and checked again by the
+  next run. A full disk, a quota or one unacceptable file holds that file, not the pair.
 - **Names** the other side cannot hold are left out and listed, never renamed silently. Links,
   sockets and devices are left out; times and, over SFTP, the executable bit are kept.
 - **Left out always**: partial downloads, lock and swap files, `.bande-sync`, a disk's own Trash,

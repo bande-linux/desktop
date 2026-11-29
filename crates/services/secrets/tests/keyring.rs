@@ -360,7 +360,7 @@ fn a_program_reads_and_removes_an_item_shared_with_it_but_never_saves_into_it() 
     let client = bus.connect().unwrap();
     let session = plain_session(&client);
     let (found, _) = search(&client, ("network", "home"));
-    assert_eq!(found, [item.clone()]);
+    assert_eq!(found, std::slice::from_ref(&item));
 
     assert_eq!(
         read_secret(&client, &item, &session).unwrap().2,

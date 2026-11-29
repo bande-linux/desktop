@@ -142,6 +142,8 @@ Paths are under `crates/`.
 | `libs/intents/src/receipts.rs` | Durability: a job cut short, also inside a character, is undone by the steps that were kept whole. |
 | `libs/app/tests/intents.rs` | An app serves its intents without a window and then opens one. |
 | `services/settings-intents/tests/settings.rs` | `bande settings set` and `bande undo` after the owner restarted; the owners' harness: killed at every step, a state folder it cannot write, another program's plan, limits, a sandboxed caller. |
+| `services/system-intents/tests/devices.rs` | The devices owner stands the owners' harness with `devices.connect` against a fake BlueZ on a private system bus; the command line finds devices by kind and nearby, and an unpaired device is not connected. |
+| `services/system-intents/tests/print.rs` | A print job of a fake print service is found by its printer, with the printer's state, and cancelled through the command line. |
 | `services/system-intents/tests/backups.rs` | The backups owner over a backup service of the test on the system bus stands the owners' harness with `backups.start`; `bande backups get` names its disk. |
 | `services/system-intents/tests/session.rs` | The owners' harness on staying awake, against a service manager and a power service of the test; a sum computed by the `bande` command line. |
 | `shell/launcher/tests/offers.rs` | An intent run from a row in Search, its notice and Undo. |
@@ -255,8 +257,12 @@ Paths are under `crates/`.
 | `apps/clock/tests/alarm_time.rs` `an_agent_started_late_rings_a_missed_alarm_once_but_not_a_stale_one` | The agent started by the wake-up timer or at login after the alarm's minute must still ring a missed one-off alarm, once, and turn it off, but not ring one more than an hour old. |
 | `apps/clock/tests/alarm_time.rs` `an_unreadable_file_is_kept_under_a_dated_name_before_starting_over` | Start Over never loses or replaces a file Clock could not read: it is kept beside it under a dated name, and a second one with the same name is refused. |
 | `apps/clock/tests/intents.rs` | A timer started by an intent, with no window, rings; the program started for an intent leaves a minute after its last caller, not before; the owners' harness on removing an alarm. |
+| `apps/recorder/tests/crash.rs` `a_recording_survives_a_crash_up_to_its_last_second` | A recording killed mid-way keeps all but its last second, in Opus and in FLAC. |
+| `apps/recorder/tests/intents.rs` `a_program_finds_and_trims_a_recording_and_cannot_start_one_unasked` | End to end on the test bus with the files owner: a program finds a recording and exports a part of it into the recordings folder, and `recordings.start` is critical and records nothing unasked. |
 | `apps/monitor/tests/intents.rs` | A process is found by its name and asked to quit, and is not ended without asking; one the session needs (in a login scope, when the test runs in one) is refused either way. |
 | `apps/monitor/tests/signal.rs` `quit_and_force_quit_signal_the_sampled_process_and_never_a_reused_pid` | Against real `/proc`: Quit and Force Quit send `SIGTERM` and `SIGKILL` to a real sampled process, and a reused PID (another start time) or an exited process is never signalled. |
+| `apps/music/tests/music.rs` `a_new_album_plays_through_intents_and_answers_media_keys` | An album copied into the Music folder is found by `music.find_album`, played in track order by `music.start`, moved on by MPRIS Next, and undone to the earlier queue. |
+| `apps/music/tests/music.rs` `the_owner_stands_what_every_owner_must` | The music owner stands the owners' harness with `music.update_playlist`. |
 | `apps/software/tests/catalog.rs` `a_dep11_file_with_a_syntax_error_is_read_up_to_the_error_and_no_further` | Regression: a YAML syntax error used to make the catalogue loop forever. |
 | `apps/software/tests/catalog.rs` `appstream_xml_that_declares_a_doctype_is_read` | Regression: Debian's AppStream XML declares a DOCTYPE, so the parser refused the file and lost all its apps. |
 | `apps/installer/tests/deb.rs` `a_built_deb_opens_with_its_fields_and_a_truncated_download_is_refused` | End to end with `dpkg-deb`: a real `.deb` opens with its fields and its app's name and icon (read from the archive with size caps), and a truncated download is refused instead of shown. |

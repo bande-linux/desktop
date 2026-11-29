@@ -430,6 +430,8 @@ Depends: ${shlibs:Depends},
  init-system-helpers (>= 1.66),
  ${misc:Depends}
 Recommends: bande-power,
+ bande-printd,
+ bluez,
  default-logind | logind,
  network-manager
 Suggests: bande-backup,
@@ -1216,6 +1218,28 @@ Description: calculator for the Bande desktop
  radians, hexadecimal, octal and binary with bitwise operations and word
  sizes, Reverse Polish Notation and a paper tape.
 
+Package: bande-music
+Architecture: any
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Section: sound
+Depends: ${shlibs:Depends},
+ fonts-inter,
+ fonts-manrope,
+ fonts-jetbrains-mono,
+ bande-player (= ${binary:Version}),
+ gstreamer1.0-plugins-base,
+ ${misc:Depends}
+Recommends: gstreamer1.0-plugins-good,
+ gstreamer1.0-pulseaudio,
+ gstreamer1.0-libav
+Description: music library for the Bande desktop
+ The music library of the Bande desktop: the songs in the Music folder by
+ song, album, artist and playlist, with a queue, search and media keys.
+ Tags are read from the files in a confined process, and playlists are
+ kept as M3U files. Search, the command line and agents can find and
+ play music through Bande Intents.
+
 Package: bande-player
 Architecture: any
 Built-Using: ${cargo:Built-Using}
@@ -1277,6 +1301,31 @@ Description: clock with alarms, timers and a stopwatch for the Bande desktop
  database. Alarms and timers ring through a notification with sound even
  when Clock's window is closed, and the shell's Clock menu shows the
  running timers and the next alarm.
+
+Package: bande-recorder
+Architecture: any
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Section: sound
+Depends: ${shlibs:Depends},
+ fonts-inter,
+ fonts-manrope,
+ fonts-jetbrains-mono,
+ gstreamer1.0-plugins-base,
+ gstreamer1.0-pipewire,
+ ${misc:Depends}
+Recommends: bande-notify (= ${binary:Version}),
+ bande-indexer (= ${binary:Version}),
+ gstreamer1.0-plugins-good
+Suggests: gstreamer1.0-plugins-bad
+Description: sound recorder for the Bande desktop
+ The sound recorder of the Bande desktop: records from a chosen
+ microphone to Opus or FLAC, with pause, marks and optional noise
+ suppression. Recording goes on with the window closed and a notification
+ says so, and a recording survives a crash up to its last second.
+ Recordings can be renamed, played, shown in Files and trimmed into a
+ copy, and other programs can find, start and export them through Bande
+ Intents with the person's permission.
 
 Package: bande-text-editor
 Architecture: any
@@ -1387,7 +1436,9 @@ Recommends: bande-greeter (>= ${source:Version}),
  bande-calculator (>= ${source:Version}),
  bande-viewer (>= ${source:Version}),
  bande-player (>= ${source:Version}),
+ bande-music (>= ${source:Version}),
  bande-clock (>= ${source:Version}),
+ bande-recorder (>= ${source:Version}),
  bande-disks (>= ${source:Version}),
  bande-text-editor (>= ${source:Version}),
  bande-mail (>= ${source:Version}),

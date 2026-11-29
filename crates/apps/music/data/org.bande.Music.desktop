@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+Name[sv]=Musik
+Comment=Play the music in your Music folder
+Comment[sv]=Spela musiken i din musikmapp
+Icon=org.bande.Music
+Exec=bande-music
+Categories=AudioVideo;Audio;Player;
+Keywords=music;songs;albums;artists;playlist;
+Keywords[sv]=musik;låtar;album;artister;spellista;
+StartupNotify=true

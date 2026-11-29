@@ -53,12 +53,11 @@ pub fn is_snapshot_id(id: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-pub fn is_writable_file(file: &OwnedFd) -> bool {
-    let regular = fstat(file)
-        .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile);
-    let writable =
-        fcntl_getfl(file).is_ok_and(|flags| flags.intersects(OFlags::WRONLY | OFlags::RDWR));
-    regular && writable
+pub fn is_pipe_to_write(pipe: &OwnedFd) -> bool {
+    let fifo =
+        fstat(pipe).is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::Fifo);
+    let writable = fcntl_getfl(pipe).is_ok_and(|flags| flags.contains(OFlags::WRONLY));
+    fifo && writable
 }
 
 fn owned_files(output: &[u8], paths: &[String], caller: u32) -> io::Result<Vec<(String, Node)>> {

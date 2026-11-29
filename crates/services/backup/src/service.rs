@@ -359,10 +359,10 @@ impl Service {
         let into = std::os::fd::OwnedFd::from(into);
         if !versions::is_plain_path(&path)
             || !versions::is_snapshot_id(&snapshot)
-            || !versions::is_writable_file(&into)
+            || !versions::is_pipe_to_write(&into)
         {
             return Err(fdo::Error::InvalidArgs(
-                "a plain path, a backup and a file to write".to_owned(),
+                "a plain path, a backup and a pipe to write to".to_owned(),
             ));
         }
         self.read(RESTORE_LIMIT, move |repository, host| {

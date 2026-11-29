@@ -1083,8 +1083,8 @@ only during work; NFS mounts as version 4, or version 3 with `nolock`, so neithe
 computer's `rpcbind`, which stays as `nfs-common` sets it up. Files browses `restic mount` read-only under `/run/bande-backup-browse`, with
 the old owner and mode enforced by the kernel, and restores by copying as the person. Without
 mounting, `Versions` lists the backups of files the caller owned then (`restic find` of plain
-absolute paths), and `Restore` writes one of them into a file the caller opened and passed
-(`restic dump`). `Stop` ends a run and keeps the disk; `Release` ejects it.
+absolute paths), and `Restore` writes one of them into a pipe the caller passed (`restic dump`),
+so the caller writes the file itself. `Stop` ends a run and keeps the disk; `Release` ejects it.
 
 ## Updates
 

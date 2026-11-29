@@ -1039,16 +1039,8 @@ impl Run<'_> {
         }
     }
 
-    fn snapshots(&self) -> Vec<Snapshot> {
-        let Ok(id) = host() else {
-            return Vec::new();
-        };
-        self.repository
-            .snapshots(self.stopper(), &id)
-            .unwrap_or_else(|error| {
-                tracing::warn!("cannot list the backups: {error}");
-                Vec::new()
-            })
+    fn snapshots(&self) -> io::Result<Vec<Snapshot>> {
+        self.repository.snapshots(self.stopper(), &host()?)
     }
 
     fn make_room(&self) -> bool {
@@ -1056,7 +1048,10 @@ impl Run<'_> {
             return false;
         }
         self.shared.set_phase(phase::TIDYING);
-        let snapshots = self.snapshots();
+        let snapshots = self.snapshots().unwrap_or_else(|error| {
+            tracing::warn!("cannot list the backups: {error}");
+            Vec::new()
+        });
         let removable = snapshots.len().saturating_sub(1);
         if removable > 0 {
             let oldest = removable.div_ceil(4);
@@ -1219,7 +1214,13 @@ impl Run<'_> {
     }
 
     fn count_versions(&self) {
-        let snapshots = self.snapshots();
+        let snapshots = match self.snapshots() {
+            Ok(snapshots) => snapshots,
+            Err(error) => {
+                tracing::warn!("cannot count the backups: {error}");
+                return;
+            }
+        };
         let oldest = snapshots.first().map_or(0, Snapshot::seconds);
         let count = u32::try_from(snapshots.len()).unwrap_or(u32::MAX);
         self.shared.change(|state| {

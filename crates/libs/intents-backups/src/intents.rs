@@ -4,6 +4,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use std::{fs, io, thread};
 
 use bande_backup::client::{self, BackupProxy, HOUR, MOST_PATHS, Status, phase, problem};
 use bande_intents::{
@@ -15,6 +16,7 @@ use bande_l10n::{text, tr, trn};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 use rustix::fs::{AtFlags, Mode, OFlags, openat, unlinkat};
+use rustix::pipe::{PipeFlags, pipe_with};
 use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 
@@ -159,7 +161,7 @@ impl Backups {
         opened
             .into_iter()
             .map(|opened| {
-                let path = std::fs::read_link(format!("/proc/self/fd/{}", opened.file.as_raw_fd()))
+                let path = fs::read_link(format!("/proc/self/fd/{}", opened.file.as_raw_fd()))
                     .map_err(failed)?
                     .into_os_string()
                     .into_string()
@@ -558,9 +560,16 @@ fn write_restored(restoring: &Restoring, written: &mut Vec<Written>) -> Result<(
             Mode::from_raw_mode(version.mode & READ_AND_WRITE | OWNER_READ_AND_WRITE),
         )
         .map_err(failed)?;
-        proxy
-            .restore(&file.path, &restoring.snapshot, made.as_fd().into())
-            .map_err(unread(&status))?;
+        let (from, into) = pipe_with(PipeFlags::CLOEXEC).map_err(failed)?;
+        let copying =
+            thread::spawn(move || io::copy(&mut fs::File::from(from), &mut fs::File::from(made)));
+        let restored = proxy.restore(&file.path, &restoring.snapshot, into.as_fd().into());
+        drop(into);
+        restored.map_err(unread(&status))?;
+        copying
+            .join()
+            .map_err(|_| failed("the restored file could not be written"))?
+            .map_err(failed)?;
     }
     Ok(())
 }

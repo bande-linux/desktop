@@ -15,10 +15,10 @@
     </defaults>
   </action>
   <action id="org.bande.backup.control">
-    <description>Start or pause a backup</description>
-    <description xml:lang="sv">Starta eller pausa en säkerhetskopiering</description>
-    <message>Authentication is required to start or pause a backup.</message>
-    <message xml:lang="sv">Autentisering krävs för att starta eller pausa en säkerhetskopiering.</message>
+    <description>Use the backups</description>
+    <description xml:lang="sv">Använda säkerhetskopiorna</description>
+    <message>Authentication is required to back up, browse or restore files.</message>
+    <message xml:lang="sv">Autentisering krävs för att säkerhetskopiera, bläddra bland eller återställa filer.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

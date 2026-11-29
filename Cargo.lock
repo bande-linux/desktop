@@ -1967,6 +1967,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-recorder"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-audio",
+ "bande-datetime",
+ "bande-files-intents",
+ "bande-fs",
+ "bande-inbox",
+ "bande-intents",
+ "bande-intents-media",
+ "bande-l10n",
+ "bande-notify",
+ "bande-test-bus",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "bande-xdg",
+ "gstreamer",
+ "gstreamer-app",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-render"
 version = "0.2.0"
 dependencies = [

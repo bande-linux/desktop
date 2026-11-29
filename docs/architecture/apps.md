@@ -2,7 +2,7 @@
 
 Every Bande app is built on `bande-app` (`crates/libs/app`) and lives in `crates/apps/<name>`,
 packaged as `bande-<name>`: Files, Settings, Dictionary (Look Up), Terminal, Software, Package
-Installer, System Monitor, Mail, Notes, Calendar, Contacts, Velox, Calculator, Player, Viewer, Clock, Text Editor,
+Installer, System Monitor, Mail, Notes, Calendar, Contacts, Velox, Calculator, Player, Viewer, Clock, Recorder, Text Editor,
 Disks, Archives and Screen Sharing (`screen-viewer`). The file chooser portal and the keyring prompt are the two programs there that
 are not. `crates/apps/template` is the starting point of a new app (`ci/new-app.sh <dir> <Id>
 "<Name>"`), a real app that is checked and tested with the others and never released. Code that

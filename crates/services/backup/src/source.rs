@@ -67,7 +67,7 @@ pub fn sources() -> Vec<PathBuf> {
     }
 }
 
-fn literal_pattern(path: &str) -> String {
+pub(crate) fn literal_pattern(path: &str) -> String {
     let mut pattern = String::with_capacity(path.len());
     for character in path.chars() {
         if matches!(character, '*' | '?' | '[' | '\\') {

@@ -208,13 +208,7 @@ impl State {
 
     fn toggle_panel_on(&mut self, panel: bande_shell_v1::Panel, screen: usize) {
         self.carry_hidden_layers_to(screen);
-        for anchor in self
-            .panel_anchors
-            .iter()
-            .filter(|anchor| anchor.panel == panel && self.relays(anchor))
-        {
-            self.each_shell(|shell| send_panel_anchor(shell, anchor));
-        }
+        self.relay_panel_anchors();
         self.each_shell(|shell| shell.toggle_panel(panel));
     }
 
@@ -230,6 +224,16 @@ impl State {
                     .any(|layer| layer.namespace() == namespace)
             })
             .unwrap_or_else(|| self.screen_for_layer(namespace))
+    }
+
+    pub(crate) fn relay_panel_anchors(&self) {
+        for anchor in self
+            .panel_anchors
+            .iter()
+            .filter(|anchor| self.relays(anchor))
+        {
+            self.each_shell(|shell| send_panel_anchor(shell, anchor));
+        }
     }
 
     fn relays(&self, anchor: &PanelAnchor) -> bool {

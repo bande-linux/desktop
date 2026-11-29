@@ -75,6 +75,7 @@ impl State {
     }
 
     pub(crate) fn carry_hidden_layers_to(&mut self, to: usize) {
+        let mut carried = false;
         for from in (0..self.screens.len()).filter(|from| *from != to) {
             let hidden: Vec<LayerSurface> = layer_map_for_output(&self.screens[from].output)
                 .layers()
@@ -95,7 +96,11 @@ impl State {
                     continue;
                 }
                 send_preferred_scale(layer.wl_surface(), self.screens[to].scale());
+                carried = true;
             }
+        }
+        if carried {
+            self.relay_panel_anchors();
         }
     }
 

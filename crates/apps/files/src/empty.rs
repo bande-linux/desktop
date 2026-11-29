@@ -6,7 +6,7 @@ use bande_volumes::{connected_volume_of, on_connected_volume};
 use crate::browser::Location;
 use crate::controls::{Signal, sender};
 use crate::tabs::location_title;
-use crate::view::{FilesView, Request};
+use crate::view::{COLUMN_WIDTH, FilesView, Request};
 use crate::views::ViewMode;
 
 const GAP: f32 = 8.0;
@@ -152,7 +152,8 @@ impl FilesView {
                 content.width,
                 (content.height - Table::HEADER_HEIGHT).max(0.0),
             ),
-            _ => content,
+            ViewMode::Columns => Rect::new(content.x, content.y, COLUMN_WIDTH, content.height),
+            ViewMode::Icons | ViewMode::Gallery => content,
         }
     }
 

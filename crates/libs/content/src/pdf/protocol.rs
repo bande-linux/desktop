@@ -38,12 +38,44 @@ pub struct Heading {
     pub page: Option<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FieldKind {
+    Text { multiline: bool },
+    Check,
+    Radio,
+    Choice { list: bool, edit: bool },
+    Signature,
+    Button,
+}
+
+/// A form field that can be filled, by its full name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Field {
+    pub name: String,
+    pub kind: FieldKind,
+    pub value: String,
+    pub options: Vec<String>,
+    pub page: Option<usize>,
+}
+
+/// A signature in a document, and the changes its certification allows (1 none, 2 filling in
+/// forms, 3 also notes) when it certifies the document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub field: String,
+    pub signer: Option<String>,
+    pub when: Option<String>,
+    pub certifies: Option<u8>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Opened {
     pub pages: Vec<(f32, f32)>,
     pub outline: Vec<Heading>,
     pub version: String,
     pub details: Vec<(String, String)>,
+    pub fields: Vec<Field>,
+    pub signatures: Vec<Signature>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

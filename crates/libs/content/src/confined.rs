@@ -10,14 +10,21 @@ use std::time::{Duration, Instant};
 use bande_xdg::wait_for_exit;
 use serde::{Deserialize, Serialize};
 
-use crate::decode::{Decoded, Failure, Frame, Kind, Level, MAX_PIXELS, Pixels, Prepared, open};
+use crate::decode::{
+    Decoded, Failure, Frame, Kind, Level, MAX_FILE_BYTES, MAX_PIXELS, Pixels, Prepared, open,
+};
 use crate::facts::{Facts, PhotoFacts, photo_facts};
 use crate::import::{DocumentFacts, Importer};
+use crate::pdf::edit::{self, Change, Edited, Made, Refused};
 use crate::pdf::protocol;
 use crate::sandbox::{only_compute_and_start_threads_from_now_on, only_compute_from_now_on};
 use crate::{confine, worker_program};
 
 const PICTURE_FLAG: &str = "--picture-worker";
+const EDIT_FLAG: &str = "--pdf-edit-worker";
+const EDIT_TIME: Duration = Duration::from_secs(120);
+const EDIT_SOURCES: usize = 64;
+const EDIT_GROWTH: u64 = 64 << 20;
 const FACTS_FLAG: &str = "--facts-worker";
 const FACTS_TIME: Duration = Duration::from_secs(15);
 const FACTS_INPUT: u64 = 256 << 20;
@@ -269,6 +276,7 @@ pub fn serve_worker(arguments: &[String]) -> Option<ExitCode> {
                 _ => ExitCode::FAILURE,
             })
         }
+        [flag] if flag == EDIT_FLAG => Some(serve_edit()),
         [flag, path] if flag == protocol::WORKER_FLAG => {
             Some(crate::pdf::worker::run(Path::new(path)))
         }
@@ -458,4 +466,120 @@ pub fn decode_confined(path: &Path, longest: u32) -> Result<Decoded, Failure> {
             ..Facts::default()
         },
     })
+}
+
+#[derive(Serialize, Deserialize)]
+struct EditAsk {
+    change: Change,
+    made: Made,
+    sizes: Vec<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+enum EditReply {
+    Edited {
+        pages: usize,
+        breaks_signature: bool,
+    },
+    Refused(Refused),
+}
+
+/// Why a PDF was not edited.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditFailure {
+    Refused(Refused),
+    Worker(WorkerFailure),
+}
+
+fn serve_edit() -> ExitCode {
+    confine();
+    let mut input = io::BufReader::new(io::stdin().lock());
+    let Ok(Some(ask)) = protocol::read::<EditAsk>(&mut input) else {
+        return ExitCode::FAILURE;
+    };
+    if ask.sizes.len() > EDIT_SOURCES || ask.sizes.iter().any(|size| *size > MAX_FILE_BYTES) {
+        return ExitCode::FAILURE;
+    }
+    let mut sources = Vec::new();
+    for size in &ask.sizes {
+        let mut bytes = vec![0; *size as usize];
+        if input.read_exact(&mut bytes).is_err() {
+            return ExitCode::FAILURE;
+        }
+        sources.push(Arc::new(bytes));
+    }
+    drop(input);
+    if !only_compute_from_now_on() {
+        return ExitCode::FAILURE;
+    }
+    let (reply, payload) = match edit::edit(&sources, &ask.change, ask.made) {
+        Ok(edited) => (
+            EditReply::Edited {
+                pages: edited.pages,
+                breaks_signature: edited.breaks_signature,
+            },
+            edited.bytes,
+        ),
+        Err(refused) => (EditReply::Refused(refused), Vec::new()),
+    };
+    match protocol::write(&mut io::stdout().lock(), &reply, &payload) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+/// Makes `change` to the PDF `sources` in a confined worker; an update appends to the first.
+pub fn edit_confined(
+    sources: &[&[u8]],
+    change: &Change,
+    made: Made,
+) -> Result<Edited, EditFailure> {
+    let worker = EditFailure::Worker;
+    let ask = EditAsk {
+        change: change.clone(),
+        made,
+        sizes: sources.iter().map(|source| source.len() as u64).collect(),
+    };
+    let (reader, mut writer) = io::pipe().map_err(|error| {
+        tracing::warn!("cannot reach a PDF editor: {error}");
+        worker(WorkerFailure::NotStarted)
+    })?;
+    let total: u64 = ask.sizes.iter().sum();
+    let mut framed = Vec::new();
+    protocol::write(&mut framed, &ask, &[]).map_err(|_| worker(WorkerFailure::Failed))?;
+    let out = thread::scope(|scope| {
+        scope.spawn(move || {
+            let written = io::Write::write_all(&mut writer, &framed).and_then(|()| {
+                sources
+                    .iter()
+                    .try_for_each(|source| io::Write::write_all(&mut writer, source))
+            });
+            if let Err(error) = written {
+                tracing::debug!("a PDF editor stopped reading: {error}");
+            }
+        });
+        run_worker(
+            &[OsStr::new(EDIT_FLAG)],
+            Stdio::from(reader),
+            total + EDIT_GROWTH,
+            EDIT_TIME,
+        )
+    });
+    let out = out.map_err(worker)?;
+    let mut input = out.as_slice();
+    let reply: EditReply = protocol::read(&mut input)
+        .ok()
+        .flatten()
+        .ok_or(worker(WorkerFailure::Failed))?;
+    match reply {
+        EditReply::Refused(refused) => Err(EditFailure::Refused(refused)),
+        EditReply::Edited {
+            pages,
+            breaks_signature,
+        } => Ok(Edited {
+            bytes: input.to_vec(),
+            pages,
+            breaks_signature,
+        }),
+    }
 }

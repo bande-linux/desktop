@@ -22,6 +22,7 @@ use hayro::{RenderCache, RenderSettings, render_into};
 use crate::confine;
 use crate::decode::read_file;
 use crate::import::DocumentFacts;
+use crate::pdf::edit::form;
 use crate::pdf::outline::{details, outline};
 use crate::pdf::protocol::{self, Ask, Glyph, MAX_RENDER_PIXELS, Opened, Render, Reply, Use};
 
@@ -181,11 +182,14 @@ fn version(pdf: &Pdf) -> String {
 
 fn serve(pdf: &Pdf, shared: &Shared) -> ExitCode {
     let pages = pdf.pages();
+    let (fields, signatures) = form(pdf);
     let opened = Opened {
         pages: pages.iter().map(Page::render_dimensions).collect(),
         outline: outline(pdf),
         version: version(pdf),
         details: details(pdf),
+        fields,
+        signatures,
     };
     if !send(&Reply::Opened(opened), &[]) {
         return ExitCode::FAILURE;

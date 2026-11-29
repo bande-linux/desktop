@@ -147,12 +147,13 @@ fn banners_keep_their_place_while_notifications_open_and_close() {
         shell,
         deadline: Instant::now() + PATIENCE,
     };
-    while !asked.load(Ordering::SeqCst) {
-        session.draw("the appearance to be asked for");
-    }
+    session
+        .frames
+        .run_until(&mut session.server, || asked.load(Ordering::SeqCst));
     let empty = session.until("the wallpaper", shows_wallpaper);
     let app = Connection::session().unwrap();
     let mut column = None;
+    let mut before = empty.clone();
     for summary in ["Your code is 123456", "Your code is 654321"] {
         let request = Request {
             app_name: "Mail",
@@ -166,7 +167,9 @@ fn banners_keep_their_place_while_notifications_open_and_close() {
             desktop_entry: None,
         };
         notify(&app, &request).expect("Notify");
-        let banner = session.until("a banner", |shown| leftmost_change(&empty, shown).is_some());
+        let banner = session.until("a banner", |shown| {
+            leftmost_change(&before, shown).is_some()
+        });
         let column = *column.get_or_insert_with(|| leftmost_change(&empty, &banner).unwrap());
         let center = (column + CENTER_INSET, CENTER_INSET);
         let placed = |shown: &Snapshot| {
@@ -180,6 +183,8 @@ fn banners_keep_their_place_while_notifications_open_and_close() {
         chord(&mut session.server, &[KEY_LEFTMETA, KEY_N]);
         session.until("Notifications", placed);
         chord(&mut session.server, &[KEY_LEFTMETA, KEY_N]);
-        session.until("Notifications to close", |shown| !placed(shown));
+        before = session.until("the banners after Notifications", |shown| {
+            !placed(shown) && leftmost_change(&empty, shown).is_some()
+        });
     }
 }

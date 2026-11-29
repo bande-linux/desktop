@@ -1172,7 +1172,7 @@ impl Shared {
         }
         reached("performing");
         if !record.asked.is_empty()
-            && !held.unkept
+            && (!held.unkept || held.undoes.is_some())
             && let Err(refusal) = self.store_receipt(record, State::Begun, None)
         {
             return Outcome::refused(refusal);

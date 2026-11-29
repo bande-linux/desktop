@@ -888,7 +888,18 @@ impl TasksView {
             return;
         };
         let values = self.values(found, &task);
-        let form = self.inspector_form(&values, !self.writable(found, &task));
+        let info = &self.library.lists[found.list].info;
+        let read_only = match (task.read_only, info.read_only) {
+            (true, _) => Some(tr!(
+                "This task belongs to an event, so it is changed in Calendar."
+            )),
+            (false, true) => Some(tr!(
+                "The list “{list}” cannot be changed here.",
+                list = list_name(&self.library, info)
+            )),
+            (false, false) => None,
+        };
+        let form = self.inspector_form(&values, read_only.as_deref());
         if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host) {
             let id = match old {
                 Some(old) => host.replace(old, form),
@@ -957,20 +968,14 @@ impl TasksView {
     /// Shows `values` in the inspector, but for what is being typed or has the focus.
     fn fill(&mut self, values: &Values) {
         let focus = self.ui.focus();
-        let free = |id: Option<WidgetId>, field: Option<Field>| {
-            id.filter(|id| {
-                Some(*id) != focus
-                    && field.is_none_or(|field| !self.inspector.typed.contains(&field))
-            })
+        let free = |id: Option<WidgetId>, field: Field| {
+            id.filter(|id| Some(*id) != focus && !self.inspector.typed.contains(&field))
         };
         let texts = [
-            (
-                free(self.inspector.title, Some(Field::Title)),
-                &values.title,
-            ),
-            (free(self.inspector.due, Some(Field::Due)), &values.due),
-            (free(self.inspector.time, Some(Field::Time)), &values.time),
-            (free(self.inspector.link, Some(Field::Link)), &values.link),
+            (free(self.inspector.title, Field::Title), &values.title),
+            (free(self.inspector.due, Field::Due), &values.due),
+            (free(self.inspector.time, Field::Time), &values.time),
+            (free(self.inspector.link, Field::Link), &values.link),
         ];
         for (id, text) in texts {
             if let Some(id) = id {
@@ -981,14 +986,14 @@ impl TasksView {
                 });
             }
         }
-        if let Some(id) = free(self.inspector.notes, Some(Field::Notes)) {
+        if let Some(id) = free(self.inspector.notes, Field::Notes) {
             self.ui.update_widget::<TextView>(id, |view, _| {
                 if view.text() != values.notes {
                     view.set_text(&values.notes);
                 }
             });
         }
-        if let Some(id) = free(self.inspector.done, None) {
+        if let Some(id) = self.inspector.done {
             let state = match values.done {
                 true => CheckState::On,
                 false => CheckState::Off,
@@ -1015,7 +1020,7 @@ impl TasksView {
             .retain(|signal| !matches!(signal, Signal::Typed(_)));
     }
 
-    fn inspector_form(&mut self, values: &Values, read_only: bool) -> ScrollView {
+    fn inspector_form(&mut self, values: &Values, read_only: Option<&str>) -> ScrollView {
         let mut lines = Vec::new();
         let signals = Rc::clone(&self.signals);
         let field = |label: &str, placeholder: &str, text: &str, which: Field| {
@@ -1034,13 +1039,8 @@ impl TasksView {
         let done = Checkbox::new(&tr!("Done"), state, move |on| done(Signal::Done(on)));
         self.inspector.done = Some(done.id());
         lines.push(FormLine::Wide(boxed(done)));
-        if read_only {
-            lines.push(FormLine::Wide(boxed(
-                Label::new(&tr!(
-                    "This task belongs to an event, so it is changed in Calendar."
-                ))
-                .secondary(),
-            )));
+        if let Some(read_only) = read_only {
+            lines.push(FormLine::Wide(boxed(Label::new(read_only).secondary())));
         }
         lines.push(FormLine::Heading(tr!("When")));
         let today = self.formats.numeric_date(Zoned::now().date());
@@ -1461,6 +1461,14 @@ impl TasksView {
         let uid = task.todo.uid.clone();
         let mut all = vec![found];
         all.extend(self.library.subtasks(found.list, &uid));
+        if all.iter().any(|at| {
+            self.library
+                .task(*at)
+                .is_some_and(|task| !self.writable(*at, task))
+        }) {
+            self.refuse_change(found.list);
+            return;
+        }
         self.remember(all.clone());
         let position = self
             .selected

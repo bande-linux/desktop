@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use bande_dav::{Cached, Pending, RemoteCalendar, Trash, href_for, new_uid, read_or_set_aside};
+use bande_l10n::tr;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -585,7 +586,20 @@ impl Library {
         Some(index)
     }
 
+    fn removable(&self, found: Found) -> bool {
+        self.lists.get(found.list).is_some_and(|list| {
+            !list.info.read_only
+                && list
+                    .items
+                    .get(found.item)
+                    .is_some_and(|stored| stored.parsed.as_ref().is_none_or(|it| !it.read_only))
+        })
+    }
+
     fn remove(&mut self, found: Found) -> bool {
+        if !self.removable(found) {
+            return false;
+        }
         let local = self.local(found.list);
         let Some(target) = self.lists.get_mut(found.list) else {
             return false;
@@ -593,9 +607,6 @@ impl Library {
         let Some(stored) = target.items.get_mut(found.item) else {
             return false;
         };
-        if target.info.read_only || stored.parsed.as_ref().is_some_and(|it| it.read_only) {
-            return false;
-        }
         match (local, stored.pending) {
             (true, _) | (false, Some(Pending::Create)) => {
                 target.items.remove(found.item);
@@ -611,6 +622,11 @@ impl Library {
         let mut last_first = found.to_vec();
         last_first.sort_by_key(|at| (at.list, std::cmp::Reverse(at.item)));
         last_first.dedup();
+        if !last_first.iter().all(|at| self.removable(*at)) {
+            return Err(std::io::Error::other(tr!(
+                "A task in it belongs to an event or to a list that cannot be changed here."
+            )));
+        }
         let removed: Vec<(&str, &str, &str)> = last_first
             .iter()
             .filter_map(|at| {
@@ -624,11 +640,12 @@ impl Library {
             })
             .collect();
         self.trash.keep(&removed)?;
-        let removed = self.within_hold(|library| last_first.iter().all(|at| library.remove(*at)));
-        match removed {
-            true => Ok(()),
-            false => Err(std::io::Error::other("a task cannot be removed")),
-        }
+        self.within_hold(|library| {
+            for at in &last_first {
+                library.remove(*at);
+            }
+        });
+        Ok(())
     }
 
     /// Moves the task at `found` to `list`; returns where it is now.

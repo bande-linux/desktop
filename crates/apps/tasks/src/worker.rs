@@ -130,10 +130,12 @@ fn run(job: Job, passwords: &mut Passwords, reply: &dyn Fn(Reply)) {
                         }),
                         Err(error) => {
                             reply(Reply::Failed {
-                                account: at.account,
+                                account: at.account.clone(),
                                 error,
                             });
-                            continue;
+                            if unsent == Unsent::Make {
+                                continue;
+                            }
                         }
                     }
                 }

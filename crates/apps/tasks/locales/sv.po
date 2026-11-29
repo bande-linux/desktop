@@ -274,6 +274,9 @@ msgstr "Arkiv"
 msgid "View"
 msgstr "Visa"
 
+msgid "A task in it belongs to an event or to a list that cannot be changed here."
+msgstr "En uppgift i den hör till en händelse eller till en lista som inte kan ändras här."
+
 msgid "At the time it is due"
 msgstr "När den förfaller"
 
@@ -349,11 +352,14 @@ msgstr "Inget planerat"
 msgid "No Tasks"
 msgstr "Inga uppgifter"
 
-msgid "Custom"
-msgstr "Anpassad"
-
 msgid "This task belongs to an event, so it is changed in Calendar."
 msgstr "Uppgiften hör till en händelse, så den ändras i Kalender."
+
+msgid "The list “{list}” cannot be changed here."
+msgstr "Listan ”{list}” kan inte ändras här."
+
+msgid "Custom"
+msgstr "Anpassad"
 
 msgid "When"
 msgstr "När"
@@ -378,9 +384,6 @@ msgstr "Ange en tid som 14:30, eller ingenting för hela dagen."
 
 msgid "The task cannot be changed"
 msgstr "Uppgiften kan inte ändras"
-
-msgid "The list “{list}” cannot be changed here."
-msgstr "Listan ”{list}” kan inte ändras här."
 
 msgid "The change could not be kept"
 msgstr "Ändringen kunde inte sparas"

@@ -889,7 +889,15 @@ impl Window {
             }
         }
         let (extra_width, extra_height) = self.frame().chrome_size();
-        let frame = (size.0 + extra_width, size.1 + extra_height);
+        let bounds = self
+            .state
+            .bounds
+            .filter(|_| sizing == Sizing::Resizable)
+            .unwrap_or((u32::MAX, u32::MAX));
+        let frame = (
+            size.0.saturating_add(extra_width).min(bounds.0),
+            size.1.saturating_add(extra_height).min(bounds.1),
+        );
         self.state.suggested_size = None;
         self.size = frame;
         self.keep_fixed_size(frame);

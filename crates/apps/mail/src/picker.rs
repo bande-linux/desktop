@@ -5,9 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use bande_mail::compose::MAX_ATTACHMENT;
 use bande_mail::portal::choose_files;
-
-pub const MAX_ATTACHMENT: u64 = 25 << 20;
 
 pub enum Picked {
     File(PathBuf, Vec<u8>),

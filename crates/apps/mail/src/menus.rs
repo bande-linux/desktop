@@ -11,6 +11,7 @@ fn item(message: Text, action: &str) -> Entry {
 }
 
 pub const VIEWER: &str = "viewer";
+pub const OPEN_DRAFT: &str = "open-draft:";
 
 pub fn window_menu() -> Vec<Entry> {
     vec![Entry::item(&tr!("Message Viewer"), VIEWER)]
@@ -20,6 +21,18 @@ pub struct Shown {
     pub viewer: bool,
     pub windowed: bool,
     pub composing: bool,
+    pub drafts: Vec<(String, String)>,
+}
+
+fn drafts_menu(drafts: Vec<(String, String)>) -> Vec<Entry> {
+    if drafts.is_empty() {
+        return Vec::new();
+    }
+    let items = drafts
+        .into_iter()
+        .map(|(token, title)| Entry::item(&title, &format!("{OPEN_DRAFT}{token}")))
+        .collect();
+    vec![Entry::submenu(&tr!("Drafts on This Computer"), items)]
 }
 
 pub fn message_menus(printable: bool) -> Vec<Entry> {
@@ -44,6 +57,7 @@ pub fn app_menus(view: &MailView, shown: Shown) -> Vec<Entry> {
         viewer,
         windowed,
         composing,
+        drafts,
     } = shown;
     let targets = view
         .move_targets()
@@ -54,15 +68,19 @@ pub fn app_menus(view: &MailView, shown: Shown) -> Vec<Entry> {
     vec![
         Entry::submenu(
             &tr!("File"),
-            vec![
-                item(text!("New Message"), "compose"),
-                Entry::separator(),
-                item(text!("Add Account…"), "add-account"),
-                Entry::separator(),
-                selection(text!("Find"), "find"),
-                Entry::separator(),
-                bande_app_menu::print_item(viewer),
-            ],
+            [
+                vec![item(text!("New Message"), "compose")],
+                drafts_menu(drafts),
+                vec![
+                    Entry::separator(),
+                    item(text!("Add Account…"), "add-account"),
+                    Entry::separator(),
+                    selection(text!("Find"), "find"),
+                    Entry::separator(),
+                    bande_app_menu::print_item(viewer),
+                ],
+            ]
+            .concat(),
         ),
         edit_submenu(Vec::new()),
         Entry::submenu(

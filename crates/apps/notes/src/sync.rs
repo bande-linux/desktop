@@ -99,15 +99,9 @@ pub fn find_tree(session: &mut Session) -> Result<Option<Tree>> {
 }
 
 fn mark_shared(session: &mut Session, folders: &mut [Found], login: &str) -> Result<()> {
-    let namespaces = match session.namespaces() {
-        Err(Error::Refused(_) | Error::Protocol(_)) => None,
-        namespaces => Some(namespaces?),
-    };
+    let namespaces = session.known_namespaces()?;
     for folder in folders {
-        folder.shared = namespaces
-            .as_ref()
-            .is_none_or(|namespaces| !namespaces.is_personal(&folder.path))
-            || session.is_shared(&folder.path, login)?;
+        folder.shared = session.others_read(namespaces.as_ref(), &folder.path, login)?;
     }
     Ok(())
 }

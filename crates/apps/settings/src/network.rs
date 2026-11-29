@@ -1,5 +1,7 @@
 use bande_l10n::{text, tr};
-use bande_network::{Addressing, ConnectionChange, Ethernet, Ipv6, Network, Outside, VpnState};
+use bande_network::{
+    Addressing, ConnectionChange, ConnectionState, Ethernet, Ipv6, Network, Outside,
+};
 use bande_settings_panes::{PaneId, SettingId, Value};
 use bande_toolkit::ui::{Axis, Button, SegmentedControl, Stack, TextField, Widget};
 use bande_toolkit::{Spacing, TextRole};
@@ -550,17 +552,17 @@ impl SettingsView {
         for vpn in network.vpns {
             let (status, action, command): (String, String, fn(String) -> NetworkCommand) =
                 match vpn.state {
-                    VpnState::Connected => (
+                    ConnectionState::Connected => (
                         tr!("Connected"),
                         tr!("Disconnect"),
                         NetworkCommand::DisconnectVpn,
                     ),
-                    VpnState::Connecting => (
+                    ConnectionState::Connecting => (
                         tr!("Connecting…"),
                         tr!("Disconnect"),
                         NetworkCommand::DisconnectVpn,
                     ),
-                    VpnState::Off => (
+                    ConnectionState::Disconnected => (
                         tr!("Not connected"),
                         tr!("Connect"),
                         NetworkCommand::ConnectVpn,

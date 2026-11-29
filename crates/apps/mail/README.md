@@ -186,6 +186,17 @@ apt install bande-mail
   five minutes. New unread mail shows a notification through `org.freedesktop.Notifications`; clicking it opens the message. The Taskbar icon shows how many messages in the Inbox are unread (`com.canonical.Unity.LauncherEntry`).
 - **Integration.** `org.bande.Mail.desktop` registers Mail for `mailto:` links (choose it in
   Settings ▸ Apps). A second `bande-mail mailto:…` hands the link to the running Mail.
+- **Intents.** Mail owns the `mail` domain of Bande Intents
+  (`docs/architecture/intents/domains/mail.md`), also without a window: `bande mail find`, "new
+  message to anna@example.org" in Search. `src/intents/` declares and serves it from the offline
+  store, which it changes as the window does and whose changes the open window, or else Mail
+  itself, sends to the server. Drafts it writes stay in `~/.local/share/bande-mail/drafts/` until
+  the person opens them (File ▸ Drafts on This Computer, which names the agent that wrote one) and
+  saves or sends them. `mail.send` freezes a draft in the outbox there, holds it for ten seconds,
+  when `mail.cancel_send` still takes it back, and marks it as being sent with its `Message-ID`
+  before SMTP begins; one that was being sent when Mail ended is put back among the drafts, not
+  sent again, and a notification says it may have been sent. Mail serves its attachments to
+  other owners as files.
 
 ## Robustness
 
@@ -198,6 +209,10 @@ that changed since the last sync, a server without
 their usual English names.
 
 ## Tests
+
+`tests/intents.rs` finds, reads, marks, answers and moves a message through the intents without a
+window, puts back a message that was being sent when Mail ended, and runs what every owner must
+stand.
 
 `tests/mail.rs` starts Debian's `dovecot` as the current user on a free loopback port
 (`bande_mail_core::testing`, shared with Notes), with small SMTP listeners and a nameserver beside

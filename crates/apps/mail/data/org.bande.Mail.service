@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.bande.Mail
+Exec=/usr/bin/bande-mail --intents

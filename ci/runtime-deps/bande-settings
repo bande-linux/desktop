@@ -1,5 +1,6 @@
 apt-cache apt required
 /usr/bin/bande-agent bande-agent optional
+/usr/bin/bwrap bubblewrap optional
 /usr/bin/locale libc-bin required
 /usr/bin/net samba-common-bin optional
 /usr/bin/passwd passwd required

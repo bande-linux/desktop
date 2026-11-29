@@ -11,8 +11,8 @@ use crate::proxy::{
     ActiveConnectionProxyBlocking, DeviceProxyBlocking, Ip4ConfigProxyBlocking, WiredProxyBlocking,
 };
 use crate::{
-    ACTIVE_STATE_ACTIVATED, ConnectionSettings, DEVICE_STATE_ACTIVATED, DEVICE_TYPE_ETHERNET,
-    Enterprise, NetworkManager, Result, ifupdown, kernel,
+    ConnectionSettings, DEVICE_STATE_ACTIVATED, DEVICE_TYPE_ETHERNET, Enterprise, NetworkManager,
+    Result, ifupdown, kernel,
 };
 
 pub(crate) const IGNORE_AUTO_DNS: &str = "ignore-auto-dns";
@@ -22,8 +22,6 @@ const IFDOWN: &str = "/usr/sbin/ifdown";
 const OPENVPN_PLUGIN: &str = "/usr/lib/NetworkManager/VPN/nm-openvpn-service.name";
 const OPENVPN_PACKAGE: &str = "network-manager-openvpn";
 pub(crate) const DEVICE_STATE_UNMANAGED: u32 = 10;
-const ACTIVE_STATE_ACTIVATING: u32 = 1;
-const VPN_TYPES: [&str; 2] = ["vpn", "wireguard"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outside {
@@ -84,20 +82,6 @@ pub struct ManualIpv4 {
     pub prefix: u32,
     pub router: Option<Ipv4Addr>,
     pub dns: Vec<Ipv4Addr>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VpnState {
-    Off,
-    Connecting,
-    Connected,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Vpn {
-    pub path: String,
-    pub name: String,
-    pub state: VpnState,
 }
 
 pub fn parse_manual(address: &str, router: &str, dns: &str) -> Option<ManualIpv4> {
@@ -399,7 +383,10 @@ impl NetworkManager {
     }
 
     pub(crate) fn addressing(&self, device: &DeviceProxyBlocking<'_>) -> Result<Addressing> {
-        let config = device.ip4_config()?;
+        self.addressing_at(device.ip4_config()?)
+    }
+
+    pub(crate) fn addressing_at(&self, config: OwnedObjectPath) -> Result<Addressing> {
         if config.as_str() == "/" {
             return Ok(Addressing::default());
         }
@@ -475,65 +462,9 @@ impl NetworkManager {
         Ok(())
     }
 
-    pub fn vpns(&self) -> Result<Vec<Vpn>> {
-        let mut states: HashMap<String, u32> = HashMap::new();
-        for active in self.manager()?.active_connections()? {
-            let active = ActiveConnectionProxyBlocking::builder(&self.bus)
-                .path(active)?
-                .build()?;
-            if let (Ok(connection), Ok(state)) = (active.connection(), active.state()) {
-                states.insert(connection.to_string(), state);
-            }
-        }
-        let mut vpns = Vec::new();
-        for path in crate::proxy::SettingsProxyBlocking::new(&self.bus)?.list_connections()? {
-            let settings = self.settings_connection(&path)?.get_settings()?;
-            let Some(connection) = settings.get("connection") else {
-                continue;
-            };
-            let kind = text(connection, "type").unwrap_or_default();
-            if !VPN_TYPES.contains(&kind.as_str()) {
-                continue;
-            }
-            let state = match states.get(path.as_str()) {
-                Some(&ACTIVE_STATE_ACTIVATED) => VpnState::Connected,
-                Some(&ACTIVE_STATE_ACTIVATING) => VpnState::Connecting,
-                _ => VpnState::Off,
-            };
-            vpns.push(Vpn {
-                path: path.to_string(),
-                name: text(connection, "id").unwrap_or_default(),
-                state,
-            });
-        }
-        vpns.sort_by_key(|vpn| vpn.name.to_lowercase());
-        Ok(vpns)
-    }
-
-    pub fn connect_vpn(&self, path: &str) -> Result<()> {
-        let root = ObjectPath::from_static_str_unchecked("/");
-        self.manager()?
-            .activate_connection(&ObjectPath::try_from(path)?, &root, &root)?;
-        Ok(())
-    }
-
     pub fn remove_vpn(&self, path: &str) -> Result<()> {
         let connection = OwnedObjectPath::try_from(path.to_owned())?;
         Ok(self.settings_connection(&connection)?.delete()?)
-    }
-
-    pub fn disconnect_vpn(&self, path: &str) -> Result<()> {
-        let manager = self.manager()?;
-        for active in manager.active_connections()? {
-            let connection = ActiveConnectionProxyBlocking::builder(&self.bus)
-                .path(active.clone())?
-                .build()?
-                .connection()?;
-            if connection.as_str() == path {
-                manager.deactivate_connection(&active.as_ref())?;
-            }
-        }
-        Ok(())
     }
 }
 

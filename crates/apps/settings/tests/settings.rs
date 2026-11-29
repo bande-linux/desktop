@@ -6,9 +6,9 @@ use bande_config::SoftwareUpdates;
 use bande_config::{Config, ConfigService, ConfigStore};
 use bande_intents::Receipt;
 use bande_settings::{
-    ActivityCommand, Agent, AgentPermission, AgentsCommand, AgentsState, Command, Display, LocaleState,
-    Logged, Mode, PaneId, Problem, ScreenSharing, SettingId, SettingsClient, SettingsView,
-    SharingCommand, SharingState, SpellingCommand, SpellingState, Update, Value,
+    ActivityCommand, Agent, AgentPermission, AgentsCommand, AgentsState, Command, Display,
+    LocaleState, Logged, Mode, PaneId, Problem, ScreenSharing, SettingId, SettingsClient,
+    SettingsView, SharingCommand, SharingState, SpellingCommand, SpellingState, Update, Value,
 };
 use bande_test_bus::SessionBus;
 use bande_toolkit::ui::{Event, Key, Modifiers};

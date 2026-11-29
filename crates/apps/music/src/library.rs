@@ -53,9 +53,20 @@ impl Track {
     }
 
     pub fn matches(&self, words: &[String]) -> bool {
-        let text = self.words();
-        words.iter().all(|word| text.contains(word.as_str()))
+        contains_words(&self.words(), words)
     }
+}
+
+fn contains_words(folded: &str, words: &[String]) -> bool {
+    words.iter().all(|word| folded.contains(word.as_str()))
+}
+
+pub fn has_words(text: &str, words: &[String]) -> bool {
+    contains_words(&fold(text), words)
+}
+
+pub fn words(text: &str) -> Vec<String> {
+    fold(text).split_whitespace().map(str::to_owned).collect()
 }
 
 #[derive(Debug, Clone)]
@@ -161,7 +172,8 @@ impl Tokens {
         }
     }
 
-    fn forget_missing(&mut self, tracks: &HashSet<&str>) {
+    pub fn forget_missing(&mut self, read: &[Read]) {
+        let tracks: HashSet<&str> = read.iter().map(|read| read.path.as_str()).collect();
         let before = self.tracks.len();
         self.tracks.retain(|path, _| tracks.contains(path.as_str()));
         self.changed |= self.tracks.len() != before;
@@ -206,7 +218,6 @@ impl Library {
                 added: read.modified,
             })
             .collect();
-        tokens.forget_missing(&read.iter().map(|read| read.path.as_str()).collect());
         tracks.sort_by_cached_key(sort_key);
         let mut albums: BTreeMap<(String, String), Album> = BTreeMap::new();
         let mut artists: BTreeMap<String, Artist> = BTreeMap::new();
@@ -394,7 +405,11 @@ pub fn read_playlist(file: &Path, text: &str) -> (String, Vec<PathBuf>) {
 pub fn write_playlist(name: &str, entries: &[PathBuf]) -> String {
     let mut text = format!("#EXTM3U\n{PLAYLIST_NAME}{name}\n");
     for entry in entries {
-        text.push_str(&entry.to_string_lossy());
+        let line = entry.to_string_lossy();
+        match line.contains(['\n', '\r']) || line.trim() != line {
+            true => text.push_str(&bande_xdg::file_uri(entry)),
+            false => text.push_str(&line),
+        }
         text.push('\n');
     }
     text

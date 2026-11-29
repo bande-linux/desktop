@@ -124,6 +124,10 @@ impl Catalog {
         Arc::clone(&inner.library)
     }
 
+    pub fn is_settled(&self) -> bool {
+        locked(&self.inner).scanned
+    }
+
     /// Sends to `outbox` each time the library changed.
     pub fn listen(&self, outbox: Outbox<()>) {
         locked(&self.listeners).push(outbox);
@@ -134,11 +138,16 @@ impl Catalog {
         self.settled.notify_all();
     }
 
-    fn publish(&self, folder: PathBuf, read: Vec<Read>) {
+    fn publish(&self, folder: PathBuf, read: Vec<Read>, complete: bool) {
         let mut inner = locked(&self.inner);
+        if complete {
+            inner.tokens.forget_missing(&read);
+        }
         inner.read = read;
         Self::rebuild(&mut inner, folder);
+        inner.scanned |= complete;
         drop(inner);
+        self.settled.notify_all();
         self.announce();
     }
 
@@ -238,9 +247,14 @@ impl Catalog {
 
     fn scan(&self, cache: &mut HashMap<String, Read>, watch: Option<&FolderWatch>, first: bool) {
         let Some(folder) = music_folder() else {
-            return self.publish(PathBuf::new(), Vec::new());
+            return self.publish(PathBuf::new(), Vec::new(), false);
         };
         let playlists = playlists_folder();
+        if let Some(playlists) = &playlists
+            && let Err(error) = fs::create_dir_all(playlists)
+        {
+            tracing::warn!("cannot make {}: {error}", playlists.display());
+        }
         let (found, folders) = walk(&folder);
         if let Some(watch) = watch {
             for watched in folders.iter().chain(&playlists) {
@@ -258,7 +272,7 @@ impl Catalog {
                 .filter_map(|file| cache.get(&file.path).filter(|read| known(file, read)))
                 .cloned()
                 .collect();
-            self.publish(folder.clone(), cached);
+            self.publish(folder.clone(), cached, false);
         }
         let mut reader = Reader::default();
         let mut fresh = 0;
@@ -267,21 +281,27 @@ impl Catalog {
             match cache.get(&file.path).filter(|read| known(file, read)) {
                 Some(cached) => read.push(cached.clone()),
                 None => {
-                    let tags = File::open(&file.path)
-                        .inspect_err(|error| tracing::debug!("cannot read {}: {error}", file.path))
-                        .ok()
-                        .and_then(|opened| reader.read(opened));
+                    let tags = match File::open(&file.path).and_then(|opened| reader.read(opened)) {
+                        Ok(tags) => Some(tags),
+                        Err(error) => {
+                            tracing::debug!("cannot read the tags of {}: {error}", file.path);
+                            None
+                        }
+                    };
                     let new = Read {
                         path: file.path.clone(),
                         size: file.size,
                         modified: file.modified,
-                        tags,
+                        tags: tags.clone().flatten(),
                     };
-                    cache.insert(file.path.clone(), new.clone());
+                    if tags.is_some() {
+                        cache.insert(file.path.clone(), new.clone());
+                    }
                     read.push(new);
                     fresh += 1;
                     if fresh % SHOWN_EVERY == 0 {
-                        self.publish(folder.clone(), read.clone());
+                        save_cache(cache);
+                        self.publish(folder.clone(), read.clone(), false);
                     }
                 }
             }
@@ -290,12 +310,16 @@ impl Catalog {
         let present: HashSet<&str> = found.iter().map(|file| file.path.as_str()).collect();
         cache.retain(|path, _| present.contains(path.as_str()));
         if fresh > 0 || cache.len() != before {
-            let mut kept: Vec<&Read> = cache.values().collect();
-            kept.sort_by(|one, other| one.path.cmp(&other.path));
-            save(cache_file().as_deref(), &kept);
+            save_cache(cache);
         }
-        self.publish(folder, read);
+        self.publish(folder, read, true);
     }
+}
+
+fn save_cache(cache: &HashMap<String, Read>) {
+    let mut kept: Vec<&Read> = cache.values().collect();
+    kept.sort_by(|one, other| one.path.cmp(&other.path));
+    save(cache_file().as_deref(), &kept);
 }
 
 fn wait_for_changes(asked: &Receiver<()>) -> bool {

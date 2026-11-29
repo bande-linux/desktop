@@ -15,6 +15,17 @@ pub struct Queued {
     pub path: PathBuf,
 }
 
+pub fn queued(library: &Library, indices: &[usize]) -> Vec<Queued> {
+    indices
+        .iter()
+        .filter_map(|index| library.tracks.get(*index))
+        .map(|track| Queued {
+            token: track.token.clone(),
+            path: track.path.clone(),
+        })
+        .collect()
+}
+
 /// The queue and the media engine that plays it, without a window.
 #[derive(Default)]
 pub struct Playing {

@@ -5,15 +5,14 @@ use std::sync::Arc;
 use accesskit::TreeUpdate;
 use bande_app::View;
 use bande_l10n::tr;
-use bande_search::fold;
 use bande_toolkit::ui::{
     BUTTON_HEIGHT, Button, Cell, Column, Context, Event, FreeLayout, Key, Label, Row, SearchField,
     TEXT_FIELD_HEIGHT, Table, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{Appearance, Rect, Scene, TextSystem, Window, WindowEvent};
 
-use crate::library::Library;
-use crate::playback::Queued;
+use crate::library::{Library, has_words, words};
+use crate::playback::{Queued, queued};
 
 const SIDEBAR_WIDTH: f32 = 180.0;
 const MARGIN: f32 = 12.0;
@@ -94,11 +93,6 @@ fn length(milliseconds: Option<u64>) -> String {
         ),
         false => format!("{}:{:02}", seconds / 60, seconds % 60),
     }
-}
-
-fn has_words(text: &str, words: &[String]) -> bool {
-    let text = fold(text);
-    words.iter().all(|word| text.contains(word.as_str()))
 }
 
 /// The library window: the sections in a sidebar, what is in one, and what plays.
@@ -396,7 +390,7 @@ impl Shelf {
                     key,
                     vec![
                         Cell::new(playlist.name.as_str()),
-                        songs(playlist.entries.len()),
+                        songs(library.playlist_tracks(playlist).len()),
                     ],
                 )
             }
@@ -454,16 +448,8 @@ impl Shelf {
         if let Some(opened) = opened {
             return self.show(opened);
         }
-        let queue = self
-            .rows
-            .iter()
-            .filter_map(|index| library.tracks.get(*index))
-            .map(|track| Queued {
-                token: track.token.clone(),
-                path: track.path.clone(),
-            })
-            .collect();
-        self.requests.push(Request::Play(queue, position));
+        self.requests
+            .push(Request::Play(queued(&library, &self.rows), position));
     }
 
     fn back(&mut self) -> bool {
@@ -490,7 +476,7 @@ impl Shelf {
                 }
                 Choice::Activate(position) => self.activate(position),
                 Choice::Search(text) => {
-                    self.words = fold(&text).split_whitespace().map(str::to_owned).collect();
+                    self.words = words(&text);
                     self.fill(true);
                 }
                 Choice::Asked(request) => self.requests.push(request),

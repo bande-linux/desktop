@@ -22,7 +22,7 @@ use bande_media_mpris::{Identity, Mpris, Remote};
 use catalog::Catalog;
 use library::Library;
 use offer::{ALBUM_ARGUMENT, ARTIST_ARGUMENT, PLAYLIST_ARGUMENT};
-use playback::{Playing, Queued};
+use playback::{Playing, Queued, queued};
 use view::{Request, Section, Shelf};
 
 static INFO: Info = Info {
@@ -59,6 +59,7 @@ pub struct MusicApp {
     catalog: Arc<Catalog>,
     library: Arc<Library>,
     changed: Option<Inbox<()>>,
+    waiting: Vec<String>,
     playing: Playing,
     mpris: Option<Mpris>,
     remote: Option<Inbox<Remote>>,
@@ -148,11 +149,15 @@ impl MusicApp {
                 shown.request_redraw();
             }
         }
+        for argument in std::mem::take(&mut self.waiting) {
+            self.play_argument(cx, &argument);
+        }
         self.sync(cx);
     }
 
     fn play_argument(&mut self, cx: &mut Cx<Self>, argument: &str) -> bool {
-        let library = Arc::clone(&self.library);
+        let settled = self.catalog.is_settled();
+        let library = self.catalog.library();
         let indices = if let Some(token) = argument.strip_prefix(ALBUM_ARGUMENT) {
             library.album(token).map(|album| album.tracks.clone())
         } else if let Some(token) = argument.strip_prefix(ARTIST_ARGUMENT) {
@@ -164,15 +169,13 @@ impl MusicApp {
         } else {
             return false;
         };
-        let queue: Vec<Queued> = indices
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|index| library.tracks.get(index))
-            .map(|track| Queued {
-                token: track.token.clone(),
-                path: track.path.clone(),
-            })
-            .collect();
+        let Some(indices) = indices else {
+            if !settled {
+                self.waiting.push(argument.to_owned());
+            }
+            return true;
+        };
+        let queue = queued(&library, &indices);
         if !queue.is_empty() {
             self.replace_queue(cx, queue, 0, true);
         }
@@ -225,6 +228,7 @@ impl Program for MusicApp {
             library: catalog.library(),
             catalog,
             changed,
+            waiting: Vec::new(),
             playing: Playing::default(),
             mpris: None,
             remote: None,

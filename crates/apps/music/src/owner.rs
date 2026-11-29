@@ -18,7 +18,7 @@ use crate::intents::{
     Playlist, PutBackPlaylist, PutBackQueue, Start, TEXT_BYTES, Track, UpdatePlaylist,
 };
 use crate::library::{self, Library};
-use crate::playback::Queued;
+use crate::playback::{Queued, queued};
 use crate::{INFO, MusicApp};
 
 const DOMAIN: &str = "music";
@@ -74,18 +74,7 @@ fn covered<T: Referent>(limits: &Limits, reference: &Ref<T>) -> bool {
 }
 
 fn words(text: Option<&Text<256>>) -> Vec<String> {
-    text.map(|text| {
-        fold(&text.0)
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect()
-    })
-    .unwrap_or_default()
-}
-
-fn has_words(text: &str, words: &[String]) -> bool {
-    let text = fold(text);
-    words.iter().all(|word| text.contains(word.as_str()))
+    text.map(|text| library::words(&text.0)).unwrap_or_default()
 }
 
 fn checked_name(name: &str) -> Result<String, Refusal> {
@@ -106,23 +95,14 @@ fn span(milliseconds: u64) -> Option<jiff::Span> {
 fn shuffled<T>(items: &mut [T]) {
     for last in (1..items.len()).rev() {
         let mut bytes = [0u8; 8];
-        if rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty()).is_err() {
-            return;
+        if let Err(error) =
+            rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())
+        {
+            return tracing::warn!("cannot shuffle: {error}");
         }
         let other = (u64::from_le_bytes(bytes) % (last as u64 + 1)) as usize;
         items.swap(last, other);
     }
-}
-
-fn queued(library: &Library, indices: &[usize]) -> Vec<Queued> {
-    indices
-        .iter()
-        .filter_map(|index| library.tracks.get(*index))
-        .map(|track| Queued {
-            token: track.token.clone(),
-            path: track.path.clone(),
-        })
-        .collect()
 }
 
 impl Music {
@@ -358,7 +338,7 @@ where
 {
     Found::new(
         things
-            .filter(|(_, text)| has_words(text, words))
+            .filter(|(_, text)| library::has_words(text, words))
             .map(|(token, _)| Ref::new(&token))
             .filter(|reference| covered(limits, reference))
             .take(FOUND_AT_MOST)
@@ -471,7 +451,7 @@ impl Describe<Playlist> for Music {
             name: wanted.has("name").then(|| Name::new(&playlist.name)),
             count: wanted
                 .has("count")
-                .then(|| i64::try_from(playlist.entries.len()).ok())
+                .then(|| i64::try_from(library.playlist_tracks(playlist).len()).ok())
                 .flatten(),
         })
     }

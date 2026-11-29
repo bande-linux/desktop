@@ -189,15 +189,12 @@ pub struct Reader {
 }
 
 impl Reader {
-    pub fn read(&mut self, file: File) -> Option<Tags> {
-        match self.ask(file) {
-            Ok(tags) => tags,
-            Err(error) => {
-                tracing::debug!("the tag reader gave up on a file: {error}");
-                self.stop();
-                None
-            }
+    pub fn read(&mut self, file: File) -> io::Result<Option<Tags>> {
+        let read = self.ask(file);
+        if read.is_err() {
+            self.stop();
         }
+        read
     }
 
     fn ask(&mut self, file: File) -> io::Result<Option<Tags>> {

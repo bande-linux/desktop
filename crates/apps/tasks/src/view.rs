@@ -1581,7 +1581,7 @@ impl TasksView {
                 self.change(&held, |todo| {
                     let timed = todo.due.as_ref().is_some_and(|due| !due.is_date());
                     if !before.is_empty() && !timed {
-                        todo.due = alert_due(todo.due.as_ref(), &now).or(todo.due.take());
+                        todo.due = alert_due(todo.due.as_ref(), &before, &now).or(todo.due.take());
                     }
                     todo.set_alerts(&before);
                 });

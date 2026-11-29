@@ -90,14 +90,21 @@ impl Status {
     }
 }
 
-/// A due time an alert can still reach, for a task due on a day or not at all: nine in the
-/// morning of that day, or of today, or the next hour when that has passed.
-pub fn alert_due(due: Option<&Moment>, now: &Zoned) -> Option<Moment> {
+/// A due time that alerts up to `before` it can still reach, for a task due on a day or not at
+/// all: nine in the morning of that day, or of today, or the first full hour after that.
+pub fn alert_due(due: Option<&Moment>, before: &[Duration], now: &Zoned) -> Option<Moment> {
+    let longest = before
+        .iter()
+        .map(Duration::total_seconds)
+        .max()
+        .unwrap_or(0)
+        .max(0);
+    let earliest = now.checked_add(Span::new().seconds(longest)).ok()?;
     let day = due.map_or(now.date(), Moment::date);
     let morning = day.at(9, 0, 0, 0).to_zoned(now.time_zone().clone()).ok()?;
-    let at = match morning > *now {
+    let at = match morning > earliest {
         true => morning,
-        false => now
+        false => earliest
             .with()
             .minute(0)
             .second(0)

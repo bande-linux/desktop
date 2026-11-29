@@ -10,7 +10,7 @@ use bande_intents::{
 };
 use bande_l10n::{tr, trn};
 use bande_rich_text::markdown;
-use jiff::{Span, SpanRelativeTo, Timestamp, Zoned};
+use jiff::{Span, SpanRelativeTo, SpanRound, Timestamp, Zoned};
 
 use super::declared::{
     Create, CreateList, Open, Priority, PutBack, RemoveList, Restore, SetDone, Task, TaskList,
@@ -131,22 +131,31 @@ impl Given {
         }
     }
 
-    /// Gives alerts of a task due on a day a time they can reach, as the window does.
+    /// Gives alerts that count from a day (the due day, or the start of a task due on none) a
+    /// time they can reach, as the window does.
     fn reach(&mut self, todo: Option<&Todo>) {
-        let alerting = self
-            .alerts
-            .as_ref()
-            .is_some_and(|alerts| !alerts.is_empty());
+        let Some(alerts) = self.alerts.clone().filter(|alerts| !alerts.is_empty()) else {
+            return;
+        };
         let due = self
             .due
-            .as_ref()
-            .or(todo.and_then(|todo| todo.due.as_ref()));
-        if !alerting || !due.is_some_and(Moment::is_date) {
+            .clone()
+            .or_else(|| todo.and_then(|todo| todo.due.clone()));
+        let starts = self
+            .starts
+            .clone()
+            .or_else(|| todo.and_then(|todo| todo.start.clone()));
+        let (from, counted) = match (due, starts) {
+            (Some(due), _) => (due, &mut self.due),
+            (None, Some(starts)) => (starts, &mut self.starts),
+            (None, None) => return,
+        };
+        if !from.is_date() {
             return;
         }
         let now = Zoned::now().with_time_zone(bande_datetime::local_zone());
-        if let Some(reached) = alert_due(due, &now) {
-            self.due = Some(reached);
+        if let Some(reached) = alert_due(Some(&from), &alerts, &now) {
+            *counted = Some(reached);
         }
     }
 
@@ -198,7 +207,17 @@ impl Given {
             true => tr!("None"),
             false => alerts
                 .iter()
-                .map(|before| tr!("{length} before", length = before.span().to_string()))
+                .map(|before| {
+                    let span = before.span();
+                    let length = span
+                        .round(
+                            SpanRound::new()
+                                .largest(jiff::Unit::Day)
+                                .days_are_24_hours(),
+                        )
+                        .unwrap_or(span);
+                    tr!("{length} before", length = length.to_string())
+                })
                 .collect::<Vec<_>>()
                 .join(", "),
         };

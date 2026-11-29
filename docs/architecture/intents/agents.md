@@ -34,8 +34,8 @@ program needs no host and gets no network.
 
 `bande-agent run <name>` asks the broker for the run and keeps its bus connection for as long as the
 agent runs. It runs the command with `/bin/sh -c` under bubblewrap (`Recommends`; the sandbox is
-offered only where both are installed), in new user, mount, process, network, IPC, UTS and cgroup namespaces,
-with an empty environment but for the home, `PATH`, the user's name, language, time zone and, in a
+offered only where `bande-agent` and bubblewrap are installed), in new user, mount, process,
+network, IPC, UTS and cgroup namespaces, with an empty environment but for the home, `PATH`, the user's name, language, time zone and, in a
 terminal, `TERM`. The host is given by name or as `localhost`; another address is refused, since only
 a name can be pointed at the proxy. The made-up `hosts` points that name at the sandbox's own
 loopback, where `bande-agent` itself, the first process inside, listens on the port and passes each

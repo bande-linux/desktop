@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command};
@@ -279,6 +280,10 @@ fn a_person_adds_an_agent_gives_it_notes_and_a_folder_sees_what_it_did_and_undoe
     let kept = at("data/bande/agent-homes/Organiser");
     fs::create_dir_all(&kept).unwrap();
     fs::write(kept.join("key"), "secret").unwrap();
+    let cache = kept.join("go/pkg/mod");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("module"), "kept").unwrap();
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o555)).unwrap();
     ask(&agents, "Remove", &("Organiser",));
     assert!(
         !kept.exists(),

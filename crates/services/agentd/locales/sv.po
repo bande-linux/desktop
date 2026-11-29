@@ -253,6 +253,9 @@ msgstr "Den här anslutningen tillhör en annan agent."
 msgid "{agent} runs in a sandbox; start it from Settings or with bande-agent run."
 msgstr "{agent} körs i en sandlåda; starta den från Inställningar eller med bande-agent run."
 
+msgid "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
+msgstr "Agenter behöver bubblewrap för att köras i en sandlåda. Installera paketet bubblewrap."
+
 msgid "Agents cannot run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
 msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Ta bort den och lägg till den igen utan Kör i en sandlåda."
 

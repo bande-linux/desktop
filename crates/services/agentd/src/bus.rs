@@ -120,7 +120,8 @@ impl Agents {
         .await
     }
 
-    /// Stops the agent and forgets its permissions; what it did stays, under its name.
+    /// Stops the agent, forgets its permissions and deletes its private home; what it did stays,
+    /// under its name.
     async fn remove(&self, name: String, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         self.work(&header, move |broker, _| {
             broker.agent(&name)?;

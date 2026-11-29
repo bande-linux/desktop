@@ -76,6 +76,9 @@ fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
             "run".to_owned(),
             agent.name.clone(),
         ]),
+        true if Path::new(SANDBOX).exists() => Err(tr!(
+            "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
+        )),
         true => Err(tr!(
             "Agents cannot run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
         )),

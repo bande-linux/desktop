@@ -299,11 +299,12 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
         styles,
         lossy: false,
     };
-    if let Some(text) = document
+    match document
         .descendants()
         .find(|node| node.has_tag_name((OFFICE, "text")))
     {
-        reader.block(text, None, 0);
+        Some(text) => reader.block(text, None, 0),
+        None => reader.lossy = true,
     }
     let unread_parts = archive.file_names().any(|name| {
         name.map_or(true, |name| {

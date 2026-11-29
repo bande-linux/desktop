@@ -291,7 +291,10 @@ impl Documents {
             (Kind::Docx | Kind::Odt, Some(Ok(again))) => parts_of(&earlier)
                 .zip(parts_of(&again))
                 .is_some_and(|(had, has)| had.is_subset(&has)),
-            (Kind::Plain | Kind::Markdown, _) => true,
+            (Kind::Plain | Kind::Markdown, _) => loaded
+                .encoding
+                .encode(&loaded.text, loaded.line_ending)
+                .is_ok_and(|again| again == earlier),
             _ => false,
         };
         if !whole {

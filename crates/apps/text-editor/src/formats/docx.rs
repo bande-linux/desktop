@@ -165,9 +165,14 @@ impl Reader {
                     let attributes = self.run_attributes(child, base);
                     for piece in child.children().filter(Node::is_element) {
                         match piece.tag_name().name() {
-                            "t" => self
-                                .builder
-                                .text(piece.text().unwrap_or_default(), &attributes),
+                            "t" => {
+                                let text: String = piece
+                                    .descendants()
+                                    .filter(Node::is_text)
+                                    .filter_map(|node| node.text())
+                                    .collect();
+                                self.builder.text(&text, &attributes);
+                            }
                             "tab" => self.builder.text("\t", &attributes),
                             "noBreakHyphen" => self.builder.text("\u{2011}", &attributes),
                             "softHyphen" => self.builder.text("\u{ad}", &attributes),
@@ -351,11 +356,12 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
         styles,
         lossy: false,
     };
-    if let Some(body) = parsed
+    match parsed
         .descendants()
         .find(|node| node.has_tag_name((MAIN, "body")))
     {
-        reader.body(body, 0);
+        Some(body) => reader.body(body, 0),
+        None => reader.lossy = true,
     }
     let unread_parts = archive.file_names().any(|name| {
         name.map_or(true, |name| {

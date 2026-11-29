@@ -131,7 +131,7 @@ are in [performance.md](performance.md).
 
 - **The programs** (architecture `amd64`, `arm64`): `bande-compositor`, the session services
   (`bande-config`, `bande-notify`, `bande-power`, `bande-printd`, `bande-reporter`, `bande-crash-reports`, `bande-sound`, `bande-spell`, `bande-clipboard`, `bande-tray`, `bande-indexer`, `bande-system-intents`,
-  `bande-automount`, `bande-backup`, `bande-polkit`, `bande-secrets` with `libpam-bande-secrets`
+  `bande-agent`, `bande-automount`, `bande-backup`, `bande-polkit`, `bande-secrets` with `libpam-bande-secrets`
   and `pinentry-bande`,
   `xdg-desktop-portal-bande`), the shell clients (`bande-shell`,
   `bande-screenshot`, `bande-lock`, `bande-greeter`) and the apps (`bande-files`,
@@ -276,8 +276,9 @@ depends on it) or the fonts, PackageKit, AppStream, UPower, UDisks, NetworkManag
   (`network-manager-config-connectivity-debian`) is from Privacy & Security;
 - every package that draws text depends on the fonts the toolkit asks for by name (Inter, Manrope
   for titles, JetBrains Mono where it shows code), so none silently falls back to another face;
-- `bande-player` is the one package linking GStreamer: its engine process plays for Player and
-  Glance; it depends on the base plugins and recommends the good, PulseAudio, libav and dav1d
+- `bande-player`, `bande-music` and `bande-recorder` are the packages linking GStreamer: Player's
+  engine process plays for Player, Music and Glance, Music reads tags in a confined child process,
+  and Recorder records in its own process; Player depends on the base plugins and recommends the good, PulseAudio, libav and dav1d
   plugins (the codecs); `gstreamer1.0-plugins-bad` stays out because it pulls GTK 3;
 - `bande-screenshot` recommends `gst-launch-1.0`, `pipewiresrc`, the VP8 encoder and the H.264
   encoder for MP4: screen recording is offered only when they are there;

@@ -569,7 +569,7 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                     &updates,
                     PaneId::Network,
                     text!("Couldn’t connect to the VPN."),
-                    network.connect_vpn(&path),
+                    network.connect(&path),
                 ),
                 NetworkCommand::RemoveVpn(path) => report(
                     &updates,
@@ -581,7 +581,7 @@ pub fn follow_network(system: &Connection, updates: Updates) -> Sender<NetworkCo
                     &updates,
                     PaneId::Network,
                     text!("Couldn’t disconnect from the VPN."),
-                    network.disconnect_vpn(&path),
+                    network.disconnect(&path),
                 ),
                 NetworkCommand::Forget(ssid) => report(
                     &updates,

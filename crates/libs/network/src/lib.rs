@@ -5,13 +5,14 @@ mod hotspot;
 pub mod ifupdown;
 mod kernel;
 mod nl80211;
+mod profiles;
 mod proxy;
 mod radio;
 mod wifi;
 
 pub use connections::{
-    Addressing, Ethernet, Ipv6, ManualIpv4, ManualIpv6, Outside, Vpn, VpnState, import_vpn,
-    ipv4_settings, missing_vpn_plugin, parse_dns, parse_manual, parse_manual_ipv6, vpn_type_of,
+    Addressing, Ethernet, Ipv6, ManualIpv4, ManualIpv6, Outside, import_vpn, ipv4_settings,
+    missing_vpn_plugin, parse_dns, parse_manual, parse_manual_ipv6, vpn_type_of,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -22,6 +23,7 @@ use bande_l10n::{text, tr};
 pub use enterprise::{Eap, Enterprise};
 pub use hotspot::{Hotspot, valid_hotspot_password};
 pub use nl80211::wifi_country;
+pub use profiles::{ConnectionState, Profile, ProfileKind, Reached};
 pub use radio::{airplane_mode, follow_airplane_mode, set_airplane_mode};
 pub use wifi::{ConnectionChange, KnownNetwork, PrivateAddress, WifiLink};
 

@@ -1,0 +1,40 @@
+[package]
+name = "bande-recorder"
+description = "sound recorder for the Bande desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+accesskit.workspace = true
+gstreamer.workspace = true
+gstreamer-app.workspace = true
+jiff = { workspace = true, features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+bande-app.workspace = true
+bande-app-menu.workspace = true
+bande-audio.workspace = true
+bande-datetime.workspace = true
+bande-fs.workspace = true
+bande-inbox.workspace = true
+bande-intents.workspace = true
+bande-intents-media.workspace = true
+bande-l10n.workspace = true
+bande-notify.workspace = true
+bande-toolkit.workspace = true
+bande-xdg.workspace = true
+
+[dev-dependencies]
+bande-files-intents.workspace = true
+bande-test-bus.workspace = true
+bande-test-wayland.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -119,6 +119,8 @@ pub struct History {
     dir: Option<PathBuf>,
     entries: Vec<Entry>,
     next_id: u64,
+    concealed: bool,
+    by_intent: Option<u64>,
 }
 
 impl History {
@@ -138,6 +140,8 @@ impl History {
             dir: Some(dir),
             entries,
             next_id,
+            concealed: true,
+            by_intent: None,
         };
         history.trim(now);
         history
@@ -175,7 +179,35 @@ impl History {
         }
         self.entries.insert(0, entry);
         self.trim(now);
+        self.concealed = false;
+        self.by_intent = None;
         true
+    }
+
+    /// The clipboard holds what was not kept because it is concealed.
+    pub fn conceal(&mut self) {
+        self.concealed = true;
+        self.by_intent = None;
+    }
+
+    /// What the clipboard holds, unless it is concealed.
+    pub fn current(&self) -> Option<&Entry> {
+        self.entries.first().filter(|_| !self.concealed)
+    }
+
+    pub fn is_concealed(&self) -> bool {
+        self.concealed
+    }
+
+    /// The current item was put there by an intent, not by the person.
+    pub fn set_by_intent(&mut self) {
+        self.by_intent = self.current().map(|entry| entry.id);
+    }
+
+    /// Whether the person copied what the clipboard holds after `since`.
+    pub fn copied_by_person_after(&self, since: u64) -> bool {
+        self.current()
+            .is_some_and(|entry| entry.copied > since && Some(entry.id) != self.by_intent)
     }
 
     pub fn promote(&mut self, id: u64, now: u64) -> Option<Contents> {
@@ -187,10 +219,15 @@ impl History {
         }
         let contents = entry.contents.clone();
         self.entries.insert(0, entry);
+        self.concealed = false;
+        self.by_intent = None;
         Some(contents)
     }
 
     pub fn remove(&mut self, id: u64) -> bool {
+        if self.entries.first().is_some_and(|entry| entry.id == id) {
+            self.conceal();
+        }
         let before = self.entries.len();
         self.entries.retain(|entry| entry.id != id);
         if let Some(path) = self.path(id) {

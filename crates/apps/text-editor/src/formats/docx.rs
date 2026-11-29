@@ -11,6 +11,37 @@ use zip::write::SimpleFileOptions;
 use super::{Builder, MAX_NESTING, Opened, heading, heading_level, link, paragraphs, part, xml};
 
 const MAIN: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const UNREAD_PARTS: [&str; 9] = [
+    "word/header",
+    "word/footer",
+    "word/footnotes",
+    "word/endnotes",
+    "word/comments",
+    "word/media/",
+    "word/embeddings/",
+    "word/charts/",
+    "word/glossary/",
+];
+const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+const UNREAD_MARKS: [&str; 17] = [
+    "altChunk",
+    "ins",
+    "del",
+    "moveFrom",
+    "moveTo",
+    "rPrChange",
+    "pPrChange",
+    "sectPrChange",
+    "tblPrChange",
+    "trPrChange",
+    "tcPrChange",
+    "numberingChange",
+    "txbxContent",
+    "drawing",
+    "pict",
+    "object",
+    "sym",
+];
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const BASE_HALF_POINTS: f32 = 22.0;
 const BASE_SIZE: f32 = 14.0;
@@ -20,6 +51,11 @@ fn value<'a>(node: Node<'a, '_>, child: &str) -> Option<&'a str> {
         .children()
         .find(|candidate| candidate.has_tag_name((MAIN, child)))?;
     Some(found.attribute((MAIN, "val")).unwrap_or("true"))
+}
+
+fn holds_text(node: Node<'_, '_>) -> bool {
+    node.descendants()
+        .any(|descendant| descendant.has_tag_name((MAIN, "t")))
 }
 
 fn on(node: Node<'_, '_>, child: &str) -> Option<bool> {
@@ -120,6 +156,7 @@ impl Reader {
 
     fn inline(&mut self, node: Node<'_, '_>, base: &TextAttributes, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children().filter(Node::is_element) {
@@ -128,16 +165,23 @@ impl Reader {
                     let attributes = self.run_attributes(child, base);
                     for piece in child.children().filter(Node::is_element) {
                         match piece.tag_name().name() {
-                            "t" => self
-                                .builder
-                                .text(piece.text().unwrap_or_default(), &attributes),
+                            "t" => {
+                                let text: String = piece
+                                    .descendants()
+                                    .filter(Node::is_text)
+                                    .filter_map(|node| node.text())
+                                    .collect();
+                                self.builder.text(&text, &attributes);
+                            }
                             "tab" => self.builder.text("\t", &attributes),
+                            "noBreakHyphen" => self.builder.text("\u{2011}", &attributes),
+                            "softHyphen" => self.builder.text("\u{ad}", &attributes),
                             "br" | "cr" => self.builder.line_break(),
                             "drawing" | "pict" | "object" => {
                                 self.lossy = true;
                                 self.builder.text("[image]", &attributes);
                             }
-                            _ => {}
+                            _ => self.lossy |= holds_text(piece),
                         }
                     }
                 }
@@ -159,13 +203,14 @@ impl Reader {
                 "ins" | "smartTag" | "sdt" | "sdtContent" | "fldSimple" => {
                     self.inline(child, base, depth + 1)
                 }
-                _ => {}
+                _ => self.lossy |= holds_text(child),
             }
         }
     }
 
     fn body(&mut self, node: Node<'_, '_>, depth: usize) {
         if depth > MAX_NESTING {
+            self.lossy = true;
             return;
         }
         for child in node.children().filter(Node::is_element) {
@@ -198,7 +243,7 @@ impl Reader {
                     }
                 }
                 "sdt" | "sdtContent" | "customXml" => self.body(child, depth + 1),
-                _ => {}
+                _ => self.lossy |= holds_text(child),
             }
         }
     }
@@ -311,15 +356,26 @@ pub fn read(bytes: &[u8]) -> Result<Opened, String> {
         styles,
         lossy: false,
     };
-    if let Some(body) = parsed
+    match parsed
         .descendants()
         .find(|node| node.has_tag_name((MAIN, "body")))
     {
-        reader.body(body, 0);
+        Some(body) => reader.body(body, 0),
+        None => reader.lossy = true,
     }
+    let unread_parts = archive.file_names().any(|name| {
+        name.map_or(true, |name| {
+            UNREAD_PARTS.iter().any(|unread| name.starts_with(unread))
+        })
+    });
+    let unread_marks = parsed.descendants().any(|node| {
+        let tag = node.tag_name();
+        tag.namespace() == Some(MATH)
+            || tag.namespace() == Some(MAIN) && UNREAD_MARKS.contains(&tag.name())
+    });
     Ok(Opened {
         rich: reader.builder.finish(),
-        lossy: reader.lossy,
+        lossy: reader.lossy || unread_parts || unread_marks,
     })
 }
 

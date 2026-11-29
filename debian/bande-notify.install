@@ -2,3 +2,5 @@ debian/build/bin/bande-notify usr/bin/
 crates/services/notify/data/org.bande.Notify.service usr/share/dbus-1/services/
 crates/services/notify/data/org.bande.Notifications.service usr/share/dbus-1/services/
 crates/services/notify/data/bande-notify.service usr/lib/systemd/user/
+debian/build/intents/bande-notify/* usr/share/bande/intents/
+debian/build/l10n/development/bande-notify/* usr/share/bande/l10n/bande-notify/

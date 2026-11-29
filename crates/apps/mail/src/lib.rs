@@ -1,6 +1,8 @@
 pub mod compose;
 pub mod crypto;
+pub mod drafts;
 pub mod html;
+pub mod intents;
 pub mod message;
 pub mod offer;
 pub mod picture;

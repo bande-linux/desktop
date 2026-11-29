@@ -38,9 +38,11 @@ pub struct Player {
     pub can_go_previous: bool,
     pub can_seek: bool,
     pub can_raise: bool,
+    pub can_control: bool,
     pub position: Option<Duration>,
     pub length: Option<Duration>,
     pub rate: f64,
+    pub volume: Option<f64>,
     pub sampled: Instant,
 }
 
@@ -133,12 +135,16 @@ impl Player {
             can_go_previous: flag(player, "CanGoPrevious"),
             can_seek: flag(player, "CanSeek"),
             can_raise: flag(root, "CanRaise"),
+            can_control: flag(player, "CanControl"),
             position: micros(player, "Position"),
             length: micros(&metadata, "mpris:length").filter(|length| !length.is_zero()),
             rate: player
                 .get("Rate")
                 .and_then(|value| value.downcast_ref::<f64>().ok())
                 .unwrap_or(1.0),
+            volume: player
+                .get("Volume")
+                .and_then(|value| value.downcast_ref::<f64>().ok()),
             sampled,
         }
     }
@@ -226,7 +232,7 @@ fn properties(
     Ok(proxy.get_all(InterfaceName::try_from(interface)?)?)
 }
 
-fn fetch(connection: &Connection, bus_name: &str) -> Option<Player> {
+pub fn fetch(connection: &Connection, bus_name: &str) -> Option<Player> {
     let root = properties(connection, bus_name, ROOT_INTERFACE).unwrap_or_default();
     let player = properties(connection, bus_name, PLAYER_INTERFACE)
         .inspect_err(|error| tracing::debug!("{bus_name} does not answer: {error}"))
@@ -294,16 +300,28 @@ pub fn watch(connection: &Connection, outbox: &Outbox<Vec<Player>>) -> zbus::Res
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    Play,
     PlayPause,
     Pause,
     Next,
     Previous,
     Raise,
+    Volume(f64),
     SetPosition {
         track: Option<String>,
         position: Duration,
         from: Duration,
     },
+}
+
+pub fn clock(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
 }
 
 fn signed_micros(duration: Duration) -> i64 {
@@ -317,11 +335,22 @@ pub fn send(connection: &Connection, bus_name: &str, command: &Command) -> zbus:
             .map(|_| ())
     };
     match command {
+        Command::Play => call(PLAYER_INTERFACE, "Play"),
         Command::PlayPause => call(PLAYER_INTERFACE, "PlayPause"),
         Command::Pause => call(PLAYER_INTERFACE, "Pause"),
         Command::Next => call(PLAYER_INTERFACE, "Next"),
         Command::Previous => call(PLAYER_INTERFACE, "Previous"),
         Command::Raise => call(ROOT_INTERFACE, "Raise"),
+        Command::Volume(volume) => PropertiesProxy::builder(connection)
+            .destination(bus_name)?
+            .path(OBJECT_PATH)?
+            .build()?
+            .set(
+                InterfaceName::try_from(PLAYER_INTERFACE)?,
+                "Volume",
+                zbus::zvariant::Value::from(*volume),
+            )
+            .map_err(zbus::Error::from),
         Command::SetPosition {
             track: Some(track),
             position,

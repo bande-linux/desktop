@@ -192,11 +192,10 @@ pub fn photo_facts(bytes: &[u8]) -> PhotoFacts {
         height,
         camera: joined(&[Tag::Make, Tag::Model]),
         lens: joined(&[Tag::LensModel]),
-        exposure: joined(&[
-            Tag::ExposureTime,
-            Tag::FNumber,
-            Tag::PhotographicSensitivity,
-        ]),
+        exposure: joined(&[Tag::ExposureTime, Tag::FNumber])
+            .into_iter()
+            .chain(text(&exif, Tag::PhotographicSensitivity).map(|iso| format!("ISO {iso}")))
+            .reduce(|exposure, iso| format!("{exposure} {iso}")),
         place,
     }
 }

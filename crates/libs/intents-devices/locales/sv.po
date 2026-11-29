@@ -1,0 +1,146 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Bluetooth is not running"
+msgstr "Bluetooth körs inte"
+
+msgid "This computer has no Bluetooth"
+msgstr "Den här datorn har ingen Bluetooth"
+
+msgid "That device is not there"
+msgstr "Den enheten finns inte"
+
+msgid "Bluetooth is off"
+msgstr "Bluetooth är avstängt"
+
+msgid "Search for Bluetooth devices nearby"
+msgstr "Sök efter Bluetooth-enheter i närheten"
+
+msgid "Search"
+msgstr "Sök"
+
+msgid "Bluetooth searches for devices nearby for a few seconds"
+msgstr "Bluetooth söker efter enheter i närheten i några sekunder"
+
+msgid "Find devices"
+msgstr "Hitta enheter"
+
+msgid "a paired device"
+msgstr "en parkopplad enhet"
+
+msgid "Device"
+msgstr "Enhet"
+
+msgid "This was changed by something else"
+msgstr "Det här har ändrats av något annat"
+
+msgid "Connect {device}"
+msgstr "Anslut {device}"
+
+msgid "Input"
+msgstr "Inmatning"
+
+msgid "Typing or pointing with it stops until it is connected again"
+msgstr "Det går inte att skriva eller peka med den förrän den är ansluten igen"
+
+msgid "Disconnect {device}"
+msgstr "Koppla från {device}"
+
+msgid "Find Devices"
+msgstr "Hitta enheter"
+
+msgid "Get Devices"
+msgstr "Hämta enheter"
+
+msgid "Connect"
+msgstr "Anslut"
+
+msgid "connect {device}"
+msgstr "anslut {device}"
+
+msgid "Disconnect"
+msgstr "Koppla från"
+
+msgid "Printer"
+msgstr "Skrivare"
+
+msgid "Print Job"
+msgstr "Utskriftsjobb"
+
+msgid "Find Printers"
+msgstr "Hitta skrivare"
+
+msgid "Find Print Jobs"
+msgstr "Hitta utskriftsjobb"
+
+msgid "Get Printers"
+msgstr "Hämta skrivare"
+
+msgid "Print"
+msgstr "Skriv ut"
+
+msgid "Cancel Print Job"
+msgstr "Avbryt utskriftsjobb"
+
+msgid "no, or a prepared search"
+msgstr "nej, eller en förberedd sökning"
+
+msgid "The print service is not installed"
+msgstr "Utskriftstjänsten är inte installerad"
+
+msgid "That printer is not there"
+msgstr "Den skrivaren finns inte"
+
+msgid "That print job is not there"
+msgstr "Det utskriftsjobbet finns inte"
+
+msgid "Search for printers on the network"
+msgstr "Sök efter skrivare i nätverket"
+
+msgid "The print service searches the network for printers for a few seconds"
+msgstr "Utskriftstjänsten söker efter skrivare i nätverket i några sekunder"
+
+msgid "Find printers"
+msgstr "Hitta skrivare"
+
+msgid "Cancel a print job"
+msgstr "Avbryt ett utskriftsjobb"
+
+msgid "a printer, as there is no default"
+msgstr "en skrivare, eftersom det inte finns någon standardskrivare"
+
+msgid "pages and ranges, as 1-3,7"
+msgstr "sidor och intervall, som 1-3,7"
+
+msgid "no"
+msgstr "nej"
+
+msgid "There is no such file"
+msgstr "Den filen finns inte"
+
+msgid "a PDF file"
+msgstr "en PDF-fil"
+
+msgid "File"
+msgstr "Fil"
+
+msgid "Copies"
+msgstr "Kopior"
+
+msgid "Pages"
+msgstr "Sidor"
+
+msgid "Sides"
+msgstr "Sidor att skriva på"
+
+msgid "Both"
+msgstr "Båda"
+
+msgid "Print {file} on {printer}"
+msgstr "Skriv ut {file} på {printer}"

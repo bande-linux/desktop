@@ -180,11 +180,11 @@ msgstr "Programmet är inte installerat"
 msgid "Compute what takes space in “{name}”"
 msgstr "Beräkna vad som tar utrymme i ”{name}”"
 
-msgid "This is not a file"
-msgstr "Detta är ingen fil"
-
 msgid "Saving here is not permitted"
 msgstr "Det är inte tillåtet att spara här"
+
+msgid "This is not a file"
+msgstr "Detta är ingen fil"
 
 msgid "Photo"
 msgstr "Foto"

@@ -1,0 +1,8 @@
+[Unit]
+Description=Bande broker between the person's agents and what apps offer them
+
+[Service]
+Slice=session.slice
+Type=dbus
+BusName=org.bande.Agents
+ExecStart=/usr/libexec/bande-agentd

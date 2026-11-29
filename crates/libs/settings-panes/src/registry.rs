@@ -54,10 +54,11 @@ pub enum PaneId {
     Diagnostics,
     Backup,
     Activity,
+    Agents,
 }
 
 impl PaneId {
-    const KEYWORDS: [(Self, &'static str); 33] = [
+    const KEYWORDS: [(Self, &'static str); 34] = [
         (Self::Wifi, "wifi"),
         (Self::Bluetooth, "bluetooth"),
         (Self::Network, "network"),
@@ -91,6 +92,7 @@ impl PaneId {
         (Self::Diagnostics, "diagnostics"),
         (Self::Backup, "backup"),
         (Self::Activity, "activity"),
+        (Self::Agents, "agents"),
     ];
 
     pub fn group(self) -> Option<Group> {
@@ -114,6 +116,7 @@ impl PaneId {
             | Self::Passwords
             | Self::PrivacySecurity
             | Self::Activity
+            | Self::Agents
             | Self::Apps
             | Self::LanguageTime
             | Self::SoftwareUpdate
@@ -164,6 +167,7 @@ impl PaneId {
             Self::SoftwareUpdate => "view-refresh-symbolic",
             Self::Diagnostics => "dialog-warning-symbolic",
             Self::Activity => "edit-undo-symbolic",
+            Self::Agents => "system-run-symbolic",
         }
     }
 
@@ -202,6 +206,7 @@ impl PaneId {
             Self::Diagnostics => tr!("Diagnostics"),
             Self::Backup => tr!("Backup"),
             Self::Activity => tr!("Activity"),
+            Self::Agents => tr!("Agents"),
         }
     }
 
@@ -248,6 +253,7 @@ impl PaneId {
             Self::Diagnostics => tr!("Problem reports from this computer"),
             Self::Backup => tr!("Hourly encrypted versions on an external disk"),
             Self::Activity => tr!("What was changed for you, and undoing it"),
+            Self::Agents => tr!("Programs you let use your apps, and what each may do"),
         }
     }
 
@@ -324,6 +330,7 @@ impl PaneId {
                 tr!("restore, versions, external disk, history, recover")
             }
             Self::Activity => tr!("undo, history, changes, receipts, what happened, log"),
+            Self::Agents => tr!("agent, assistant, permissions, stop"),
         }
     }
 
@@ -535,6 +542,7 @@ pub enum SettingId {
     ShowPreviews,
     SavedPasswords,
     Activity,
+    Agents,
 }
 
 impl SettingId {
@@ -718,6 +726,7 @@ impl SettingId {
             Self::ShowPreviews => "show-previews",
             Self::SavedPasswords => "saved-passwords",
             Self::Activity => "activity",
+            Self::Agents => "agents",
         }
     }
 
@@ -904,7 +913,8 @@ impl SettingId {
             | Self::LockMessage
             | Self::ShowPreviews
             | Self::SavedPasswords
-            | Self::Activity => Mark::Hidden,
+            | Self::Activity
+            | Self::Agents => Mark::Hidden,
         }
     }
 }
@@ -986,6 +996,7 @@ pub enum List {
     Permissions(Permission),
     Passwords,
     Activity,
+    Agents,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2346,6 +2357,7 @@ fn system_panes() -> Vec<Pane> {
         ),
         privacy_pane(),
         activity_pane(),
+        agents_pane(),
         pane(
             PaneId::Apps,
             vec![
@@ -2549,6 +2561,21 @@ fn activity_pane() -> Pane {
                 tr!("Activity"),
                 tr!("undo, undo changes, history, take back"),
                 List::Activity,
+            )],
+        )],
+    )
+}
+
+fn agents_pane() -> Pane {
+    pane(
+        PaneId::Agents,
+        vec![section(
+            None,
+            vec![list(
+                SettingId::Agents,
+                tr!("Agents"),
+                tr!("agent, add agent, permissions, stop"),
+                List::Agents,
             )],
         )],
     )

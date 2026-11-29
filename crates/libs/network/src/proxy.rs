@@ -54,6 +54,9 @@ pub trait NetworkManager {
 
     #[zbus(property)]
     fn state(&self) -> zbus::Result<u32>;
+
+    #[zbus(property)]
+    fn primary_connection(&self) -> zbus::Result<OwnedObjectPath>;
 }
 
 #[zbus::proxy(
@@ -99,6 +102,18 @@ pub trait Ip4Config {
 
     #[zbus(property)]
     fn nameserver_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+}
+
+#[zbus::proxy(
+    interface = "org.freedesktop.NetworkManager.IP6Config",
+    default_service = "org.freedesktop.NetworkManager"
+)]
+pub trait Ip6Config {
+    #[zbus(property)]
+    fn address_data(&self) -> zbus::Result<Vec<HashMap<String, OwnedValue>>>;
+
+    #[zbus(property)]
+    fn gateway(&self) -> zbus::Result<String>;
 }
 
 #[zbus::proxy(
@@ -152,6 +167,8 @@ pub trait AccessPoint {
 pub trait Settings {
     fn list_connections(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
 
+    fn get_connection_by_uuid(&self, uuid: &str) -> zbus::Result<OwnedObjectPath>;
+
     fn add_connection(
         &self,
         connection: HashMap<String, HashMap<String, OwnedValue>>,
@@ -182,6 +199,12 @@ pub trait ActiveConnection {
 
     #[zbus(property)]
     fn connection(&self) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(property)]
+    fn ip4_config(&self) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(property)]
+    fn ip6_config(&self) -> zbus::Result<OwnedObjectPath>;
 
     #[zbus(signal, name = "StateChanged")]
     fn activation_state_changed(&self, state: u32, reason: u32) -> zbus::Result<()>;

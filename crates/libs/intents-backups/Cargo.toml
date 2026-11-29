@@ -1,0 +1,19 @@
+[package]
+name = "bande-intents-backups"
+description = "The backups domain of Bande Intents, in front of the backup service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bande-backup.workspace = true
+bande-bus.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
+jiff.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

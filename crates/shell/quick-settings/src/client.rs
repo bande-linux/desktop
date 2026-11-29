@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use bande_l10n::tr;
 
-use crate::media::{self, Command, Playback, Player, Players};
 use crate::{
     Anchor, Change, Changes, Choice, DarkStyle, HUD_DURATION, HUD_SIZE, Hud, PANEL_WIDTH, Status,
     chooser_menu, display_title, hud, panel, panel_items, place_beside, scene, slide_from, stepped,
@@ -23,6 +22,7 @@ use bande_config::{
     Appearance as Style, BUS_NAME as CONFIG_BUS, NightLightValue, OBJECT_PATH as CONFIG_PATH,
 };
 use bande_inbox::{Inbox, Outbox};
+use bande_intents_media::mpris::{self, Command, Playback, Player, Players};
 use bande_network::{NetworkManager, wifi_in_kernel};
 use bande_network::{airplane_mode, set_airplane_mode};
 use bande_notify::client::NotificationsProxy;
@@ -1405,12 +1405,12 @@ impl QuickSettings {
             let (commands, received) = mpsc::channel();
             let (watching, outbox) = (connection.clone(), player_updates.outbox());
             std::thread::spawn(move || {
-                if let Err(error) = media::watch(&watching, &outbox) {
+                if let Err(error) = mpris::watch(&watching, &outbox) {
                     tracing::warn!("cannot follow media players: {error}");
                 }
             });
             let commanding = connection.clone();
-            std::thread::spawn(move || media::run_commands(&commanding, &received));
+            std::thread::spawn(move || mpris::run_commands(&commanding, &received));
             commands
         });
         window.set_input_region(Some(&[]));

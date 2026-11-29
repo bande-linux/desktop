@@ -106,6 +106,7 @@ ureq = { version = "3.4.2", default-features = false, features = ["gzip", "platf
 vello_common = "0.3.0"
 vello_cpu = "0.3.0"
 vello_gpu = { version = "0.3.0", default-features = false, features = ["wgpu"] }
+vte = { version = "0.15.0", default-features = false }
 wayland-backend = { version = "0.3.17", features = ["log"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
@@ -120,6 +121,7 @@ xkbcommon = "0.9"
 zbus = "5.19.0"
 zeroize = { version = "1.8.1", features = ["serde"] }
 zip = { version = "9.1.3", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2", "deflate64", "lzma"] }
+bande-agentd = { path = "crates/services/agentd" }
 bande-app = { path = "crates/libs/app" }
 bande-app-menu = { path = "crates/libs/app-menu" }
 bande-address-book = { path = "crates/libs/address-book" }
@@ -147,6 +149,7 @@ bande-dict = { path = "crates/libs/dict" }
 bande-discovery = { path = "crates/libs/discovery" }
 bande-edid = { path = "crates/libs/edid" }
 bande-files = { path = "crates/apps/files" }
+bande-files-intents = { path = "crates/services/files-intents" }
 bande-fs = { path = "crates/libs/fs" }
 bande-glance = { path = "crates/libs/glance" }
 bande-graphics = { path = "crates/toolkit/graphics" }
@@ -158,6 +161,10 @@ bande-intents = { path = "crates/libs/intents" }
 bande-intents-lookup = { path = "crates/libs/intents-lookup" }
 bande-intents-session = { path = "crates/libs/intents-session" }
 bande-intents-macros = { path = "crates/libs/intents-macros" }
+bande-intents-backups = { path = "crates/libs/intents-backups" }
+bande-intents-devices = { path = "crates/libs/intents-devices" }
+bande-intents-media = { path = "crates/libs/intents-media" }
+bande-intents-network = { path = "crates/libs/intents-network" }
 bande-keyboard = { path = "crates/libs/keyboard" }
 bande-keyring = { path = "crates/libs/keyring" }
 bande-l10n = { path = "crates/libs/l10n" }
@@ -170,8 +177,10 @@ bande-login = { path = "crates/services/login" }
 bande-lookup = { path = "crates/apps/lookup" }
 bande-mail-core = { path = "crates/libs/mail-core" }
 bande-media = { path = "crates/libs/media" }
+bande-media-mpris = { path = "crates/libs/media-mpris" }
 bande-media-view = { path = "crates/libs/media-view" }
 bande-network = { path = "crates/libs/network" }
+bande-notes = { path = "crates/apps/notes" }
 bande-notifications = { path = "crates/shell/notifications" }
 bande-notify = { path = "crates/services/notify" }
 bande-packages = { path = "crates/libs/packages" }

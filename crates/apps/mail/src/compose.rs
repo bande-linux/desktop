@@ -2,12 +2,16 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
+use bande_datetime::DateFormats;
+use bande_l10n::tr;
 use bande_mail_core::mime::{encoded_words, quoted_printable, unique_token, wrapped_base64};
 use jiff::Zoned;
+use jiff::tz::TimeZone;
 use mailparse::MailHeaderMap;
 
-use crate::message::{Address, Attachment, Content, parse_addresses};
+use crate::message::{Address, Attachment, Content, Envelope, parse_addresses};
 use crate::store::MessageId;
+use crate::ui::format::full_date;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Draft {
@@ -55,9 +59,12 @@ pub struct Outgoing {
     pub answering: Option<Original>,
     pub replaces: Option<Original>,
     pub unsent: Option<PathBuf>,
+    /// The agent that wrote or last changed it.
+    pub by_agent: Option<String>,
 }
 
 const ANSWERING: &str = "X-Bande-Answering";
+const BY_AGENT: &str = "X-Bande-By-Agent";
 const REPLACES: &str = "X-Bande-Replaces";
 const SECURITY: &str = "X-Bande-Security";
 const SIGN: &str = "sign";
@@ -143,6 +150,39 @@ pub fn reply(original: &Content, me: &Address, all: bool, attribution: Option<&s
     }
 }
 
+/// The line above a quoted message: when it was written, and by whom.
+pub fn attribution(envelope: &Envelope, zone: &TimeZone, formats: &DateFormats) -> String {
+    tr!(
+        "On {date}, {name} wrote:",
+        date = envelope
+            .date
+            .map(|date| full_date(date, zone, formats))
+            .unwrap_or_default(),
+        name = envelope.sender().shown().to_owned()
+    )
+}
+
+/// The lines above a forwarded message.
+pub fn forward_heading(envelope: &Envelope, zone: &TimeZone, formats: &DateFormats) -> String {
+    let names = |addresses: &[Address]| {
+        addresses
+            .iter()
+            .map(Address::full)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    tr!(
+        "Begin forwarded message:\n\nFrom: {from}\nSubject: {subject}\nDate: {date}\nTo: {to}",
+        from = names(&envelope.from),
+        date = envelope
+            .date
+            .map(|date| full_date(date, zone, formats))
+            .unwrap_or_default(),
+        subject = envelope.subject.clone(),
+        to = names(&envelope.to)
+    )
+}
+
 pub fn forward(original: &Content, me: &Address, heading: &str) -> Draft {
     Draft {
         from: me.clone(),
@@ -162,6 +202,8 @@ pub fn signed(body: &str, signature: &str) -> String {
 }
 
 const MAX_UNSENT: u64 = 256 << 20;
+/// The largest file that can be attached.
+pub const MAX_ATTACHMENT: u64 = 25 << 20;
 
 pub fn unsent_folder() -> Option<PathBuf> {
     bande_xdg::data_home().map(|data| data.join("bande-mail/unsent"))
@@ -197,6 +239,12 @@ pub fn keep_unsent(outgoing: &Outgoing) -> io::Result<()> {
             .as_ref()
             .map(|original| original.header(REPLACES)),
     );
+    if let Some(agent) = &outgoing.by_agent {
+        metadata.push_str(&format!(
+            "{BY_AGENT}: {}\r\n",
+            encoded_words(&sanitized_header_text(agent))
+        ));
+    }
     let draft = &outgoing.draft;
     let security = [(draft.sign, SIGN), (draft.encrypt, ENCRYPT)]
         .into_iter()
@@ -253,7 +301,29 @@ fn recovered(raw: &[u8], unsent: PathBuf) -> Outgoing {
         answering: original(ANSWERING),
         replaces: original(REPLACES),
         unsent: Some(unsent),
+        by_agent: value(BY_AGENT).map(|agent| agent.trim().to_owned()),
     }
+}
+
+/// The subject of a kept message, and the agent that wrote it, from the start of its file.
+pub fn heading(head: &[u8]) -> (String, Option<String>) {
+    let Ok((headers, _)) = mailparse::parse_headers(head) else {
+        return (String::new(), None);
+    };
+    (
+        headers.get_first_value("Subject").unwrap_or_default(),
+        headers
+            .get_first_value(BY_AGENT)
+            .map(|agent| agent.trim().to_owned()),
+    )
+}
+
+/// The unsent message kept at `path`.
+pub fn read_unsent(path: PathBuf) -> io::Result<Outgoing> {
+    if std::fs::metadata(&path)?.len() > MAX_UNSENT {
+        return Err(io::Error::from(io::ErrorKind::FileTooLarge));
+    }
+    Ok(recovered(&std::fs::read(&path)?, path))
 }
 
 pub fn left_unsent() -> Vec<Outgoing> {
@@ -264,12 +334,10 @@ pub fn left_unsent() -> Vec<Outgoing> {
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "eml"))
-        .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.len() <= MAX_UNSENT))
         .filter_map(|path| {
-            let raw = std::fs::read(&path)
+            read_unsent(path.clone())
                 .inspect_err(|error| tracing::warn!("cannot read {}: {error}", path.display()))
-                .ok()?;
-            Some(recovered(&raw, path))
+                .ok()
         })
         .collect()
 }

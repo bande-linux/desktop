@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use bande_l10n::{Text, text, tr, trn};
 
-use crate::compose::{Draft, Original, Outgoing, forward, reply, signed};
+use crate::compose::{
+    Draft, Original, Outgoing, attribution, forward, forward_heading, reply, signed,
+};
 use crate::discover::Settings;
 use crate::error::Result;
 use crate::imap::{Flag, Role};
@@ -20,7 +22,7 @@ use crate::store::{
 };
 use crate::ui::Mode;
 use crate::ui::compose_view::attachable;
-use crate::ui::format::{day_group, full_date, list_date};
+use crate::ui::format::{day_group, list_date};
 use crate::ui::reader::{Entry, Reading, Respond, Target, Thread};
 use crate::ui::reader_pane::{
     ReaderPane, address_menu, attachment_menu, fetch_remote, link_alert, link_menu,
@@ -309,6 +311,7 @@ pub struct MailView {
     moved_in: HashMap<(MailboxId, String), Instant>,
     pub(crate) drag: Option<Drag>,
     pub(crate) conversations: Conversations,
+    quiet: Option<MessageId>,
 }
 
 fn is_mine(accounts: &[(Account, Vec<Mailbox>)], sender: &Address) -> bool {
@@ -404,6 +407,7 @@ impl MailView {
             moved_in: HashMap::new(),
             drag: None,
             conversations: Conversations::default(),
+            quiet: None,
         };
         view.insert_toolbar();
         view.ui.set_sheet_top(TOOLBAR_HEIGHT);
@@ -1265,6 +1269,13 @@ impl MailView {
         }
     }
 
+    /// Shows a message as `show_message` does, but loads nothing from elsewhere for it until the
+    /// person asks.
+    pub fn show_message_quietly(&mut self, id: MessageId) {
+        self.quiet = Some(id);
+        self.show_message(id);
+    }
+
     fn reveal_listed(&mut self, id: MessageId) -> bool {
         self.messages.iter().any(|listed| listed.id == id) || self.toggle_conversation(id)
     }
@@ -1287,6 +1298,9 @@ impl MailView {
         else {
             return;
         };
+        if self.quiet != Some(id) {
+            self.quiet = None;
+        }
         self.selected = Some(id);
         self.also.clear();
         self.focus = Pane::List;
@@ -1444,7 +1458,7 @@ impl MailView {
             return;
         };
         let reading = self.reading_of(&summary);
-        let remote = self.loads_remote(&reading);
+        let remote = self.quiet != Some(id) && self.loads_remote(&reading);
         let pending = reading.content.security.pending;
         if let Some(entry) = self
             .reader
@@ -1991,6 +2005,7 @@ impl MailView {
             answering: None,
             replaces: None,
             unsent: None,
+            by_agent: None,
         })));
     }
 
@@ -2006,14 +2021,7 @@ impl MailView {
             return false;
         };
         let envelope = &reading.content.envelope;
-        let attribution = tr!(
-            "On {date}, {name} wrote:",
-            date = envelope
-                .date
-                .map(|date| full_date(date, &self.zone, &self.formats))
-                .unwrap_or_default(),
-            name = envelope.sender().shown().to_owned()
-        );
+        let attribution = attribution(envelope, &self.zone, &self.formats);
         let quote = self.settings.quote.then_some(attribution.as_str());
         let mut draft = reply(&reading.content, &Address::from(account), all, quote);
         draft.body = signed(&format!("{text}{}", draft.body), &account.signature);
@@ -2026,6 +2034,7 @@ impl MailView {
             }),
             replaces: None,
             unsent: None,
+            by_agent: None,
         })));
         true
     }
@@ -2093,6 +2102,7 @@ impl MailView {
                 message_id: envelope.message_id.clone().unwrap_or_default(),
             }),
             unsent: None,
+            by_agent: None,
         })));
     }
 
@@ -2103,24 +2113,7 @@ impl MailView {
         let Some(account) = self.account(summary.account) else {
             return;
         };
-        let envelope = &reading.content.envelope;
-        let names = |addresses: &[crate::message::Address]| {
-            addresses
-                .iter()
-                .map(crate::message::Address::full)
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let heading = tr!(
-            "Begin forwarded message:\n\nFrom: {from}\nSubject: {subject}\nDate: {date}\nTo: {to}",
-            from = names(&envelope.from),
-            date = envelope
-                .date
-                .map(|date| full_date(date, &self.zone, &self.formats))
-                .unwrap_or_default(),
-            subject = envelope.subject.clone(),
-            to = names(&envelope.to)
-        );
+        let heading = forward_heading(&reading.content.envelope, &self.zone, &self.formats);
         let mut draft = forward(&reading.content, &Address::from(account), &heading);
         draft.body = signed(&draft.body, &account.signature);
         draft.sign = self.signs(account.id);
@@ -2129,6 +2122,7 @@ impl MailView {
             answering: None,
             replaces: None,
             unsent: None,
+            by_agent: None,
         })));
     }
 

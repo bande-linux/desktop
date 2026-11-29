@@ -9,13 +9,13 @@ use accesskit::TreeUpdate;
 use bande_app::{Dropping, FileDrop, View};
 use bande_l10n::tr;
 use bande_media::{FailureKind, MediaInfo, Opening, Playback, VideoInfo};
+use bande_media_mpris::{NowPlaying, Remote};
 use bande_media_view::{Session, StageWidget};
 use bande_toolkit::ui::{
     Cell, Column, Context, Event, FreeLayout, Key, Menu, MenuItem, Row, Table, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{Appearance, Rect, Scene, Sizing, TextSystem, Window, WindowEvent};
 
-use crate::mpris::{NowPlaying, Remote};
 use crate::positions::Positions;
 
 pub fn file_title(path: &Path) -> String {

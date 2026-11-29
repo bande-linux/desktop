@@ -9,13 +9,19 @@ repository.workspace = true
 
 [dependencies]
 bande-intents.workspace = true
+bande-intents-devices.workspace = true
 bande-intents-lookup.workspace = true
+bande-intents-backups.workspace = true
+bande-intents-media.workspace = true
+bande-intents-network.workspace = true
 bande-intents-session.workspace = true
 bande-log.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+bande-backup.workspace = true
 bande-cli.workspace = true
+bande-printers.workspace = true
 bande-test-bus.workspace = true
 bande-test-intents.workspace = true
 zbus.workspace = true

@@ -24,6 +24,7 @@ use zbus::blocking::fdo::PropertiesProxy;
 
 use crate::about::{About, AboutCommand, follow_about};
 use crate::activity::{ActivityCommand, follow_activity};
+use crate::agents::{AgentsCommand, AgentsState, follow_agents};
 use crate::backup::{BackupCommand, BackupUpdate, follow_backup};
 use crate::battery::{BatteryCommand, PowerState, follow_battery};
 use crate::brightness::follow_brightness;
@@ -106,6 +107,7 @@ pub enum Update {
     Permissions(Grants),
     KeyboardAccess(Vec<KeyboardAccess>),
     Activity(Vec<Receipt>),
+    Agents(AgentsState),
     Spelling(SpellingState),
     SpellingChanged,
     Security(SecurityStatus),
@@ -151,6 +153,7 @@ pub enum Command {
     Permission(PermissionCommand),
     KeyboardAccess(String, bool),
     Activity(ActivityCommand),
+    Agents(AgentsCommand),
     Spelling(SpellingCommand),
     Printers(PrinterCommand),
     Sharing(SharingCommand),
@@ -466,6 +469,7 @@ pub struct Services {
     permissions: Sender<PermissionCommand>,
     keyboard_access: Sender<(String, bool)>,
     activity: Sender<ActivityCommand>,
+    agents: Sender<AgentsCommand>,
     spelling: Sender<SpellingCommand>,
     passwords: Sender<PasswordCommand>,
     brightness: Option<Sender<LevelRequest>>,
@@ -515,6 +519,7 @@ impl Services {
             permissions: follow_permissions(session, updates.clone()),
             keyboard_access: follow_keyboard_access(updates.clone()),
             activity: follow_activity(session, Manifests::installed, updates.clone()),
+            agents: follow_agents(session, updates.clone()),
             spelling: follow_spelling(updates.clone()),
             passwords: follow_passwords(session, system, updates.clone()),
             brightness: follow_brightness(session, updates.clone()),
@@ -566,6 +571,7 @@ impl Services {
             Command::Permission(command) => self.permissions.send(command).is_ok(),
             Command::KeyboardAccess(line, on) => self.keyboard_access.send((line, on)).is_ok(),
             Command::Activity(command) => self.activity.send(command).is_ok(),
+            Command::Agents(command) => self.agents.send(command).is_ok(),
             Command::Spelling(command) => self.spelling.send(command).is_ok(),
             Command::Passwords(command) => self.passwords.send(command).is_ok(),
             Command::Users(command) => self.users.send(command).is_ok(),

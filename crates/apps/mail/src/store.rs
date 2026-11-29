@@ -9,6 +9,10 @@ use crate::imap::{Fetched, Flag, Flags, Folder, Role};
 use crate::message::{Address, Content, Envelope, parse_addresses};
 use crate::settings::SortBy;
 
+mod named;
+
+pub use named::{Place, Query};
+
 pub type MailboxId = i64;
 pub type MessageId = i64;
 
@@ -565,6 +569,7 @@ impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let connection = accounts::open(path)?;
         connection.execute_batch(SCHEMA)?;
+        connection.execute_batch(named::SCHEMA)?;
         Ok(Self { connection })
     }
 
@@ -1180,13 +1185,18 @@ impl Store {
     }
 
     pub fn move_messages(&self, ids: &[MessageId], target: &Mailbox) -> Result<Vec<AccountId>> {
-        let same_account = self
+        let located = self
             .located(ids)?
             .into_iter()
             .filter(|(mailbox, ..)| mailbox.account == target.account && mailbox.id != target.id)
-            .map(|(.., id)| id)
+            .collect::<Vec<_>>();
+        let same_account = located.iter().map(|(.., id)| *id).collect::<Vec<_>>();
+        let moved = located
+            .into_iter()
+            .map(|(mailbox, uid, validity, _)| (mailbox, uid, validity))
             .collect::<Vec<_>>();
         let accounts = self.queue(&same_account, &Action::Move(target.path.clone()))?;
+        self.follow_moves(&moved, target)?;
         self.forget(&same_account)?;
         Ok(accounts)
     }

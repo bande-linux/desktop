@@ -8,8 +8,8 @@ This page is the specification. [Agents and the MCP server](intents/agents.md), 
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
 and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
 (`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
-approval prompt and what the domains' pages mark `done`; providers, agents, events, times and
-routines are not.
+approval prompt, the broker with Settings ▸ Agents, the agents' sandbox, and what the domains' pages
+mark `done`; providers, the MCP server, events, times and routines are not.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -39,9 +39,10 @@ The interface has eight words for all this: **Agent**, **Permission**, **Allow**
 Swedish Activity is Historik, since the Taskbar is Aktivitetsfältet.)
 
 - **Adding an agent.** Settings ▸ Agents ▸ Add Agent…: a name; the program or command; *Run in a
-  sandbox* (on), and then the host its model is on, or none; permissions; Connect, which starts it
-  once and says whether it answered. Open in Terminal starts it again; Bande has no chat window of
-  its own. Until then there are no agents, and nothing in Bande mentions one.
+  sandbox* (on, and offered only where this computer has the sandbox), and then the host its model
+  is on, or none; permissions; Connect, which starts it once and says whether it answered. Open in
+  Terminal starts it again; Bande has no chat window of its own. Until then there are no agents,
+  and nothing in Bande mentions one.
 - **Permissions** are the [sets](intents/agents.md#permissions), each Off, Read, or Read and Change,
   with one sentence and an Ask switch: it may ask for what is asked each time. A folder's sentence
   says that whatever copies the folder elsewhere copies what the agent writes. Where a program
@@ -160,7 +161,7 @@ and its `type` is the view's (`view_of` in its manifest). A thing is declared in
 
 | Thing | What the token maps to | Today |
 | :--- | :--- | :--- |
-| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves | `MessageId` is a row id and a move makes a new row; `Store::locate` takes the newest message with a `Message-ID`, so it is not used |
+| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves by its `Message-ID` | |
 | `notes.note` | `NoteId`, which a move keeps | the `uuid` is unique in one folder only and comes from the server |
 | `calendar.event` | calendar id, `UID` and the recurrence instance | search targets carry the `UID` only; some lookups are positions |
 | `contacts.contact` | address book id and card `UID` | |
@@ -467,7 +468,9 @@ interface org.bande.Intents.Files      (on the files owner)
 `access` is `read` or `folder`, for at most 253 references, as many descriptors as a message holds.
 Each file opened is its descriptor, its reference, and `name`, `media_type` and `size`, if the limits
 allow the effects of opening it; each registered is its temporary name, its wanted name, and the reference
-it replaces, or nothing. Mail serves `Open` for its attachments. `Subscribe` and `Event` come with
+it replaces, or nothing. With one file whose temporary name is empty, `folder` is the new content
+instead, and it takes the place of the file it replaces, which is all that is reached. Mail serves
+`Open` for its attachments. `Subscribe` and `Event` come with
 routines.
 
 - **Find** and **Get** serve the rows with those verbs whose effects are only `read` and
@@ -525,7 +528,8 @@ routines.
   the broker. **A receipt belongs to the person**: any of their programs may prepare its undo. It
   has `receipt` (`<domain>:<token>`), `intent` (the one performed), `summary`, `references`, `made`
   (seconds), `agent`, and is stored with its undo and a digest of what was left, mode 0600, for a
-  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. One that a newer build
+  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. They are kept by the
+  program that performs in the domain, not by one that only finds or gets there. One that a newer build
   cannot read is `Expired`. `Receipts` gives the newest first. A finished job can be read until its
   caller leaves the bus, at most ten minutes.
 - A caller whose `ProcessFD` shows another mount namespace, or a `/.flatpak-info`, is refused; the

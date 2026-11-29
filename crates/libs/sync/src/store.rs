@@ -166,9 +166,11 @@ impl Store {
     /// Does everything or nothing.
     pub fn together<T>(&self, change: impl FnOnce() -> Result<T>) -> Result<T> {
         let transaction = self.connection.unchecked_transaction()?;
-        let value = change()?;
-        transaction.commit()?;
-        Ok(value)
+        let ended = change().and_then(|value| Ok(transaction.commit().map(|()| value)?));
+        if ended.is_err() {
+            self.numbers.replace(0..0);
+        }
+        ended
     }
 
     pub fn text(&self, key: &str) -> Result<Option<String>> {

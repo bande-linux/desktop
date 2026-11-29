@@ -77,15 +77,16 @@ fn cut(text: &str, most: usize) -> &str {
 
 pub fn conflict_path(path: &str, label: &str, number: u32) -> String {
     let file = Path::new(name(path));
-    let stem = file
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let extension = file
         .extension()
         .map(|extension| format!(".{}", extension.to_string_lossy()))
-        .filter(|extension| extension.len() <= 32)
-        .unwrap_or_default();
+        .filter(|extension| extension.len() <= 32);
+    let stem = match &extension {
+        Some(_) => file.file_stem().unwrap_or_default(),
+        None => file.as_os_str(),
+    };
+    let stem = stem.to_string_lossy();
+    let extension = extension.unwrap_or_default();
     let label = label
         .chars()
         .map(|character| match character {

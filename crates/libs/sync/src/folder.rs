@@ -681,7 +681,7 @@ pub fn refusal(path: &Path, synced: &[PathBuf], trash: &Trash) -> Option<Refusal
     }
     synced
         .iter()
-        .filter_map(|other| other.canonicalize().ok())
+        .map(|other| other.canonicalize().unwrap_or_else(|_| other.clone()))
         .find(|other| path.starts_with(other) || other.starts_with(&path))
         .map(Refusal::Within)
 }

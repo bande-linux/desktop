@@ -401,6 +401,13 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             }
             self.store.trashed(&path)?;
         }
+        for conflict in self.store.conflicts()? {
+            match self.disk.look(&conflict.copy) {
+                Ok(None) => self.store.end_conflict(conflict.id)?,
+                Ok(Some(_)) => {}
+                Err(fault) => stopping(fault)?,
+            }
+        }
         let staged = self
             .store
             .staged()?
@@ -1267,6 +1274,12 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             }
         };
         self.report.up += 1;
+        if sent != seen.digest {
+            match self.disk.flush_files(&[path]) {
+                Ok(()) | Err(Fault::Missing) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
         let is_new = replaces.is_none() && version.is_some();
         let unchanged = sent == seen.digest
             && self.disk.look(path)?

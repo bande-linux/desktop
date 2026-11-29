@@ -114,13 +114,24 @@ pub fn set_up(backend: &impl Backend, id: &str) -> Result<String> {
             Ok(_) | Err(Fault::Exists) => {}
             Err(fault) => return Err(fault),
         }
-        backend.rename(&temporary, &path, false)
+        let renamed = backend.rename(&temporary, &path, false);
+        if matches!(renamed, Err(Fault::Exists)) {
+            remove_own(backend, &temporary)?;
+        }
+        renamed
     };
     match made {
         Ok(()) | Err(Fault::Exists) => {}
         Err(fault) => return Err(fault),
     }
     read_id(backend)?.ok_or(Fault::Away)
+}
+
+fn remove_own(backend: &impl Backend, path: &str) -> Result<()> {
+    match backend.remove(path) {
+        Ok(()) | Err(Fault::Missing) => Ok(()),
+        Err(fault) => Err(fault),
+    }
 }
 
 fn make_folders(backend: &impl Backend) -> Result<()> {
@@ -601,6 +612,7 @@ impl<'a, B: Backend> Server<'a, B> {
         };
         let replacing = is_within(&taking.name, &format!("{OWN}/replaced"));
         if replacing && !known && self.is_still_there(&taking.name, &taking.path)? {
+            remove_own(self.backend, &taking.name)?;
             self.store.taken(&taking.name)?;
             return Ok(false);
         }
@@ -775,7 +787,6 @@ impl<'a, B: Backend> Server<'a, B> {
         source: Box<dyn Read + '_>,
         meta: Meta,
     ) -> Result<(Digest, Option<Version>)> {
-        self.hold()?;
         if self.store.text("uploading")?.as_deref() != Some("1") {
             self.store.set_text("uploading", "1")?;
         }
@@ -792,16 +803,17 @@ impl<'a, B: Backend> Server<'a, B> {
             }
             Err(fault) => {
                 if !fault.stops() {
-                    self.remove_temporary(&temporary)?;
+                    remove_own(self.backend, &temporary)?;
                 }
                 return Err(fault);
             }
         }
         let (_, sent, size) = source.finish();
+        self.hold()?;
         let version = match self.backend.stat(&temporary)? {
             Some(There::File(version)) if version.size == size && size == meta.size => version,
             _ => {
-                self.remove_temporary(&temporary)?;
+                remove_own(self.backend, &temporary)?;
                 return Err(Fault::Changed);
             }
         };
@@ -813,19 +825,12 @@ impl<'a, B: Backend> Server<'a, B> {
             Ok(()) => Ok((sent, Some(version))),
             Err(fault) if fault.stops() => Err(fault),
             Err(fault) => {
-                self.remove_temporary(&temporary)?;
+                remove_own(self.backend, &temporary)?;
                 Err(match fault {
                     Fault::Exists | Fault::Missing => Fault::Changed,
                     fault => fault,
                 })
             }
-        }
-    }
-
-    fn remove_temporary(&self, temporary: &str) -> Result<()> {
-        match self.backend.remove(temporary) {
-            Ok(()) | Err(Fault::Missing) => Ok(()),
-            Err(fault) => Err(fault),
         }
     }
 
@@ -866,6 +871,26 @@ impl<'a, B: Backend> Server<'a, B> {
         kept: &str,
     ) -> Result<bool> {
         self.backend.link(path, kept)?;
+        match self.replace_linked(temporary, path, agreed, kept) {
+            Err(fault) if !fault.stops() => {
+                if self.is_still_there(kept, path)? {
+                    remove_own(self.backend, kept)?;
+                } else {
+                    self.put_back(kept, path)?;
+                }
+                Err(fault)
+            }
+            replaced => replaced,
+        }
+    }
+
+    fn replace_linked(
+        &self,
+        temporary: &str,
+        path: &str,
+        agreed: &Agreed,
+        kept: &str,
+    ) -> Result<bool> {
         if !self.is_known(kept, agreed)? {
             return Err(Fault::Changed);
         }

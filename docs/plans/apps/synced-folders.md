@@ -76,8 +76,9 @@ by the last sync.**
   done again before its server version is believed. A server that mixes two writes to one name at
   the same moment is not protected against.
 - **Without conditions** (SFTP, such servers), Bande computers take turns: a lock folder
-  `.bande-sync/lock`, made atomically and renewed, is held while a batch is put in place, and a lost
-  or stale lock stops the batch. Who breaks a stale lock first removes what its holder was
+  `.bande-sync/lock`, made atomically and renewed, is held while a batch is put in place but not
+  while a file is sent, so a long upload cannot let it go stale, and a lost or stale lock stops the
+  batch. Who breaks a stale lock first removes what its holder was
   uploading, so that a rename still on its way finds nothing, and a computer whose answer was lost
   leaves its lock to go stale; one's own from before a crash is taken over at once. Just before
   replacing, the version there is kept in `.bande-sync/replaced` (`hardlink@openssh.com`) and

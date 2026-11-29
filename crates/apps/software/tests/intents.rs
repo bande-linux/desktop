@@ -49,7 +49,7 @@ fn an_update_names_its_package_whose_removal_lists_what_goes_with_it_and_waits_f
         .get(
             owned.name(),
             "software.get",
-            &[package.clone()],
+            std::slice::from_ref(&package),
             &["installed".to_owned(), "version".to_owned()],
             &Dict::new(),
         )

@@ -12,7 +12,7 @@ use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, Value};
 
 use super::{Install, Remove, StartCheck};
-use super::{Key, Package, Packages, app_of, flatpak_id, flatpak_refused, refused, unanswered};
+use super::{Key, Package, Packages, flatpak_id, flatpak_refused, refused, unanswered};
 use crate::view::{Source, Task, origin_name, permission_text, problem_text, source_name};
 use crate::worker::{self, Problem, origin};
 
@@ -144,11 +144,8 @@ fn installing(
     for reference in deduplicated(references) {
         let key = owner.key(&reference, limits)?;
         let name = owner.name(&key, &catalogue);
-        if matches!(key, Key::Flatpak { .. }) && owner.is_installed(&key, &catalogue)? {
+        if matches!(key, Key::Flatpak { .. }) && owner.installed_now(&key)? {
             return Err(already_installed(&name));
-        }
-        if app_of(&catalogue, &key).is_some_and(|app| app.needs_x11) {
-            return Err(needs_x11());
         }
         rows.push(package_row(&name));
         let (version, id) = match &key {
@@ -291,7 +288,10 @@ fn names_of(plans: &Plans) -> String {
     joined(&names)
 }
 
-fn undoing<I: bande_intents::Intent>(intent: I, touched: &[Ref<Package>]) -> Result<Undo, Refusal> {
+pub(super) fn undoing<I: bande_intents::Intent>(
+    intent: I,
+    touched: &[Ref<Package>],
+) -> Result<Undo, Refusal> {
     Ok(touched.iter().fold(Undo::by(intent)?, |undo, reference| {
         undo.touching(reference, &["installed"])
     }))
@@ -544,8 +544,12 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
         let references: Vec<Ref<Package>> = plans
             .debs
             .iter()
-            .map(|frozen| frozen.reference.clone())
-            .chain(also.iter().map(|name| owner.deb(name)))
+            .filter_map(|frozen| match &frozen.key {
+                Key::Deb(name) => Some(name),
+                Key::Flatpak { .. } => None,
+            })
+            .chain(&also)
+            .map(|name| owner.deb(name))
             .collect();
         let undo = Install {
             packages: Refs(references.clone()),

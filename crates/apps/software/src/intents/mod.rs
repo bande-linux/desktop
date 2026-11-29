@@ -1,7 +1,7 @@
 mod declared;
 mod perform;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -9,11 +9,14 @@ use std::time::{Duration, Instant};
 
 use bande_dav::References;
 use bande_intents::{
-    Describe, Domain, Effect, Find, Found, Limits, List, Name, Ref, Refusal, Store, Text, Wanted,
+    Describe, Domain, Effect, Find, Found, Intent, Limits, List, Name, Ref, Refs, Refusal, Store,
+    Text, Undo, Wanted,
 };
 use bande_l10n::tr;
 use bande_packages::flatpak::{self, Permission, permissions};
-use bande_packages::{Class, Client, Package as Available, Restart, debian_arch, running_release};
+use bande_packages::{
+    Class, Client, Info, Package as Available, Restart, debian_arch, running_release,
+};
 use zbus::blocking::Connection;
 
 pub use declared::{Find as FindPackages, FindUpdate, Get, Install, Package, Remove, StartCheck};
@@ -391,15 +394,39 @@ impl Packages {
         Ok(found.iter().any(|package| package.name == name))
     }
 
-    fn is_installed(&self, key: &Key, catalogue: &Catalogue) -> Result<bool, Refusal> {
-        match (key, app_of(catalogue, key)) {
-            (Key::Deb(_), Some(app)) => Ok(catalogue.installed.contains(app.key())),
-            (Key::Deb(name), None) => self.deb_installed(name),
-            (Key::Flatpak { reference, .. }, _) => Ok(catalogue
-                .flatpaks
-                .values()
-                .any(|installed| installed.reference == *reference)),
+    fn installed_debs(&self, keys: &[Key]) -> Result<HashSet<String>, Refusal> {
+        let names: BTreeSet<String> = keys
+            .iter()
+            .filter_map(|key| match key {
+                Key::Deb(name) => Some(name.clone()),
+                Key::Flatpak { .. } => None,
+            })
+            .collect();
+        if names.is_empty() {
+            return Ok(HashSet::new());
         }
+        let names: Vec<String> = names.into_iter().collect();
+        let found = self.queries().resolve(&names).map_err(unanswered)?;
+        Ok(found
+            .into_iter()
+            .filter(|package| package.info == Info::Installed)
+            .map(|package| package.name)
+            .collect())
+    }
+
+    fn still(&self, packages: Refs<Package>, installed: bool) -> Vec<Ref<Package>> {
+        packages
+            .0
+            .into_iter()
+            .filter(|reference| {
+                self.key_of(reference.token())
+                    .and_then(|key| self.installed_now(&key))
+                    .inspect_err(|refusal| {
+                        tracing::warn!("cannot tell what is left to undo: {}", refusal.message);
+                    })
+                    .map_or(true, |now| now == installed)
+            })
+            .collect()
     }
 
     fn installed_now(&self, key: &Key) -> Result<bool, Refusal> {
@@ -512,10 +539,41 @@ impl Store for Packages {
                 "installed" => {
                     looked.push_str(&format!("installed={}\n", self.installed_now(&key)?))
                 }
-                other => return Err(Refusal::invalid("properties", vec![other.to_owned()])),
+                _ => return Err(Refusal::invalid("properties", vec!["installed".to_owned()])),
             }
         }
         Ok(looked)
+    }
+
+    fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> {
+        if let Some(remove) = undo.arguments::<Remove>() {
+            let left = self.still(remove.packages, true);
+            let keep_data = remove.keep_data;
+            return left_undo(
+                Remove {
+                    packages: Refs(left.clone()),
+                    keep_data,
+                },
+                &left,
+            );
+        }
+        if let Some(install) = undo.arguments::<Install>() {
+            let left = self.still(install.packages, false);
+            return left_undo(
+                Install {
+                    packages: Refs(left.clone()),
+                },
+                &left,
+            );
+        }
+        Ok(Some(undo))
+    }
+}
+
+fn left_undo<I: Intent>(intent: I, left: &[Ref<Package>]) -> Result<Option<Undo>, Refusal> {
+    match left.is_empty() {
+        true => Ok(None),
+        false => perform::undoing(intent, left).map(Some),
     }
 }
 
@@ -526,23 +584,28 @@ impl Find<Packages> for FindPackages {
         let catalogue = packages.catalogue();
         let text = self.text.map(|text| text.0).unwrap_or_default();
         let described = limits.allows(DOMAIN, Effect::ReadForeign);
-        let mut references = Vec::new();
-        for index in search(&catalogue.apps, &text, described) {
-            let Some(app) = catalogue.apps.get(index) else {
-                continue;
-            };
-            for key in keys_of(app, &catalogue) {
-                if let Some(wanted) = self.installed
-                    && packages.is_installed(&key, &catalogue)? != wanted
-                {
-                    continue;
-                }
-                let reference = packages.package(&key);
-                if limits.covers(DOMAIN, reference.as_str()) {
-                    references.push(reference);
-                }
-            }
-        }
+        let keys: Vec<Key> = search(&catalogue.apps, &text, described)
+            .into_iter()
+            .filter_map(|index| catalogue.apps.get(index))
+            .flat_map(|app| keys_of(app, &catalogue))
+            .collect();
+        let debs = match self.installed {
+            Some(_) => packages.installed_debs(&keys)?,
+            None => HashSet::new(),
+        };
+        let installed = |key: &Key| match key {
+            Key::Deb(name) => debs.contains(name),
+            Key::Flatpak { reference, .. } => catalogue
+                .flatpaks
+                .values()
+                .any(|installed| installed.reference == *reference),
+        };
+        let references = keys
+            .iter()
+            .filter(|key| self.installed.is_none_or(|wanted| installed(key) == wanted))
+            .map(|key| packages.package(key))
+            .filter(|reference| limits.covers(DOMAIN, reference.as_str()))
+            .collect();
         Ok(Found {
             references,
             matched_foreign: described && !text.trim().is_empty(),
@@ -575,10 +638,7 @@ impl Describe<Package> for Packages {
         let key = self.key(reference, limits)?;
         let catalogue = self.catalogue();
         let app = app_of(&catalogue, &key);
-        let installed = match &key {
-            Key::Deb(name) => self.deb_installed(name)?,
-            Key::Flatpak { .. } => self.is_installed(&key, &catalogue)?,
-        };
+        let installed = self.installed_now(&key)?;
         let name = Name::new(&self.name(&key, &catalogue));
         let mut thing = Package {
             reference: reference.clone(),

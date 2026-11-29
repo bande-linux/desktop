@@ -1,22 +1,19 @@
-use std::collections::HashMap;
-
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 
 use crate::connections::text;
 use crate::enterprise::ENTERPRISE;
+use crate::handover::ETHERNET;
 use crate::hotspot::ACCESS_POINT_MODE;
 use crate::proxy::{ActiveConnectionProxyBlocking, Ip6ConfigProxyBlocking, SettingsProxyBlocking};
+use crate::wifi::{METERED, METERED_YES};
 use crate::{
     ACTIVE_STATE_ACTIVATED, CONNECTION, CONNECTIVITY_PORTAL, ConnectionSettings, JoinOutcome,
     NetworkManager, ROOT, Result, Security, WIRELESS, WIRELESS_SECURITY, refused,
 };
 
 const ACTIVE_STATE_ACTIVATING: u32 = 1;
-const ETHERNET: &str = "802-3-ethernet";
 const VPN_TYPES: [&str; 2] = ["vpn", "wireguard"];
-const METERED: &str = "metered";
 const INVALID_CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.InvalidConnection";
-const METERED_YES: i32 = 1;
 const METERED_NO: i32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +47,12 @@ pub struct Profile {
     active: Option<OwnedObjectPath>,
 }
 
+struct Active {
+    saved: OwnedObjectPath,
+    path: OwnedObjectPath,
+    state: u32,
+}
+
 /// The addresses a connection gave this computer, its router and its name servers.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Reached {
@@ -75,7 +78,7 @@ impl Profile {
     fn of(
         path: &OwnedObjectPath,
         settings: &ConnectionSettings,
-        active: &HashMap<OwnedObjectPath, (OwnedObjectPath, u32)>,
+        active: &[Active],
     ) -> Option<Self> {
         let connection = settings.get(CONNECTION)?;
         let wireless = settings.get(WIRELESS);
@@ -98,14 +101,19 @@ impl Profile {
                 .then_some(Security::Enterprise),
             ProfileKind::Vpn => None,
         };
-        let (active, state) = match active.get(path) {
-            Some((active, ACTIVE_STATE_ACTIVATED)) => {
-                (Some(active.clone()), ConnectionState::Connected)
-            }
-            Some((active, ACTIVE_STATE_ACTIVATING)) => {
-                (Some(active.clone()), ConnectionState::Connecting)
-            }
-            _ => (None, ConnectionState::Disconnected),
+        let in_state = |wanted: u32| {
+            active
+                .iter()
+                .find(|active| active.saved == *path && active.state == wanted)
+                .map(|active| active.path.clone())
+        };
+        let (active, state) = match (
+            in_state(ACTIVE_STATE_ACTIVATED),
+            in_state(ACTIVE_STATE_ACTIVATING),
+        ) {
+            (Some(active), _) => (Some(active), ConnectionState::Connected),
+            (None, Some(active)) => (Some(active), ConnectionState::Connecting),
+            (None, None) => (None, ConnectionState::Disconnected),
         };
         let metered = connection
             .get(METERED)
@@ -131,16 +139,14 @@ impl Profile {
 }
 
 impl NetworkManager {
-    fn active_connections(&self) -> Result<HashMap<OwnedObjectPath, (OwnedObjectPath, u32)>> {
-        let mut active = HashMap::new();
+    fn active_connections(&self) -> Result<Vec<Active>> {
+        let mut active = Vec::new();
         for path in self.manager()?.active_connections()? {
             let proxy = ActiveConnectionProxyBlocking::builder(&self.bus)
                 .path(path.clone())?
                 .build()?;
             match (proxy.connection(), proxy.state()) {
-                (Ok(connection), Ok(state)) => {
-                    active.insert(connection, (path, state));
-                }
+                (Ok(saved), Ok(state)) => active.push(Active { saved, path, state }),
                 (Err(error), _) | (_, Err(error)) => {
                     tracing::debug!("{path} ended while it was read: {error}");
                 }
@@ -252,9 +258,14 @@ impl NetworkManager {
     pub fn disconnect(&self, path: &str) -> Result<()> {
         let connection = OwnedObjectPath::try_from(path.to_owned())?;
         let manager = self.manager()?;
-        for (saved, (active, _)) in self.active_connections()? {
-            if saved == connection {
-                manager.deactivate_connection(&active.as_ref())?;
+        for active in self.active_connections()? {
+            if active.saved == connection
+                && matches!(
+                    active.state,
+                    ACTIVE_STATE_ACTIVATING | ACTIVE_STATE_ACTIVATED
+                )
+            {
+                manager.deactivate_connection(&active.path.as_ref())?;
             }
         }
         Ok(())

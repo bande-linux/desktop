@@ -16,10 +16,8 @@ const DOMAIN: &str = "network";
 const STATE: &str = "state";
 const NEARBY_TOKEN_BYTES: usize = 16;
 
-/// NetworkManager on the system bus, reached anew for each call so that an idle owner holds nothing.
 pub struct Connections;
 
-/// A connection as it is now: saved, or a Wi-Fi network nearby that is not.
 enum Seen {
     Saved(Profile),
     Nearby(Network),
@@ -326,7 +324,8 @@ fn now(manager: &NetworkManager, order: &Order) -> Result<ConnectionState, Refus
 }
 
 fn unchanged(manager: &NetworkManager, order: &Order) -> Result<(), Refusal> {
-    match now(manager, order)? == order.state {
+    let down = |state| state == ConnectionState::Disconnected;
+    match down(now(manager, order)?) == down(order.state) {
         true => Ok(()),
         false => Err(Refusal::conflict(tr!("This was changed by something else"))),
     }
@@ -346,7 +345,7 @@ impl Perform<Connections> for Connect {
                 .map_err(refusal)?
                 .into_iter()
                 .filter(|other| {
-                    other.kind == ProfileKind::Wifi
+                    matches!(other.kind, ProfileKind::Wifi | ProfileKind::Hotspot)
                         && other.uuid != profile.uuid
                         && other.state != ConnectionState::Disconnected
                 });

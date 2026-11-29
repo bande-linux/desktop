@@ -224,9 +224,7 @@ impl Panel {
                 .secondary(),
             )),
         }
-        widgets.push(boxed(
-            self.button(&tr!("Record"), Action::Record).primary(),
-        ));
+        widgets.push(boxed(self.button(&tr!("Record"), Action::Record).primary()));
         widgets
     }
 
@@ -297,7 +295,9 @@ impl Panel {
             Editing::Trim { .. } => tr!("Save Copy"),
         };
         fields.push(boxed(self.button(&tr!("Cancel"), Action::Cancel).cancel()));
-        fields.push(boxed(self.button(&save, Action::Save(Vec::new())).primary()));
+        fields.push(boxed(
+            self.button(&save, Action::Save(Vec::new())).primary(),
+        ));
         row(fields)
     }
 

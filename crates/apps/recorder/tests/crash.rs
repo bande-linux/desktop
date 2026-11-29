@@ -37,7 +37,9 @@ fn a_recording_survives_a_crash_up_to_its_last_second() {
     }
     let folder = tempfile::tempdir().unwrap();
     for format in Format::ALL {
-        let path = folder.path().join(format!("crashed.{}", format.extension()));
+        let path = folder
+            .path()
+            .join(format!("crashed.{}", format.extension()));
         std::fs::File::create_new(&path).unwrap();
         let mut recorder = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST, "--nocapture"])

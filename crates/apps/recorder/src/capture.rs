@@ -138,9 +138,7 @@ fn raw(channels: Option<u32>) -> gst::Caps {
         .field("rate", RATE as i32);
     match channels {
         Some(channels) => caps.field("channels", channels as i32).build(),
-        None => caps
-            .field("channels", gst::IntRange::new(1, 2))
-            .build(),
+        None => caps.field("channels", gst::IntRange::new(1, 2)).build(),
     }
 }
 
@@ -170,6 +168,7 @@ pub struct Encoder {
 
 impl Encoder {
     pub fn create(path: &Path, format: Format, channels: u32) -> Result<Self, Error> {
+        gst::init()?;
         let source = gst_app::AppSrc::builder()
             .caps(&raw(Some(channels)))
             .format(gst::Format::Time)
@@ -298,6 +297,7 @@ impl Reader {
 
     /// Samples from any live `source`.
     pub fn live(source: gst::Element, noise: bool) -> Result<Self, Error> {
+        gst::init()?;
         let sink = appsink(true);
         let mut elements = vec![source, make("audioconvert")?, make("audioresample")?];
         if noise {
@@ -394,7 +394,9 @@ pub fn length_of(path: &Path) -> Result<Duration, Error> {
             Read::Ended => break,
         }
     }
-    Ok(Duration::from_nanos(frames * 1_000_000_000 / u64::from(RATE)))
+    Ok(Duration::from_nanos(
+        frames * 1_000_000_000 / u64::from(RATE),
+    ))
 }
 
 /// Writes the part of `from` between `begin` and `end` (or its end) to `to` in `format`.
@@ -448,7 +450,12 @@ pub struct Recording {
     pub path: PathBuf,
 }
 
-fn record(reader: &Reader, path: &Path, format: Format, shared: &Shared) -> Result<Duration, Error> {
+fn record(
+    reader: &Reader,
+    path: &Path,
+    format: Format,
+    shared: &Shared,
+) -> Result<Duration, Error> {
     let synced = File::open(path)?;
     let mut last_sync = Instant::now();
     let mut encoder: Option<Encoder> = None;

@@ -56,7 +56,13 @@ fn argument(value: &str) -> OwnedValue {
 fn a_program_finds_and_trims_a_recording_and_cannot_start_one_unasked() {
     let home = tempfile::tempdir().unwrap();
     let at = |path: &str| home.path().join(path);
-    for folder in ["Music/Recordings", "manifests", "runtime", "state", "config"] {
+    for folder in [
+        "Music/Recordings",
+        "manifests",
+        "runtime",
+        "state",
+        "config",
+    ] {
         fs::create_dir_all(at(folder)).unwrap();
     }
     // SAFETY: this is the only test in this program and nothing else runs yet, so no other
@@ -118,7 +124,7 @@ fn a_program_finds_and_trims_a_recording_and_cannot_start_one_unasked() {
     };
     assert_eq!(found.len(), 1, "{found:?}");
     let recording = text(&found[0], "reference").to_owned();
-    assert!(recording.starts_with("recordings.recording:"), "{recording}");
+    assert!(recording.starts_with("files.file:"), "{recording}");
     assert_eq!(text(&found[0], "title"), "Interview");
 
     let arguments = Dict::from([

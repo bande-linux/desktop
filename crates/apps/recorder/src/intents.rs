@@ -250,9 +250,9 @@ impl Recordings {
             return Ok(known.clone());
         }
         let home = std::env::home_dir().ok_or_else(|| Refusal::unavailable("no home folder"))?;
-        let below = path
-            .strip_prefix(&home)
-            .map_err(|_| Refusal::unavailable(tr!("The recordings folder is outside the home folder")))?;
+        let below = path.strip_prefix(&home).map_err(|_| {
+            Refusal::unavailable(tr!("The recordings folder is outside the home folder"))
+        })?;
         let mut within: Option<String> = None;
         for component in below.components() {
             let Component::Normal(name) = component else {
@@ -299,7 +299,9 @@ impl Recordings {
             .map_err(failed)?
             .recordings
             .into_iter()
-            .find(|entry| entry.path.parent() == Some(path.as_path()) && entry.identity() == identity)
+            .find(|entry| {
+                entry.path.parent() == Some(path.as_path()) && entry.identity() == identity
+            })
             .ok_or_else(gone)
     }
 
@@ -389,7 +391,8 @@ impl Perform<Recordings> for StartRecording {
         if name.as_deref().is_some_and(|name| !usable_name(name)) {
             return Err(Refusal::invalid("name", vec![tr!("a file name")]));
         }
-        let (microphones, going) = owner.with(|program, _| Ok((program.microphones(), program.going())))?;
+        let (microphones, going) =
+            owner.with(|program, _| Ok((program.microphones(), program.going())))?;
         if going.is_some() {
             return Err(Refusal::conflict(tr!("Recorder is recording already")));
         }
@@ -398,16 +401,24 @@ impl Perform<Recordings> for StartRecording {
             Some(source) => Some(
                 microphones
                     .iter()
-                    .find(|microphone| microphone.description == source.0 || microphone.name == source.0)
+                    .find(|microphone| {
+                        microphone.description == source.0 || microphone.name == source.0
+                    })
                     .ok_or_else(|| {
                         Refusal::invalid(
                             "source",
-                            microphones.iter().map(|it| it.description.clone()).collect(),
+                            microphones
+                                .iter()
+                                .map(|it| it.description.clone())
+                                .collect(),
                         )
                     })?,
             ),
         };
-        let shown = microphone.map_or_else(|| tr!("the default microphone"), |it| it.description.clone());
+        let shown = microphone.map_or_else(
+            || tr!("the default microphone"),
+            |it| it.description.clone(),
+        );
         let mut rows = vec![Row::new(RowKind::Text, tr!("Microphone"), shown.clone())];
         if let Some(name) = &name {
             rows.push(Row::new(RowKind::Text, tr!("Name"), name.clone()));
@@ -429,7 +440,11 @@ impl Perform<Recordings> for StartRecording {
         })
     }
 
-    fn perform(starting: Starting, owner: &Recordings, job: &Job) -> Result<Done<Recording>, Refusal> {
+    fn perform(
+        starting: Starting,
+        owner: &Recordings,
+        job: &Job,
+    ) -> Result<Done<Recording>, Refusal> {
         let agent = job.agent().map(str::to_owned);
         let entry = owner.with(move |program, cx| {
             program.start_recording(cx, starting.microphone, starting.name, agent)
@@ -439,7 +454,9 @@ impl Perform<Recordings> for StartRecording {
             Err(refusal) => {
                 let id = entry.id;
                 if let Err(unstopped) = owner.with(move |program, cx| program.discard(cx, id)) {
-                    tracing::warn!("cannot take back a recording that cannot be named: {unstopped}");
+                    tracing::warn!(
+                        "cannot take back a recording that cannot be named: {unstopped}"
+                    );
                 }
                 Err(refusal)
             }
@@ -481,7 +498,11 @@ fn turning(
 fn turn_plan(effect: Effect, summary: String, turning: Turning) -> Plan<Turning> {
     Plan {
         effects: vec![effect],
-        rows: vec![Row::new(RowKind::Thing, tr!("Recording"), turning.recording.as_str())],
+        rows: vec![Row::new(
+            RowKind::Thing,
+            tr!("Recording"),
+            turning.recording.as_str(),
+        )],
         summary,
         references: vec![turning.recording.as_str().to_owned()],
         prepared: turning,
@@ -495,10 +516,18 @@ impl Perform<Recordings> for StopRecording {
     fn prepare(self, owner: &Recordings, limits: &Limits) -> Result<Plan<Turning>, Refusal> {
         let (turning, entry) = turning(owner, self.recording, limits, None)?;
         let summary = tr!("Stop recording {name}", name = entry.name());
-        Ok(turn_plan(effect(limits.agent(), entry.agent.as_deref()), summary, turning))
+        Ok(turn_plan(
+            effect(limits.agent(), entry.agent.as_deref()),
+            summary,
+            turning,
+        ))
     }
 
-    fn perform(turning: Turning, owner: &Recordings, _job: &Job) -> Result<Done<Recording>, Refusal> {
+    fn perform(
+        turning: Turning,
+        owner: &Recordings,
+        _job: &Job,
+    ) -> Result<Done<Recording>, Refusal> {
         let id = turning.id;
         let entry = owner.with(move |program, cx| program.stop_recording(cx, id))?;
         owner.thing(turning.recording, &entry).map(Done::new)
@@ -542,7 +571,11 @@ impl Perform<Recordings> for PauseRecording {
         Ok(turn_plan(Effect::Change, summary, turning))
     }
 
-    fn perform(turning: Turning, owner: &Recordings, job: &Job) -> Result<Done<Recording>, Refusal> {
+    fn perform(
+        turning: Turning,
+        owner: &Recordings,
+        job: &Job,
+    ) -> Result<Done<Recording>, Refusal> {
         pause(owner, turning, job, true)
     }
 }
@@ -557,7 +590,11 @@ impl Perform<Recordings> for ResumeRecording {
         Ok(turn_plan(Effect::Change, summary, turning))
     }
 
-    fn perform(turning: Turning, owner: &Recordings, job: &Job) -> Result<Done<Recording>, Refusal> {
+    fn perform(
+        turning: Turning,
+        owner: &Recordings,
+        job: &Job,
+    ) -> Result<Done<Recording>, Refusal> {
         pause(owner, turning, job, false)
     }
 }
@@ -595,11 +632,22 @@ impl Perform<Recordings> for CreateExport {
         if owner.going()?.is_some_and(|going| going.id == entry.id) {
             return Err(Refusal::conflict(tr!("The recording is still going on")));
         }
-        let begin = self.begin.as_ref().map(|begin| duration(begin, "begin")).transpose()?;
-        let end = self.end.as_ref().map(|end| duration(end, "end")).transpose()?;
+        let begin = self
+            .begin
+            .as_ref()
+            .map(|begin| duration(begin, "begin"))
+            .transpose()?;
+        let end = self
+            .end
+            .as_ref()
+            .map(|end| duration(end, "end"))
+            .transpose()?;
         let begin = begin.unwrap_or_default();
         if end.is_some_and(|end| end <= begin) || begin >= entry.length && !entry.length.is_zero() {
-            return Err(Refusal::invalid("end", vec![tr!("after the beginning, within the recording")]));
+            return Err(Refusal::invalid(
+                "end",
+                vec![tr!("after the beginning, within the recording")],
+            ));
         }
         let format = format_of(self.format);
         let (within, into_recordings) = match &self.within {
@@ -657,11 +705,17 @@ impl Perform<Recordings> for CreateExport {
         job: &Job,
     ) -> Result<Done<Vec<Ref<File>>>, Refusal> {
         let client = Client::passing(&owner.connection, &exporting.limits)?;
-        let (mut opened, _) =
-            Client::new(&owner.connection).open_files(&owner.manifests, &[exporting.file.clone()], Access::Read)?;
+        let (mut opened, _) = Client::new(&owner.connection).open_files(
+            &owner.manifests,
+            &[exporting.file.clone()],
+            Access::Read,
+        )?;
         let source = opened.pop().ok_or_else(gone)?;
-        let (mut folders, _) =
-            client.open_files(&owner.manifests, &[exporting.within.clone()], Access::Folder)?;
+        let (mut folders, _) = client.open_files(
+            &owner.manifests,
+            &[exporting.within.clone()],
+            Access::Folder,
+        )?;
         let place = folders.pop().ok_or_else(gone)?;
         let here = PathBuf::from(format!("/proc/self/fd/{}", place.file.as_raw_fd()));
         let from = PathBuf::from(format!("/proc/self/fd/{}", source.file.as_raw_fd()));
@@ -669,8 +723,14 @@ impl Perform<Recordings> for CreateExport {
         let written = fs::File::create_new(&temporary)
             .map_err(failed)
             .and_then(|_| {
-                capture::export(&from, &temporary, exporting.format, exporting.begin, exporting.end)
-                    .map_err(failed)
+                capture::export(
+                    &from,
+                    &temporary,
+                    exporting.format,
+                    exporting.begin,
+                    exporting.end,
+                )
+                .map_err(failed)
             })
             .and_then(|length| {
                 fs::File::open(&temporary)

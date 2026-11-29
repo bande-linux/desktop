@@ -81,7 +81,10 @@ impl Library {
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        replace_private_file(file, serde_json::to_vec_pretty(self).map_err(io::Error::other)?)
+        replace_private_file(
+            file,
+            serde_json::to_vec_pretty(self).map_err(io::Error::other)?,
+        )
     }
 
     /// The recordings whose files are still there, newest first.

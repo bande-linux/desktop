@@ -189,21 +189,17 @@ impl Recorder {
         let Some(entry) = self.library.entry_mut(id) else {
             return;
         };
+        let empty = fs::metadata(&entry.path).is_ok_and(|metadata| metadata.len() == 0);
         match length {
-            Ok(length) if !length.is_zero() => {
-                entry.length = length;
-                entry.finished = true;
-            }
-            outcome => {
-                if let Err(error) = outcome {
-                    tracing::info!("{} holds no sound: {error}", entry.path.display());
-                }
-                let path = entry.path.clone();
-                if fs::metadata(&path).is_ok_and(|metadata| metadata.len() == 0) {
-                    let _ = fs::remove_file(&path);
-                }
-                self.library.recordings.retain(|entry| entry.id != id);
-            }
+            Ok(length) => entry.length = length,
+            Err(error) => tracing::warn!("cannot measure {}: {error}", entry.path.display()),
+        }
+        entry.finished = true;
+        if empty {
+            let _ = fs::remove_file(&entry.path);
+        }
+        if empty || !entry.path.exists() {
+            self.library.recordings.retain(|entry| entry.id != id);
         }
         self.save();
     }
@@ -414,9 +410,8 @@ impl Recorder {
             .entry(id)
             .cloned()
             .ok_or_else(|| tr!("The recording is gone"))?;
-        let time = |text: &str| {
-            parse_time(text).ok_or_else(|| tr!("Write the times as 1:05 or 1:02:03"))
-        };
+        let time =
+            |text: &str| parse_time(text).ok_or_else(|| tr!("Write the times as 1:05 or 1:02:03"));
         let begin = match from.trim() {
             "" => Duration::ZERO,
             text => time(text)?,
@@ -430,10 +425,7 @@ impl Recorder {
                 "The end must come after the beginning, within the recording"
             ));
         }
-        let place = entry
-            .path
-            .parent()
-            .map_or_else(folder, Path::to_path_buf);
+        let place = entry.path.parent().map_or_else(folder, Path::to_path_buf);
         let target = free_path(&place, &tr!("{name} (part)", name = entry.name()), format);
         let length = fs::File::create_new(&target)
             .map_err(capture::Error::from)
@@ -701,7 +693,11 @@ impl Program for Recorder {
         let audio = Audio::start()
             .inspect_err(|error| tracing::info!("no microphones to choose from: {error}"))
             .ok()
-            .filter(|audio| audio.wait_connected(AUDIO_PATIENCE));
+            .inspect(|audio| {
+                if !audio.wait_connected(AUDIO_PATIENCE) {
+                    tracing::info!("PipeWire has not answered yet");
+                }
+            });
         let notices = Inbox::new()?;
         listen(notices.outbox());
         let noise = library.noise && capture::can_suppress_noise();
@@ -829,9 +825,8 @@ impl Program for Recorder {
             .is_some_and(|active| active.recording.ended())
         {
             self.end(cx);
-            self.problem.get_or_insert_with(|| {
-                tr!("The recording ended because the microphone is gone.")
-            });
+            self.problem
+                .get_or_insert_with(|| tr!("The recording ended because the microphone is gone."));
         }
         self.next = self.active.as_ref().map(|_| {
             now + match self.main {

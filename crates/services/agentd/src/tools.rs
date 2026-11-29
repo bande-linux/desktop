@@ -611,7 +611,7 @@ impl Tools<'_> {
             Some(id) => {
                 let (manifest, definition) = self.definition(id)?;
                 self.permitted(domain(id))?;
-                if !definition.only_reads() {
+                if !definition.only_reads() || verb(id) != "get" {
                     return Err(invalid(tr!("“{intent}” is not one that gets", intent = id)));
                 }
                 (manifest.bus.clone(), id.to_owned(), definition.clone())

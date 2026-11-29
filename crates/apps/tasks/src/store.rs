@@ -64,6 +64,9 @@ pub struct ListInfo {
     pub shared: bool,
     #[serde(default)]
     pub unsent: Option<Unsent>,
+    /// Its server no longer has it, and it keeps tasks typed here that were not sent.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 impl ListInfo {
@@ -79,6 +82,7 @@ impl ListInfo {
             sync_token: None,
             shared: false,
             unsent: None,
+            gone: false,
         }
     }
 
@@ -195,6 +199,13 @@ impl TaskList {
                 })
                 .collect(),
         }
+    }
+
+    /// Whether it holds tasks made or changed here that its server does not have.
+    pub fn has_unsent_tasks(&self) -> bool {
+        self.items
+            .iter()
+            .any(|stored| matches!(stored.pending, Some(Pending::Create | Pending::Update)))
     }
 
     /// Whether its server lacks something of it.
@@ -399,18 +410,23 @@ impl Library {
     }
 
     /// Takes the lists the server of `account` has now: adds those that are new, follows those
-    /// that changed there and forgets those that are gone, but for what was not sent yet.
-    /// Returns whether a list was added.
+    /// that changed there and forgets those that are gone, but for what was not sent yet: a list
+    /// not made there yet stays, and one with unsent tasks stays as gone until they are moved
+    /// or discarded. Returns whether a list was added.
     pub fn set_lists(&mut self, account: &str, lists: Vec<ListInfo>) -> bool {
         if self.account(account).is_none() {
             return false;
         }
-        while let Some(index) = self.lists.iter().position(|list| {
-            list.info.account == account
-                && list.info.unsent != Some(Unsent::Make)
-                && !lists.iter().any(|found| found.url == list.info.url)
-        }) {
-            self.remove_list(index);
+        for index in (0..self.lists.len()).rev() {
+            let info = &self.lists[index].info;
+            if info.account == account
+                && info.unsent != Some(Unsent::Make)
+                && !info.gone
+                && !lists.iter().any(|found| found.url == info.url)
+            {
+                self.lists[index].info.gone = true;
+                self.save(index);
+            }
         }
         let mut added = false;
         for info in lists {
@@ -425,7 +441,9 @@ impl Library {
                     if made {
                         kept.unsent = Some(Unsent::Rename);
                     }
+                    let back = std::mem::take(&mut kept.gone);
                     let changed = made
+                        || back
                         || (kept.read_only, kept.shared) != (info.read_only, info.shared)
                         || (kept.unsent.is_none()
                             && (kept.name != info.name || kept.colour != info.colour));
@@ -443,8 +461,19 @@ impl Library {
                 }
             }
         }
+        self.forget_gone();
         self.sort_lists();
         added
+    }
+
+    /// Forgets the lists their server no longer has once they keep nothing unsent.
+    fn forget_gone(&mut self) {
+        for index in (0..self.lists.len()).rev() {
+            let list = &self.lists[index];
+            if list.info.gone && !list.has_unsent_tasks() {
+                self.remove_list(index);
+            }
+        }
     }
 
     pub fn remove_list(&mut self, index: usize) {
@@ -604,6 +633,7 @@ impl Library {
         let Some(target) = self.lists.get_mut(found.list) else {
             return false;
         };
+        let local = local || target.info.gone;
         let Some(stored) = target.items.get_mut(found.item) else {
             return false;
         };

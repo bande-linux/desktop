@@ -48,7 +48,9 @@ pub fn to_sync(library: &Library, pending: bool) -> Job {
     let lists = library
         .lists
         .iter()
-        .filter(|list| list.info.url.is_some() && (!pending || list.has_pending()))
+        .filter(|list| {
+            list.info.url.is_some() && !list.info.gone && (!pending || list.has_pending())
+        })
         .filter_map(|list| Some((signed(&list.info.account)?.0, list.for_sync())))
         .collect();
     Job::Sync { homes, lists }

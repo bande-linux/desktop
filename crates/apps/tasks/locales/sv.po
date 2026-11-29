@@ -337,6 +337,9 @@ msgstr "{account} – {problem}"
 msgid "{account} — offline"
 msgstr "{account} – offline"
 
+msgid "{list} — no longer on the server"
+msgstr "{list} — finns inte längre på servern"
+
 msgid "Overdue"
 msgstr "Försenade"
 
@@ -357,6 +360,9 @@ msgstr "Uppgiften hör till en händelse, så den ändras i Kalender."
 
 msgid "The list “{list}” cannot be changed here."
 msgstr "Listan ”{list}” kan inte ändras här."
+
+msgid "The list “{list}” is no longer on the server. Choose another list for this task, or delete the list to discard its tasks."
+msgstr "Listan ”{list}” finns inte längre på servern. Välj en annan lista för uppgiften, eller radera listan för att slänga dess uppgifter."
 
 msgid "Custom"
 msgstr "Anpassad"

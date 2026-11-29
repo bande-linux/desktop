@@ -689,12 +689,17 @@ impl TasksView {
                             .count()
                     });
                 let colour = hex_colour(&info.colour).unwrap_or(accent);
+                let name = match info.gone {
+                    true => tr!(
+                        "{list} — no longer on the server",
+                        list = list_name(&self.library, info)
+                    ),
+                    false => list_name(&self.library, info),
+                };
                 rows.push(Row::new(
                     format!("{LIST}{}", info.id),
                     vec![
-                        Cell::new(list_name(&self.library, info))
-                            .icon(dot(colour))
-                            .label(),
+                        Cell::new(name).icon(dot(colour)).label(),
                         Cell::new(open.to_string()).muted(),
                     ],
                 ));
@@ -899,7 +904,7 @@ impl TasksView {
         };
         let values = self.values(found, &task);
         let info = &self.library.lists[found.list].info;
-        let read_only = match (task.read_only, info.read_only) {
+        let note = match (task.read_only, info.read_only) {
             (true, _) => Some(tr!(
                 "This task belongs to an event, so it is changed in Calendar."
             )),
@@ -907,9 +912,13 @@ impl TasksView {
                 "The list “{list}” cannot be changed here.",
                 list = list_name(&self.library, info)
             )),
+            (false, false) if info.gone => Some(tr!(
+                "The list “{list}” is no longer on the server. Choose another list for this task, or delete the list to discard its tasks.",
+                list = list_name(&self.library, info)
+            )),
             (false, false) => None,
         };
-        let form = self.inspector_form(&values, read_only.as_deref());
+        let form = self.inspector_form(&values, note.as_deref());
         if let Some(host) = self.ui.widget_as::<FreeLayout>(self.host) {
             let id = match old {
                 Some(old) => host.replace(old, form),
@@ -1030,7 +1039,7 @@ impl TasksView {
             .retain(|signal| !matches!(signal, Signal::Typed(_)));
     }
 
-    fn inspector_form(&mut self, values: &Values, read_only: Option<&str>) -> ScrollView {
+    fn inspector_form(&mut self, values: &Values, note: Option<&str>) -> ScrollView {
         let mut lines = Vec::new();
         let signals = Rc::clone(&self.signals);
         let field = |label: &str, placeholder: &str, text: &str, which: Field| {
@@ -1049,8 +1058,8 @@ impl TasksView {
         let done = Checkbox::new(&tr!("Done"), state, move |on| done(Signal::Done(on)));
         self.inspector.done = Some(done.id());
         lines.push(FormLine::Wide(boxed(done)));
-        if let Some(read_only) = read_only {
-            lines.push(FormLine::Wide(boxed(Label::new(read_only).secondary())));
+        if let Some(note) = note {
+            lines.push(FormLine::Wide(boxed(Label::new(note).secondary())));
         }
         lines.push(FormLine::Heading(tr!("When")));
         let today = self.formats.numeric_date(Zoned::now().date());
@@ -1283,7 +1292,7 @@ impl TasksView {
             .library
             .lists
             .get(list)
-            .is_some_and(|list| list.info.url.is_some())
+            .is_some_and(|list| list.info.url.is_some() && !list.info.gone)
         {
             self.sync_soon();
         }
@@ -1786,9 +1795,10 @@ impl TasksView {
         };
         let name = list_name(&self.library, &self.library.lists[list].info);
         let send = sender(&self.signals);
-        let message = match self.library.lists[list].info.url {
-            Some(_) => tr!("The list and its tasks are removed from the server too."),
-            None => tr!("The list and its tasks are removed from this computer."),
+        let info = &self.library.lists[list].info;
+        let message = match info.url.is_some() && !info.gone {
+            true => tr!("The list and its tasks are removed from the server too."),
+            false => tr!("The list and its tasks are removed from this computer."),
         };
         self.ui.present_sheet(
             Alert::new(
@@ -1885,6 +1895,7 @@ impl TasksView {
         let info = self.library.lists[list].info.clone();
         if let (Some(url), Some(account)) = (&info.url, self.library.account(&info.account))
             && info.unsent != Some(Unsent::Make)
+            && !info.gone
             && let AccountKind::CalDav { user, .. } = &account.kind
         {
             let at = SignedIn {

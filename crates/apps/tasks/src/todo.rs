@@ -151,18 +151,15 @@ fn is_parent(property: &Property) -> bool {
 
 /// `start` in the form RFC 5545 asks of a start beside `due`: a day beside a day, a floating
 /// time beside a floating time, and a time in a zone beside one in a zone.
-fn beside(start: &Moment, due: &Moment) -> Moment {
-    let local = bande_datetime::local_zone;
+fn beside(start: &Moment, due: &Moment, local: &TimeZone) -> Moment {
     match (due, start) {
         (Moment::Date(_), Moment::Date(_))
         | (Moment::Floating(_), Moment::Floating(_))
         | (Moment::Zoned { .. }, Moment::Zoned { .. }) => start.clone(),
-        (Moment::Date(_), _) => Moment::Date(start.to_zoned(&local()).date()),
-        (Moment::Floating(_), _) => Moment::Floating(start.to_zoned(&local()).datetime()),
+        (Moment::Date(_), _) => Moment::Date(start.to_zoned(local).date()),
+        (Moment::Floating(_), _) => Moment::Floating(start.to_zoned(local).datetime()),
         (Moment::Zoned { at, tzid }, _) => Moment::Zoned {
-            at: start
-                .to_zoned(&local())
-                .with_time_zone(at.time_zone().clone()),
+            at: start.to_zoned(local).with_time_zone(at.time_zone().clone()),
             tzid: tzid.clone(),
         },
     }
@@ -409,7 +406,7 @@ impl Todo {
         }
         if let Some(start) = &self.start {
             let start = match &self.due {
-                Some(due) => beside(start, due),
+                Some(due) => beside(start, due, &bande_datetime::local_zone()),
                 None => start.clone(),
             };
             managed.push(start.property("DTSTART"));
@@ -547,5 +544,53 @@ impl TaskObject {
             uid.clone_into(&mut property.value);
         }
         copy
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use jiff::tz::{TimeZone, offset};
+
+    use super::{Moment, beside};
+
+    #[test]
+    fn a_start_beside_a_due_takes_its_form_and_keeps_the_local_day() -> Result<(), jiff::Error> {
+        let local = TimeZone::fixed(offset(2));
+        let day = Moment::Date(date(2026, 12, 4));
+        let late = Moment::utc("2026-12-04T23:30Z".parse()?);
+        assert_eq!(
+            beside(&late, &Moment::Date(date(2026, 12, 6)), &local),
+            Moment::Date(date(2026, 12, 5))
+        );
+        assert_eq!(
+            beside(
+                &day,
+                &Moment::Floating(date(2026, 12, 6).at(10, 0, 0, 0)),
+                &local
+            ),
+            Moment::Floating(date(2026, 12, 4).at(0, 0, 0, 0))
+        );
+        assert_eq!(
+            beside(&day, &Moment::utc("2026-12-06T10:00Z".parse()?), &local),
+            Moment::utc("2026-12-03T22:00Z".parse()?)
+        );
+        let elsewhere = TimeZone::fixed(offset(-5));
+        let due = Moment::Zoned {
+            at: date(2026, 12, 6)
+                .at(10, 0, 0, 0)
+                .to_zoned(elsewhere.clone())?,
+            tzid: Some("America/New_York".to_owned()),
+        };
+        let floating = Moment::Floating(date(2026, 12, 4).at(9, 0, 0, 0));
+        assert_eq!(
+            beside(&floating, &due, &local),
+            Moment::Zoned {
+                at: date(2026, 12, 4).at(2, 0, 0, 0).to_zoned(elsewhere)?,
+                tzid: Some("America/New_York".to_owned()),
+            }
+        );
+        assert_eq!(beside(&late, &due, &local), late);
+        Ok(())
     }
 }

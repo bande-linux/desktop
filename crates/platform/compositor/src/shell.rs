@@ -26,6 +26,13 @@ const INSERT_PATIENCE: Duration = Duration::from_secs(1);
 const QUICK_SETTINGS_NAMESPACE: &str = "quick-settings";
 const NOTIFICATIONS_NAMESPACE: &str = "notifications";
 
+fn panel_namespace(panel: bande_shell_v1::Panel) -> &'static str {
+    match panel {
+        bande_shell_v1::Panel::Notifications => NOTIFICATIONS_NAMESPACE,
+        _ => QUICK_SETTINGS_NAMESPACE,
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct PanelAnchor {
     panel: bande_shell_v1::Panel,
@@ -104,7 +111,7 @@ impl State {
     }
 
     fn show_launcher_on(&mut self, screen: usize, pressed: u32) {
-        self.carry_hidden_layers_to(screen);
+        self.carry_layers_to(screen, None);
         self.each_shell(|shell| shell.show_launcher(pressed));
     }
 
@@ -142,7 +149,7 @@ impl State {
         self.seat
             .text_input()
             .with_active_text_input(|_, _| text_field = true);
-        self.carry_hidden_layers_to(self.asked_screen());
+        self.carry_layers_to(self.asked_screen(), None);
         self.each_shell(|shell| shell.open_launcher(mode, u32::from(text_field)));
     }
 
@@ -207,16 +214,13 @@ impl State {
     }
 
     fn toggle_panel_on(&mut self, panel: bande_shell_v1::Panel, screen: usize) {
-        self.carry_hidden_layers_to(screen);
+        self.carry_layers_to(screen, Some(panel_namespace(panel)));
         self.relay_panel_anchors();
         self.each_shell(|shell| shell.toggle_panel(panel));
     }
 
     fn panel_screen(&self, panel: bande_shell_v1::Panel) -> usize {
-        let namespace = match panel {
-            bande_shell_v1::Panel::Notifications => NOTIFICATIONS_NAMESPACE,
-            _ => QUICK_SETTINGS_NAMESPACE,
-        };
+        let namespace = panel_namespace(panel);
         (0..self.screens.len())
             .find(|screen| {
                 layer_map_for_output(&self.screens[*screen].output)

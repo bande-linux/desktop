@@ -6,6 +6,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 use smithay::wayland::fractional_scale::with_fractional_scale;
+use smithay::wayland::shell::wlr_layer::KeyboardInteractivity;
 
 use crate::logind::SessionReport;
 use crate::motion::{Look, OPENING_SCALE};
@@ -18,6 +19,11 @@ struct PlacedByCompositor;
 
 fn follows_the_user(namespace: &str) -> bool {
     !MAIN_SCREEN_LAYERS.contains(&namespace)
+}
+
+fn passes(layer: &LayerSurface, opening: Option<&str>) -> bool {
+    opening == Some(layer.namespace())
+        && layer.cached_state().keyboard_interactivity == KeyboardInteractivity::None
 }
 
 pub(crate) struct Departed {
@@ -74,19 +80,19 @@ impl State {
         layer.user_data().insert_if_missing(|| PlacedByCompositor);
     }
 
-    pub(crate) fn carry_hidden_layers_to(&mut self, to: usize) {
+    pub(crate) fn carry_layers_to(&mut self, to: usize, opening: Option<&str>) {
         let mut carried = false;
         for from in (0..self.screens.len()).filter(|from| *from != to) {
-            let hidden: Vec<LayerSurface> = layer_map_for_output(&self.screens[from].output)
+            let movable: Vec<LayerSurface> = layer_map_for_output(&self.screens[from].output)
                 .layers()
                 .filter(|layer| {
-                    !is_mapped(layer.wl_surface())
-                        && layer.user_data().get::<PlacedByCompositor>().is_some()
+                    layer.user_data().get::<PlacedByCompositor>().is_some()
                         && follows_the_user(layer.namespace())
+                        && (!is_mapped(layer.wl_surface()) || passes(layer, opening))
                 })
                 .cloned()
                 .collect();
-            for layer in hidden {
+            for layer in movable {
                 layer_map_for_output(&self.screens[from].output).unmap_layer(&layer);
                 if layer_map_for_output(&self.screens[to].output)
                     .map_layer(&layer)

@@ -109,7 +109,14 @@ debhelper compat 14, built with Debian's `rustc` and `cargo` through dh-cargo's 
   `coexistence` (`bande-desktop` installs next to `gnome-core` without removing anything, and
   GNOME's keyring keeps its PAM profile, socket and activation, and Bande's keyring, started
   while logind (python-dbusmock's template) lists only a GNOME session of the user, exits
-  without taking `org.freedesktop.secrets`, which it takes once a Bande session is listed), `services` (the
+  without taking `org.freedesktop.secrets`, which it takes once a Bande session is listed),
+  `keyring-first` (on a booted machine, signing in through `bande-login` with a scripted login
+  window: Bande's keyring keeps `org.freedesktop.secrets` in a Bande session when GNOME Keyring
+  and its PAM module are installed during the session or before it, started by their PAM module,
+  socket, `graphical-session-pre.target`, by hand or by D-Bus activation, and across a reinstall
+  of Bande's keyring; behind a GNOME Keyring that owned the name before the session it waits
+  without failing, logs why and takes the name once it is free; both login keyrings open at
+  sign-in and follow a password change), `services` (the
   settings service on a private bus, the compositor headless), `portal` (the colour scheme
   through `xdg-desktop-portal`) and `metadata` (desktop entries, metainfo and units validate);
   these last three run as an ordinary user under `ci/hermetic.sh`, so they
@@ -256,7 +263,10 @@ package for a while, and the feature says what is missing. `bande-desktop` itsel
 - `rtkit` (recommended by `bande-compositor`): a higher priority for drawing and input under load.
 
 It does not pull in `gnome-keyring` (it installs beside Bande's keyring, which runs only in a Bande
-session, so another desktop's keyring owns `org.freedesktop.secrets` there), `pipewire-alsa` or `cups` (`bande-printd` prints to network printers
+session, so another desktop's keyring owns `org.freedesktop.secrets` there; in a Bande session
+Bande's keyring takes the name first, its PAM profile sorting before GNOME Keyring's, and Bande
+changes none of GNOME Keyring's files, units or PAM profile:
+[session](session.md#keyring-bande-secrets)), `pipewire-alsa` or `cups` (`bande-printd` prints to network printers
 without it; Settings ▸ Printers installs `cups` and `ipp-usb` on demand for other apps' printing and for USB and older printers), `xdg-utils` (Bande opens files and links with `bande_xdg::open`, so neither its X11 tools
 nor a fallback terminal come along), Qt's portal platform theme, `at-spi2-core` (a screen reader
 depends on it) or the fonts, PackageKit, AppStream, UPower, UDisks, NetworkManager and

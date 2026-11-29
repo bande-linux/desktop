@@ -1084,7 +1084,8 @@ computer's `rpcbind`, which stays as `nfs-common` sets it up. Files browses `res
 the old owner and mode enforced by the kernel, and restores by copying as the person. Without
 mounting, `Versions` lists the backups of files the caller owned then (`restic find` of plain
 absolute paths), and `Restore` writes one of them into a pipe the caller passed (`restic dump`),
-so the caller writes the file itself. `Stop` ends a run and keeps the disk; `Release` ejects it.
+so the caller writes the file itself. Both take restic's shared lock, so neither reads beside a
+prune. `Stop` ends a run and keeps the disk; `Release` ejects it.
 
 ## Updates
 

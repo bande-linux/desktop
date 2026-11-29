@@ -1,0 +1,261 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Archive"
+msgstr "Arkiv"
+
+msgid "Get Archive"
+msgstr "Hämta arkiv"
+
+msgid "Compress"
+msgstr "Komprimera"
+
+msgid "Expand"
+msgstr "Packa upp"
+
+msgid "This is not an archive"
+msgstr "Detta är inget arkiv"
+
+msgid "In"
+msgstr "I"
+
+msgid "Compress {things} to “{name}”"
+msgstr "Komprimera {things} till ”{name}”"
+
+msgid "Expand “{name}”"
+msgstr "Packa upp ”{name}”"
+
+msgid "Left out"
+msgstr "Utelämnas"
+
+msgid "Hidden items and application launchers, and the right to run anything"
+msgstr "Dolda objekt och programstartare, och rätten att köra något"
+
+msgid "a name without “/” and line breaks"
+msgstr "ett namn utan ”/” och radbrytningar"
+
+msgid "“{name}”"
+msgstr "”{name}”"
+
+msgid "{count} item"
+msgid_plural "{count} items"
+msgstr[0] "{count} objekt"
+msgstr[1] "{count} objekt"
+
+msgid "Items"
+msgstr "Objekt"
+
+msgid "Item"
+msgstr "Objekt"
+
+msgid "This was cancelled"
+msgstr "Detta avbröts"
+
+msgid "New folder: {name}"
+msgstr "Ny mapp: {name}"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "A folder can’t be copied into itself."
+msgstr "En mapp kan inte kopieras till sig själv."
+
+msgid "A folder can’t be moved into itself."
+msgstr "En mapp kan inte flyttas till sig själv."
+
+msgid "To"
+msgstr "Till"
+
+msgid "New folder"
+msgstr "Ny mapp"
+
+msgid "Copy {things} to {place}"
+msgstr "Kopiera {things} till {place}"
+
+msgid "Move {things} to {place}"
+msgstr "Flytta {things} till {place}"
+
+msgid "one name for each file"
+msgstr "ett namn för varje fil"
+
+msgid "New name"
+msgstr "Nytt namn"
+
+msgid "Rename {things} to “{name}”"
+msgstr "Byt namn på {things} till ”{name}”"
+
+msgid "Rename {things}"
+msgstr "Byt namn på {things}"
+
+msgid "Put back {things}"
+msgstr "Lägg tillbaka {things}"
+
+msgid "Document"
+msgstr "Dokument"
+
+msgid "Get Document"
+msgstr "Hämta dokument"
+
+msgid "This is not a document"
+msgstr "Detta är inget dokument"
+
+msgid "The document cannot be read"
+msgstr "Dokumentet kan inte läsas"
+
+msgid "This is not a folder"
+msgstr "Detta är ingen mapp"
+
+msgid "File"
+msgstr "Fil"
+
+msgid "Location"
+msgstr "Plats"
+
+msgid "Find Files"
+msgstr "Hitta filer"
+
+msgid "Get Files"
+msgstr "Hämta filer"
+
+msgid "Find Locations"
+msgstr "Hitta platser"
+
+msgid "New Folder"
+msgstr "Ny mapp"
+
+msgid "Move Files"
+msgstr "Flytta filer"
+
+msgid "Copy Files"
+msgstr "Kopiera filer"
+
+msgid "Rename Files"
+msgstr "Byt namn på filer"
+
+msgid "Move to Trash"
+msgstr "Flytta till papperskorgen"
+
+msgid "Put Back"
+msgstr "Lägg tillbaka"
+
+msgid "Show in Files"
+msgstr "Visa i Filer"
+
+msgid "Open Files"
+msgstr "Öppna filer"
+
+msgid "Compute Space Used"
+msgstr "Beräkna använt utrymme"
+
+msgid "Empty Trash"
+msgstr "Töm papperskorgen"
+
+msgid "Home"
+msgstr "Hem"
+
+msgid "What it replaces cannot be moved to the Trash: {error}"
+msgstr "Det som ersätts kan inte flyttas till papperskorgen: {error}"
+
+msgid "Show “{name}” in Files"
+msgstr "Visa ”{name}” i Filer"
+
+msgid "This is not opened from here. Show it in Files instead."
+msgstr "Detta öppnas inte härifrån. Visa det i Filer i stället."
+
+msgid "No application opens “{kind}”"
+msgstr "Inget program öppnar ”{kind}”"
+
+msgid "Open {things}"
+msgstr "Öppna {things}"
+
+msgid "The application is not installed"
+msgstr "Programmet är inte installerat"
+
+msgid "Compute what takes space in “{name}”"
+msgstr "Beräkna vad som tar utrymme i ”{name}”"
+
+msgid "This is not a file"
+msgstr "Detta är ingen fil"
+
+msgid "Saving here is not permitted"
+msgstr "Det är inte tillåtet att spara här"
+
+msgid "Photo"
+msgstr "Foto"
+
+msgid "Find Photos"
+msgstr "Hitta foton"
+
+msgid "Get Photos"
+msgstr "Hämta foton"
+
+msgid "This is not a photo"
+msgstr "Detta är inget foto"
+
+msgid "Places are not permitted"
+msgstr "Platser är inte tillåtna"
+
+msgid "Only photos in the home folder can be found"
+msgstr "Bara foton i hemmappen kan hittas"
+
+msgid "There is no such file"
+msgstr "Det finns ingen sådan fil"
+
+msgid "An agent may not make or change this"
+msgstr "En agent får inte skapa eller ändra detta"
+
+msgid "There is no home folder"
+msgstr "Det finns ingen hemmapp"
+
+msgid "References to files cannot be kept: {error}"
+msgstr "Hänvisningar till filer kan inte sparas: {error}"
+
+msgid "The file was replaced or changed since"
+msgstr "Filen har ersatts eller ändrats sedan dess"
+
+msgid "There is already something called “{name}”"
+msgstr "Det finns redan något som heter ”{name}”"
+
+msgid "There is too little space: {size} more is needed"
+msgstr "Det finns för lite utrymme: {size} till behövs"
+
+msgid "The archive is protected by a password. Expand it in Files."
+msgstr "Arkivet är skyddat med ett lösenord. Packa upp det i Filer."
+
+msgid "The folder it was in is gone"
+msgstr "Mappen den låg i är borta"
+
+msgid "It has no name"
+msgstr "Den har inget namn"
+
+msgid "It cannot be moved to the Trash: {error}"
+msgstr "Det går inte att flytta till papperskorgen: {error}"
+
+msgid "Move {things} to the Trash"
+msgstr "Flytta {things} till papperskorgen"
+
+msgid "Size"
+msgstr "Storlek"
+
+msgid "Oldest"
+msgstr "Äldst"
+
+msgid "Newest"
+msgstr "Nyast"
+
+msgid "Trash"
+msgstr "Papperskorgen"
+
+msgid "This cannot be undone"
+msgstr "Detta kan inte ångras"
+
+msgid "Delete {count} item in the Trash for good"
+msgid_plural "Delete {count} items in the Trash for good"
+msgstr[0] "Radera {count} objekt i papperskorgen för gott"
+msgstr[1] "Radera {count} objekt i papperskorgen för gott"

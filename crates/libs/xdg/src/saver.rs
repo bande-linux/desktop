@@ -32,6 +32,9 @@ struct State {
     handles: usize,
     writing: bool,
     failed: usize,
+    pushed: u64,
+    written: u64,
+    error: Option<String>,
 }
 
 type Savers = HashMap<PathBuf, Weak<Shared>>;
@@ -81,12 +84,14 @@ impl Shared {
             match written {
                 Ok(()) => {
                     state.queued.drain(..changes.len());
+                    state.written += changes.len() as u64;
                     state.failed = 0;
                     self.woken.notify_all();
                 }
                 Err(error) => {
                     tracing::warn!("cannot save {}: {error}", self.file.display());
                     state.failed = changes.len();
+                    state.error = Some(error.to_string());
                     self.woken.notify_all();
                 }
             }
@@ -121,6 +126,7 @@ impl Saver {
     pub fn change(&self, change: impl Fn(&str) -> String + Send + Sync + 'static) {
         let mut state = self.shared.state();
         state.queued.push(Arc::new(change));
+        state.pushed += 1;
         self.shared.woken.notify_all();
         if state.writing {
             return;
@@ -138,11 +144,47 @@ impl Saver {
                 );
                 let changes = std::mem::take(&mut state.queued);
                 drop(state);
-                if let Err(error) = self.shared.write(&changes) {
-                    tracing::warn!("cannot save {}: {error}", self.shared.file.display());
-                    self.shared.state().queued.splice(0..0, changes);
+                let written = self.shared.write(&changes);
+                let mut state = self.shared.state();
+                match written {
+                    Ok(()) => state.written += changes.len() as u64,
+                    Err(error) => {
+                        tracing::warn!("cannot save {}: {error}", self.shared.file.display());
+                        state.error = Some(error.to_string());
+                        state.queued.splice(0..0, changes);
+                    }
                 }
             }
+        }
+    }
+
+    /// Queues `change` like [`Saver::change`] and waits until it is written, after every change
+    /// queued before it, so that its caller can tell whether it was saved.
+    pub fn change_and_wait(
+        &self,
+        change: impl Fn(&str) -> String + Send + Sync + 'static,
+    ) -> io::Result<()> {
+        self.change(change);
+        let mut state = self.shared.state();
+        let target = state.pushed;
+        loop {
+            if state.written >= target {
+                return Ok(());
+            }
+            let stuck = state.failed > 0 && state.queued.len() == state.failed;
+            if !state.writing || stuck {
+                return Err(io::Error::other(
+                    state
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "not saved".to_owned()),
+                ));
+            }
+            state = self
+                .shared
+                .woken
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 

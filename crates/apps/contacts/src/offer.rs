@@ -42,12 +42,17 @@ pub fn offer_to_search(library: &Library) {
                 .map(|email| email.value.clone())
                 .or_else(|| contact.phones.first().map(|phone| phone.value.clone()))
                 .unwrap_or_else(|| contact.organisation.clone());
-            let body = [contact.organisation.clone(), contact.title.clone()]
-                .into_iter()
-                .chain(contact.emails.iter().map(|email| email.value.clone()))
-                .chain(contact.phones.iter().map(|phone| phone.value.clone()))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let body = [
+                contact.nickname.clone(),
+                contact.organisation.clone(),
+                contact.title.clone(),
+            ]
+            .into_iter()
+            .chain(contact.related.iter().cloned())
+            .chain(contact.emails.iter().map(|email| email.value.clone()))
+            .chain(contact.phones.iter().map(|phone| phone.value.clone()))
+            .collect::<Vec<_>>()
+            .join("\n");
             Offer {
                 id: card.uid().to_owned(),
                 kind: "contact".to_owned(),

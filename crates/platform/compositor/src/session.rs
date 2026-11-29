@@ -22,6 +22,7 @@ use crate::state::{ClientState, Compositor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionRole {
+    Approval,
     ClipboardDaemon,
     LockScreen,
     Shell,
@@ -35,6 +36,8 @@ pub const SHELL: &str = "/usr/bin/bande-shell";
 pub const GREETER: &str = "/usr/bin/bande-greeter";
 pub const REVIEW: &str = "/usr/bin/bande-review";
 const CONFIRM_ARGUMENT: &str = "--confirm";
+const CHANNEL_ARGUMENT: &str = "--channel";
+const ASKER_ARGUMENT: &str = "--from";
 const REOPEN_ARGUMENT: [&str; 1] = ["--reopen-after-crash"];
 
 pub const SESSION_CLIENT_RESTART_THROTTLE: Duration = Duration::from_secs(10);
@@ -166,6 +169,10 @@ impl Compositor {
         self.session_dialog = Summoned::new(executable);
     }
 
+    pub fn set_approval_prompt(&mut self, executable: &Path) {
+        self.approval_prompt = Summoned::new(executable);
+    }
+
     pub fn set_lock_screen(&mut self, executable: &Path) {
         self.lock_screen.helper = Helper::hold(executable);
     }
@@ -207,6 +214,52 @@ impl Compositor {
         }
     }
 
+    fn keep_approval_prompt(&mut self, upkeep: &mut SessionUpkeep) {
+        let prompt = &mut self.approval_prompt;
+        if let Some((child, _)) = prompt.running.as_mut()
+            && !matches!(child.try_wait(), Ok(None))
+        {
+            prompt.running = None;
+            self.state.questions.shown = None;
+        }
+        if self.state.questions.shown.is_none()
+            && let Some((mut child, _)) = self.approval_prompt.running.take()
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if self.approval_prompt.running.is_some() || self.state.questions.shown.is_some() {
+            return;
+        }
+        let Some(asked) = self.state.questions.next() else {
+            return;
+        };
+        let helper = self.approval_prompt.helper.clone();
+        let mut command = helper.command();
+        let channel = asked.channel.as_raw_fd();
+        command
+            .arg(CHANNEL_ARGUMENT)
+            .arg(channel.to_string())
+            .arg(ASKER_ARGUMENT)
+            .arg(&asked.program);
+        // SAFETY: the closure runs between fork and exec and only calls fcntl, which is
+        // async-signal-safe and does not allocate; channel is asked.channel's fd, which stays open
+        // until after spawn returns.
+        unsafe {
+            command.pre_exec(move || {
+                fcntl_setfd(BorrowedFd::borrow_raw(channel), FdFlags::empty())
+                    .map_err(io::Error::from)
+            });
+        }
+        match self.spawn_session_command(command, &helper.path, SessionRole::Approval) {
+            Ok(running) => {
+                self.approval_prompt.running = Some(running);
+                self.state.questions.show(asked);
+            }
+            Err(error) => upkeep.failures.push((helper.path, error)),
+        }
+    }
+
     /// Whether the client with this process id has left a ping unanswered.
     pub fn is_unresponsive(&self, pid: u32) -> bool {
         i32::try_from(pid).is_ok_and(|pid| self.state.watchdog.hung_since(pid).is_some())
@@ -227,6 +280,17 @@ impl Compositor {
             tracing::warn!("cannot end the lock screen: {error}");
         }
         None
+    }
+
+    pub fn approval_prompt_pid(&self) -> Option<u32> {
+        self.approval_prompt
+            .running
+            .as_ref()
+            .map(|(child, _)| child.id())
+    }
+
+    pub fn is_asking(&self) -> bool {
+        self.state.is_asking()
     }
 
     pub fn lock_screen_pid(&self) -> Option<u32> {
@@ -300,6 +364,7 @@ impl Compositor {
                 .or(question),
             &mut upkeep,
         );
+        self.keep_approval_prompt(&mut upkeep);
         self.keep_screen_reader();
         self.state.announce_displays();
         for index in 0..self.session_clients.len() {

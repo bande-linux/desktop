@@ -627,7 +627,7 @@ impl State {
             .grab_start_data()
             .is_some_and(|grab| grab.focus.is_none());
         if keyboard.is_grabbed()
-            && (state.is_locked()
+            && (state.guards_input()
                 || (held_by_input_method && state.input_method_must_not_see_keys()))
         {
             keyboard.unset_grab(state);
@@ -703,6 +703,17 @@ impl State {
                     state.held_shortcut_keys.push(evdev_code);
                     return FilterResult::Intercept(Some(Shortcut::Media(key)));
                 }
+                if state.is_asking() {
+                    return match binding
+                        .filter(|(action, _)| allowed(*action, true, state.shortcuts_inhibited()))
+                    {
+                        Some((action, key)) => {
+                            state.held_shortcut_keys.push(evdev_code);
+                            FilterResult::Intercept(Some(Shortcut::Bound(action, key)))
+                        }
+                        None => FilterResult::Forward,
+                    };
+                }
                 let sym = keysym.modified_sym();
                 if sym.raw() == keysyms::KEY_Escape && state.holds_cancellable_grab() {
                     state.held_shortcut_keys.push(evdev_code);
@@ -755,13 +766,13 @@ impl State {
                     )));
                 }
                 if let Some((action, key)) = binding.filter(|(action, _)| {
-                    allowed(*action, state.is_locked(), state.shortcuts_inhibited())
+                    allowed(*action, state.guards_input(), state.shortcuts_inhibited())
                 }) {
                     state.held_shortcut_keys.push(evdev_code);
                     return FilterResult::Intercept(Some(Shortcut::Bound(action, key)));
                 }
                 if binding.is_none()
-                    && !state.is_locked()
+                    && !state.guards_input()
                     && !state.shortcuts_inhibited()
                     && let Some(key) = chord
                     && state
@@ -809,7 +820,7 @@ impl State {
                 },
                 Key::Tap,
             )
-            .filter(|action| allowed(*action, state.is_locked(), state.shortcuts_inhibited()))
+            .filter(|action| allowed(*action, state.guards_input(), state.shortcuts_inhibited()))
         {
             state.run(Shortcut::Bound(action, Key::Tap));
         }

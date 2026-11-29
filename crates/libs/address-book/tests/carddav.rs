@@ -183,6 +183,7 @@ fn what_is_changed_while_a_sync_runs_is_never_undone_by_its_outcome() {
         conflicts: Vec::new(),
         copies: Vec::new(),
         refused: Vec::new(),
+        shared: None,
         error: None,
     };
     for uid in ["created", "updated", "edited"] {

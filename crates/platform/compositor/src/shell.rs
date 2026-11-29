@@ -148,6 +148,10 @@ impl State {
         if Instant::now() > pending.until {
             return;
         }
+        if self.guards_input() {
+            self.pending_insert = Some(pending);
+            return;
+        }
         let handle = self.seat.text_input();
         let mut inserted = false;
         handle.with_active_text_input(|text_input, surface| {

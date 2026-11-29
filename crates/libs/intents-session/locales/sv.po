@@ -1,0 +1,59 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Bande's power service is not installed"
+msgstr "Bandes strömtjänst är inte installerad"
+
+msgid "The service did not answer"
+msgstr "Tjänsten svarade inte"
+
+msgid "The computer was asked to stay awake"
+msgstr "Datorn har ombetts att hålla sig vaken"
+
+msgid "Session"
+msgstr "Session"
+
+msgid "Get Session"
+msgstr "Hämta session"
+
+msgid "Lock or Sleep"
+msgstr "Lås eller vila"
+
+msgid "lock"
+msgstr "lås"
+
+msgid "sleep"
+msgstr "vila"
+
+msgid "Stay Awake"
+msgstr "Håll vaken"
+
+msgid "stay awake"
+msgstr "håll vaken"
+
+msgid "Stop Staying Awake"
+msgstr "Sluta hålla vaken"
+
+msgid "Lock the screen"
+msgstr "Lås skärmen"
+
+msgid "Put the computer to sleep"
+msgstr "Försätt datorn i vila"
+
+msgid "This computer cannot sleep now"
+msgstr "Datorn kan inte försättas i vila nu"
+
+msgid "This was changed by something else"
+msgstr "Det här har ändrats av något annat"
+
+msgid "The computer stays awake for four hours"
+msgstr "Datorn hålls vaken i fyra timmar"
+
+msgid "The computer may sleep again"
+msgstr "Datorn får gå i vila igen"

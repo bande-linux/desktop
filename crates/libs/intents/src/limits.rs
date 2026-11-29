@@ -4,6 +4,7 @@ use bande_l10n::tr;
 use zbus::zvariant::{self, OwnedValue};
 
 use crate::plan::put;
+use crate::value::IN_SET;
 use crate::{Dict, Effect, Reason, Refusal};
 
 /// What the person has let a caller do, as the broker passes it on; a program of the person's own
@@ -12,6 +13,8 @@ use crate::{Dict, Effect, Reason, Refusal};
 pub struct Limits {
     agent: Option<String>,
     domains: Option<BTreeMap<String, Grant>>,
+    unchanged: Vec<(String, Vec<String>)>,
+    program: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,7 +24,15 @@ struct Grant {
 }
 
 fn invalid(name: &str) -> Refusal {
-    Refusal::invalid(name, vec!["agent".to_owned(), "domains".to_owned()])
+    Refusal::invalid(
+        name,
+        vec![
+            "agent".to_owned(),
+            "domains".to_owned(),
+            "unchanged".to_owned(),
+            "program".to_owned(),
+        ],
+    )
 }
 
 impl Limits {
@@ -43,13 +54,52 @@ impl Limits {
                     .collect::<Result<_, Refusal>>()
             })
             .transpose()?;
+        let unchanged = limits
+            .remove("unchanged")
+            .map(Vec::<(String, Vec<String>)>::try_from)
+            .transpose()
+            .map_err(|_| invalid("unchanged"))?
+            .unwrap_or_default();
+        if unchanged.len() > IN_SET {
+            return Err(invalid("unchanged"));
+        }
+        let program = limits
+            .remove("program")
+            .map(String::try_from)
+            .transpose()
+            .map_err(|_| invalid("program"))?;
         match limits.keys().next() {
             Some(name) => Err(invalid(name)),
-            None => Ok(Self { agent, domains }),
+            None => Ok(Self {
+                agent,
+                domains,
+                unchanged,
+                program,
+            }),
         }
     }
 
-    /// What to pass on when an owner asks another one: the same, whole.
+    pub(crate) fn encode_forwarded(
+        &self,
+        unchanged: &[(String, Vec<String>)],
+        program: &str,
+    ) -> Result<Dict, Refusal> {
+        let mut limits = self.encode()?;
+        put(&mut limits, "unchanged", unchanged.to_vec())?;
+        put(&mut limits, "program", program)?;
+        Ok(limits)
+    }
+
+    pub(crate) fn program(&self) -> Option<&str> {
+        self.program.as_deref()
+    }
+
+    pub(crate) fn unchanged(&self) -> &[(String, Vec<String>)] {
+        &self.unchanged
+    }
+
+    /// What to pass on when an owner asks another one: the same, without what was to stay unchanged
+    /// and whom it was asked for.
     pub fn encode(&self) -> Result<Dict, Refusal> {
         let mut limits = Dict::new();
         if let Some(agent) = &self.agent {
@@ -116,6 +166,15 @@ impl Limits {
             true => Ok(()),
             false => Err(not_granted(domain)),
         }
+    }
+
+    pub(crate) fn reads_foreign(&self) -> bool {
+        self.agent.is_some()
+            && self.domains.as_ref().is_none_or(|domains| {
+                domains
+                    .values()
+                    .any(|grant| grant.effects.contains(&Effect::ReadForeign))
+            })
     }
 
     pub(crate) fn grants(&self, domain: &str) -> bool {

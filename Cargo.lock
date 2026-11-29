@@ -549,6 +549,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-approval"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-compositor",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-test-bus",
+ "bande-test-wayland",
+ "bande-toolkit",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-archive"
 version = "0.2.0"
 dependencies = [
@@ -711,18 +732,21 @@ dependencies = [
  "bande-app",
  "bande-app-menu",
  "bande-app-settings",
+ "bande-cli",
  "bande-content-lines",
  "bande-datetime",
  "bande-dav",
  "bande-design",
  "bande-discovery",
  "bande-inbox",
+ "bande-intents",
  "bande-keyring",
  "bande-l10n",
  "bande-network",
  "bande-notify",
  "bande-search",
  "bande-test-bus",
+ "bande-test-intents",
  "bande-toolkit",
  "bande-xdg",
  "jiff",
@@ -772,9 +796,13 @@ dependencies = [
  "bande-app-menu",
  "bande-datetime",
  "bande-inbox",
+ "bande-intents",
  "bande-l10n",
  "bande-notify",
  "bande-sound",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-test-wayland",
  "bande-toolkit",
  "bande-xdg",
  "jiff",
@@ -803,6 +831,7 @@ dependencies = [
  "bande-edid",
  "bande-graphics",
  "bande-inbox",
+ "bande-intents",
  "bande-keyboard",
  "bande-l10n",
  "bande-log",
@@ -857,20 +886,25 @@ dependencies = [
  "bande-address-book",
  "bande-app",
  "bande-app-menu",
+ "bande-cli",
  "bande-content-lines",
  "bande-datetime",
  "bande-dav",
  "bande-discovery",
  "bande-fs",
  "bande-inbox",
+ "bande-intents",
  "bande-keyring",
  "bande-l10n",
  "bande-network",
  "bande-search",
+ "bande-test-intents",
  "bande-toolkit",
  "bande-xdg",
  "image",
  "jiff",
+ "rustix 1.1.6",
+ "serde_json",
  "tempfile",
  "tracing",
  "zbus",
@@ -886,6 +920,7 @@ dependencies = [
  "bande-xdg",
  "hayro",
  "image",
+ "jiff",
  "jxl-oxide",
  "kamadak-exif",
  "libc",
@@ -944,6 +979,7 @@ dependencies = [
  "base64 0.22.1",
  "md-5 0.10.6",
  "roxmltree 0.21.2",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -1070,6 +1106,31 @@ dependencies = [
  "jiff",
  "rustix 1.1.6",
  "serde",
+ "tempfile",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-files-intents"
+version = "0.2.0"
+dependencies = [
+ "bande-cli",
+ "bande-content",
+ "bande-fs",
+ "bande-intents",
+ "bande-l10n",
+ "bande-log",
+ "bande-rich-text",
+ "bande-search",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-volumes",
+ "bande-xdg",
+ "jiff",
+ "rusqlite",
+ "rustix 1.1.6",
+ "sha2 0.11.1",
  "tempfile",
  "tracing",
  "zbus",
@@ -1234,6 +1295,7 @@ dependencies = [
  "bande-intents-macros",
  "bande-l10n",
  "bande-notify",
+ "bande-protocols",
  "bande-xdg",
  "blocking",
  "futures-lite",
@@ -1245,6 +1307,19 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "tracing",
+ "wayland-client",
+ "zbus",
+]
+
+[[package]]
+name = "bande-intents-lookup"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-dict",
+ "bande-intents",
+ "bande-l10n",
+ "bande-search",
  "zbus",
 ]
 
@@ -1255,6 +1330,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "bande-intents-session"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-status",
+ "jiff",
+ "rustix 1.1.6",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -1508,11 +1597,15 @@ dependencies = [
  "bande-app",
  "bande-app-menu",
  "bande-fs",
+ "bande-intents",
  "bande-l10n",
  "bande-status",
+ "bande-test-intents",
  "bande-toolkit",
  "bande-xdg",
+ "jiff",
  "rustix 1.1.6",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -1537,19 +1630,26 @@ dependencies = [
  "accesskit",
  "bande-app",
  "bande-app-menu",
+ "bande-cli",
  "bande-discovery",
  "bande-fs",
  "bande-inbox",
+ "bande-intents",
  "bande-keyring",
  "bande-l10n",
  "bande-mail-core",
  "bande-rich-text",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-test-wayland",
  "bande-toolkit",
  "bande-xdg",
  "jiff",
  "mailparse",
  "rusqlite",
+ "tempfile",
  "tracing",
+ "zbus",
  "zeroize",
 ]
 
@@ -2156,8 +2256,15 @@ dependencies = [
 name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
+ "bande-cli",
  "bande-intents",
+ "bande-intents-lookup",
+ "bande-intents-session",
  "bande-log",
+ "bande-test-bus",
+ "bande-test-intents",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]

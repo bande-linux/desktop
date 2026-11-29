@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::cmp::Reverse;
 
 use crate::{
-    Builder, ListMarker, Paragraph, ParagraphAttributes, RichText, TextAttributes, code, heading,
-    heading_level, is_code, link, paragraphs,
+    Builder, ListMarker, Paragraph, ParagraphAttributes, RichText, TextAttributes, allowed_link,
+    code, heading, heading_level, is_code, link, paragraphs,
 };
 
 const SEARCH_LIMIT: usize = 4096;
@@ -168,15 +168,7 @@ fn target(destination: &str) -> Option<String> {
         Some(rest) => rest.split_once('>')?.0,
         None => destination.split_whitespace().next()?,
     };
-    allowed(&unescaped(destination))
-}
-
-fn allowed(url: &str) -> Option<String> {
-    let lower = url.trim().to_ascii_lowercase();
-    ["https://", "http://", "mailto:"]
-        .iter()
-        .any(|scheme| lower.len() > scheme.len() && lower.starts_with(scheme))
-        .then(|| url.trim().to_owned())
+    allowed_link(&unescaped(destination)).map(str::to_owned)
 }
 
 fn percent_encoded(url: &str) -> String {
@@ -260,10 +252,10 @@ fn inline(builder: &mut Builder, text: &str, base: &TextAttributes, dialect: Dia
             && character == '<'
             && let Some(length) = rest[1..].find(['<', '>', ' '])
             && rest[1 + length..].starts_with('>')
-            && let Some(url) = allowed(&rest[1..1 + length])
+            && let Some(url) = allowed_link(&rest[1..1 + length])
         {
             flush(builder, &mut plain, &attributes);
-            builder.text(&url, &linked(&url, &attributes));
+            builder.text(url, &linked(url, &attributes));
             at += length + 2;
             continue;
         }
@@ -549,7 +541,9 @@ fn span_target(span: &TextAttributes, dialect: Dialect) -> Option<String> {
             Some(url.to_owned())
         }
         Dialect::Authored => Some(percent_encoded(url)),
-        Dialect::Sanitised => allowed(url).map(|url| percent_encoded(&url).replace('&', "&amp;")),
+        Dialect::Sanitised => {
+            allowed_link(url).map(|url| percent_encoded(url).replace('&', "&amp;"))
+        }
     }
 }
 

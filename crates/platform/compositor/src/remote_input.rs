@@ -221,13 +221,13 @@ impl Compositor {
     pub(crate) fn apply_remote_input(&mut self) {
         for (id, input) in std::mem::take(&mut self.state.remote_input) {
             let time = now_ms();
-            let locked = self.state.is_locked();
+            let guarded = self.state.guards_input();
             match input {
                 RemoteInput::Pointer(_)
                 | RemoteInput::Scroll { .. }
                 | RemoteInput::Keysym(_, true)
-                    if locked => {}
-                RemoteInput::Button(_, true) if locked => {}
+                    if guarded => {}
+                RemoteInput::Button(_, true) if guarded => {}
                 RemoteInput::Pointer(location) => self.move_pointer_to(location, time),
                 RemoteInput::Button(button, pressed) => {
                     let buttons = &mut self.state.remote_keys.buttons;

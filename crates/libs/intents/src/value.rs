@@ -470,6 +470,13 @@ impl<const LIMIT: usize> Value for Text<LIMIT> {
     }
 }
 
+impl<const LIMIT: usize> Text<LIMIT> {
+    /// `text` cut after its last character that ends within `LIMIT` bytes.
+    pub fn clipped(text: &str) -> Self {
+        Self(text[..text.floor_char_boundary(LIMIT)].to_owned())
+    }
+}
+
 impl<const LIMIT: usize> fmt::Display for Text<LIMIT> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)

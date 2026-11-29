@@ -1,12 +1,13 @@
+use std::collections::BTreeMap;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bande_l10n::tr;
-use bande_mail_core::accounts::AccountId;
+use bande_mail_core::accounts::{Account, AccountId};
 use bande_mail_core::error::Result;
 use bande_toolkit::ui::RichText;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
 use crate::note::{self, Note};
 
@@ -50,6 +51,26 @@ CREATE TABLE IF NOT EXISTS removals (
     uid_validity INTEGER NOT NULL,
     trash INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS note_tokens (
+    note INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS folder_tokens (
+    folder INTEGER PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS shared_folders (
+    folder INTEGER PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS by_agent (
+    note INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS trash (
+    note INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    uid INTEGER,
+    dirty INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +80,45 @@ pub struct Folder {
     pub path: String,
     pub name: String,
     pub depth: usize,
+    /// Whether the server says that someone else can read it.
+    pub shared: bool,
+}
+
+/// A folder as the server has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub path: String,
+    pub name: String,
+    pub depth: usize,
+    pub shared: bool,
+}
+
+impl Folder {
+    pub fn shown_name(&self) -> String {
+        match (self.account, self.depth) {
+            (LOCAL, _) | (_, 0) => tr!("Notes"),
+            _ => self.name.clone(),
+        }
+    }
+
+    pub fn title(&self, accounts: &[Account]) -> String {
+        let account = account_name(self.account, accounts);
+        match (self.account, self.depth) {
+            (LOCAL, _) | (_, 0) => tr!("Notes ({account})", account = account),
+            _ => format!("{} ({account})", self.name),
+        }
+    }
+}
+
+pub fn account_name(account: AccountId, accounts: &[Account]) -> String {
+    match account {
+        LOCAL => tr!("On This Computer"),
+        _ => accounts
+            .iter()
+            .find(|known| known.id == account)
+            .map(|known| known.label().to_owned())
+            .unwrap_or_default(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -84,12 +144,26 @@ pub struct Stored {
     pub uid: Option<u32>,
     pub note: Note,
     pub dirty: bool,
+    pub trashed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deleted {
-    stored: Stored,
-    removal: Option<i64>,
+/// A note as it is listed, without its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub id: NoteId,
+    pub folder: FolderId,
+    pub token: String,
+    pub title: String,
+    pub modified: i64,
+    pub by_agent: bool,
+}
+
+/// What became of an edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edited {
+    Saved(i64),
+    /// The note was changed or removed meanwhile, so the edit is a note of its own.
+    Apart(NoteId, i64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,13 +202,19 @@ fn stored_from(row: &Row<'_>) -> rusqlite::Result<Stored> {
             modified: row.get(6)?,
             rich: note::from_html(&body),
             extras: row.get(7)?,
+            by_agent: row.get(9)?,
         },
         dirty: row.get(8)?,
+        trashed: row.get(10)?,
     })
 }
 
-const STORED: &str =
-    "SELECT id, folder, uuid, uid, created, body, modified, extras, dirty FROM notes";
+const STORED: &str = "SELECT id, folder, uuid, uid, created, body, modified, extras, dirty, \
+     EXISTS (SELECT 1 FROM by_agent WHERE note = id), \
+     EXISTS (SELECT 1 FROM trash WHERE note = id) FROM notes";
+const NOT_TRASHED: &str = "id NOT IN (SELECT note FROM trash)";
+const NO_UID: u32 = 0;
+const TRASHED_FOR: i64 = 30 * 24 * 60 * 60;
 
 fn escaped_like(text: &str) -> String {
     let mut escaped = String::from("%");
@@ -173,10 +253,34 @@ impl Store {
         Ok(Self { connection })
     }
 
+    /// Forgets the notes that have been in the trash for longer than it keeps them, and tells
+    /// whether there were any.
+    pub fn forget_old_trash(&self) -> Result<bool> {
+        let forgotten = self.connection.execute(
+            "DELETE FROM notes WHERE id IN (SELECT note FROM trash WHERE at < unixepoch() - ?1)",
+            [TRASHED_FOR],
+        )?;
+        Ok(forgotten > 0)
+    }
+
+    /// Does all of `act` or nothing; within it, that is the outer one's business.
+    pub fn whole<T>(&self, act: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.connection.is_autocommit() {
+            return act();
+        }
+        let transaction =
+            Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        let done = act()?;
+        transaction.commit()?;
+        Ok(done)
+    }
+
     pub fn folders(&self) -> Result<Vec<Folder>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT id, account, path, name, depth FROM folders ORDER BY account, path")?;
+        let mut statement = self.connection.prepare(
+            "SELECT id, account, path, name, depth, \
+             EXISTS (SELECT 1 FROM shared_folders WHERE folder = id) \
+             FROM folders ORDER BY account, path",
+        )?;
         Ok(statement
             .query_map([], |row| {
                 Ok(Folder {
@@ -185,6 +289,7 @@ impl Store {
                     path: row.get(2)?,
                     name: row.get(3)?,
                     depth: row.get::<_, i64>(4)?.max(0) as usize,
+                    shared: row.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -207,11 +312,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn replace_folders(
-        &mut self,
-        account: AccountId,
-        folders: &[(String, String, usize)],
-    ) -> Result<()> {
+    pub fn replace_folders(&mut self, account: AccountId, folders: &[Found]) -> Result<()> {
         let transaction = self.connection.transaction()?;
         let known = {
             let mut statement =
@@ -222,19 +323,30 @@ impl Store {
         };
         for path in known
             .iter()
-            .filter(|path| !folders.iter().any(|(known, _, _)| known == *path))
+            .filter(|path| !folders.iter().any(|folder| folder.path == **path))
         {
             transaction.execute(
                 "DELETE FROM folders WHERE account = ?1 AND path = ?2",
                 params![account, path],
             )?;
         }
-        for (path, name, depth) in folders {
+        for folder in folders {
             transaction.execute(
                 "INSERT INTO folders (account, path, name, depth) VALUES (?1, ?2, ?3, ?4) \
                  ON CONFLICT (account, path) DO UPDATE SET name = ?3, depth = ?4",
-                params![account, path, name, *depth as i64],
+                params![account, folder.path, folder.name, folder.depth as i64],
             )?;
+            let sharing = match folder.shared {
+                true => {
+                    "INSERT OR IGNORE INTO shared_folders \
+                     SELECT id FROM folders WHERE account = ?1 AND path = ?2"
+                }
+                false => {
+                    "DELETE FROM shared_folders WHERE folder = \
+                     (SELECT id FROM folders WHERE account = ?1 AND path = ?2)"
+                }
+            };
+            transaction.execute(sharing, params![account, folder.path])?;
         }
         Ok(transaction.commit()?)
     }
@@ -270,10 +382,11 @@ impl Store {
     }
 
     pub fn summaries(&self, folder: FolderId, search: &str) -> Result<Vec<Summary>> {
-        let mut statement = self.connection.prepare(
+        let mut statement = self.connection.prepare(&format!(
             "SELECT id, title, snippet, modified FROM notes \
-             WHERE folder = ?1 AND (text LIKE ?2 ESCAPE '\\') ORDER BY modified DESC, id DESC",
-        )?;
+             WHERE folder = ?1 AND (text LIKE ?2 ESCAPE '\\') AND {NOT_TRASHED} \
+             ORDER BY modified DESC, id DESC"
+        ))?;
         Ok(statement
             .query_map(params![folder, escaped_like(search.trim())], |row| {
                 Ok(Summary {
@@ -311,6 +424,11 @@ impl Store {
                 dirty,
             ],
         )?;
+        let marking = match note.by_agent {
+            true => "INSERT OR IGNORE INTO by_agent (note) VALUES (?1)",
+            false => "DELETE FROM by_agent WHERE note = ?1",
+        };
+        self.connection.execute(marking, [id])?;
         Ok(())
     }
 
@@ -332,82 +450,265 @@ impl Store {
     }
 
     pub fn create(&self, folder: FolderId, now: i64) -> Result<NoteId> {
-        let note = Note {
-            uuid: note::new_uuid(),
-            created: now,
-            modified: now,
-            rich: RichText::default(),
-            extras: false,
-        };
-        self.insert(folder, &note, None, true)
+        self.insert(folder, &Note::new(RichText::default(), now), None, true)
     }
 
-    pub fn edit(&self, id: NoteId, rich: &RichText, now: i64) -> Result<()> {
-        let Some(stored) = self.stored(id)? else {
-            return Ok(());
-        };
+    /// Adds a note under a token that was promised before.
+    pub fn create_named(&self, folder: FolderId, token: &str, note: &Note) -> Result<NoteId> {
+        self.whole(|| {
+            let id = self.insert(folder, note, None, true)?;
+            self.connection.execute(
+                "INSERT INTO note_tokens (note, token) VALUES (?1, ?2)",
+                params![id, token],
+            )?;
+            Ok(id)
+        })
+    }
+
+    /// Keeps an edit made on the version that was `base`: a note that changed since then, or is
+    /// gone, stays as it is and the edit becomes a note in `folder`.
+    pub fn edit(
+        &self,
+        id: NoteId,
+        folder: FolderId,
+        base: i64,
+        rich: &RichText,
+        now: i64,
+    ) -> Result<Edited> {
+        self.whole(|| {
+            let stored = self.stored(id)?;
+            let by_agent = stored.as_ref().is_some_and(|stored| stored.note.by_agent);
+            match stored.filter(|stored| !stored.trashed && stored.note.modified == base) {
+                Some(stored) => Ok(Edited::Saved(
+                    self.write_text(&stored, rich, by_agent, now)?,
+                )),
+                None => {
+                    let note = Note {
+                        by_agent,
+                        ..Note::new(rich.clone(), now)
+                    };
+                    let apart = self.insert(folder, &note, None, true)?;
+                    Ok(Edited::Apart(apart, now))
+                }
+            }
+        })
+    }
+
+    /// Gives a note new text when it is still `expected`, and tells whether it was.
+    pub fn rewrite(
+        &self,
+        expected: &Stored,
+        rich: &RichText,
+        by_agent: bool,
+        now: i64,
+    ) -> Result<bool> {
+        self.whole(|| {
+            let Some(stored) = self.stored(expected.id)?.filter(|stored| {
+                !stored.trashed && stored.folder == expected.folder && stored.note == expected.note
+            }) else {
+                return Ok(false);
+            };
+            self.write_text(&stored, rich, by_agent, now)?;
+            Ok(true)
+        })
+    }
+
+    fn write_text(
+        &self,
+        stored: &Stored,
+        rich: &RichText,
+        by_agent: bool,
+        now: i64,
+    ) -> Result<i64> {
+        let modified = now.max(stored.note.modified.saturating_add(1));
         let note = Note {
             rich: rich.clone(),
-            modified: now,
+            modified,
             extras: false,
-            ..stored.note
+            by_agent,
+            ..stored.note.clone()
         };
-        self.write_row(id, &note, stored.uid, true)
+        self.write_row(stored.id, &note, stored.uid, true)?;
+        Ok(modified)
     }
 
-    fn queue_removal(&self, stored: &Stored, trash: bool) -> Result<Option<i64>> {
+    fn queue_removal(&self, stored: &Stored, trash: bool) -> Result<()> {
         let (Some(uid), Some(validity)) =
             (stored.uid, self.folder_state(stored.folder)?.uid_validity)
         else {
-            return Ok(None);
+            return Ok(());
         };
         self.connection.execute(
             "INSERT INTO removals (folder, uid, uid_validity, trash) VALUES (?1, ?2, ?3, ?4)",
             params![stored.folder, uid, validity, trash],
         )?;
-        Ok(Some(self.connection.last_insert_rowid()))
+        Ok(())
     }
 
-    pub fn delete(&self, id: NoteId) -> Result<Option<Deleted>> {
-        let Some(stored) = self.stored(id)? else {
-            return Ok(None);
-        };
-        let removal = self.queue_removal(&stored, true)?;
+    /// Removes a note that was never kept.
+    pub fn discard(&self, id: NoteId) -> Result<()> {
         self.connection
             .execute("DELETE FROM notes WHERE id = ?1", [id])?;
-        Ok(Some(Deleted { stored, removal }))
+        Ok(())
     }
 
-    pub fn restore(&self, deleted: &Deleted) -> Result<NoteId> {
-        let stored = &deleted.stored;
-        let still_queued = match deleted.removal {
-            Some(removal) => {
-                self.connection
-                    .execute("DELETE FROM removals WHERE id = ?1", [removal])?
-                    > 0
-            }
-            None => false,
-        };
-        let (uid, dirty) = match still_queued || deleted.removal.is_none() {
-            true => (stored.uid, stored.dirty),
-            false => (None, true),
-        };
-        self.insert(stored.folder, &stored.note, uid, dirty)
+    /// Moves a note to the trash, also on the server, and tells whether it was not there before.
+    pub fn trash(&self, id: NoteId, now: i64) -> Result<bool> {
+        self.whole(|| {
+            let Some(stored) = self.stored(id)?.filter(|stored| !stored.trashed) else {
+                return Ok(false);
+            };
+            self.queue_removal(&stored, true)?;
+            self.connection.execute(
+                "INSERT INTO trash (note, uid, dirty, at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, stored.uid, stored.dirty, now],
+            )?;
+            self.connection
+                .execute("UPDATE notes SET uid = NULL, dirty = 0 WHERE id = ?1", [id])?;
+            Ok(true)
+        })
     }
 
-    pub fn move_note(&self, id: NoteId, target: FolderId) -> Result<Option<NoteId>> {
-        let Some(stored) = self.stored(id)? else {
-            return Ok(None);
-        };
-        if stored.folder == target {
-            return Ok(Some(id));
-        }
-        self.queue_removal(&stored, false)?;
+    /// Whether the server still has the trashed note, so that bringing it back loses nothing.
+    pub fn is_in_place(&self, id: NoteId) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM trash JOIN notes ON notes.id = note \
+             WHERE note = ?1 AND trash.uid IS NOT NULL AND NOT EXISTS \
+             (SELECT 1 FROM removals WHERE removals.folder = notes.folder \
+              AND removals.uid = trash.uid))",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Brings a note back from the trash, and tells whether it was there.
+    pub fn restore(&self, id: NoteId) -> Result<bool> {
+        self.whole(|| {
+            let trashed: Option<(FolderId, Option<u32>, bool)> = self
+                .connection
+                .query_row(
+                    "SELECT folder, trash.uid, trash.dirty FROM trash \
+                     JOIN notes ON notes.id = note WHERE note = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
+            let Some((folder, uid, dirty)) = trashed else {
+                return Ok(false);
+            };
+            let in_place = match uid {
+                Some(uid) => {
+                    self.connection.execute(
+                        "DELETE FROM removals WHERE folder = ?1 AND uid = ?2",
+                        params![folder, uid],
+                    )? > 0
+                }
+                None => true,
+            };
+            let (uid, dirty) = match in_place {
+                true => (uid, dirty),
+                false => (None, true),
+            };
+            self.connection.execute(
+                "UPDATE notes SET uid = ?2, dirty = ?3 WHERE id = ?1",
+                params![id, uid, dirty],
+            )?;
+            self.connection
+                .execute("DELETE FROM trash WHERE note = ?1", [id])?;
+            Ok(true)
+        })
+    }
+
+    /// Files a note in another folder, and tells whether it was not there before.
+    pub fn move_note(&self, id: NoteId, target: FolderId) -> Result<bool> {
+        self.whole(|| {
+            let Some(stored) = self
+                .stored(id)?
+                .filter(|stored| !stored.trashed && stored.folder != target)
+            else {
+                return Ok(false);
+            };
+            self.queue_removal(&stored, false)?;
+            self.connection.execute(
+                "UPDATE notes SET folder = ?2, uid = NULL, dirty = 1 WHERE id = ?1",
+                params![id, target],
+            )?;
+            Ok(true)
+        })
+    }
+
+    /// The notes, or those in the trash, for which `kept` holds, given their text.
+    pub fn list(
+        &self,
+        trash: bool,
+        mut kept: impl FnMut(&Listed, &str) -> bool,
+    ) -> Result<Vec<Listed>> {
         self.connection.execute(
-            "UPDATE notes SET folder = ?2, uid = NULL, dirty = 1 WHERE id = ?1",
-            params![id, target],
+            "INSERT INTO note_tokens SELECT id, lower(hex(randomblob(16))) FROM notes \
+             WHERE id NOT IN (SELECT note FROM note_tokens)",
+            [],
         )?;
-        Ok(Some(id))
+        let mut statement = self.connection.prepare(
+            "SELECT id, folder, token, title, modified, \
+             EXISTS (SELECT 1 FROM by_agent WHERE by_agent.note = id), text \
+             FROM notes JOIN note_tokens ON note_tokens.note = id \
+             WHERE EXISTS (SELECT 1 FROM trash WHERE trash.note = id) = ?1 \
+             ORDER BY modified DESC, id DESC",
+        )?;
+        let mut rows = statement.query([trash])?;
+        let mut listed = Vec::new();
+        while let Some(row) = rows.next()? {
+            let note = Listed {
+                id: row.get(0)?,
+                folder: row.get(1)?,
+                token: row.get(2)?,
+                title: row.get(3)?,
+                modified: row.get(4)?,
+                by_agent: row.get(5)?,
+            };
+            let text: String = row.get(6)?;
+            if kept(&note, &text) {
+                listed.push(note);
+            }
+        }
+        Ok(listed)
+    }
+
+    pub fn note_named(&self, token: &str) -> Result<Option<Stored>> {
+        Ok(self
+            .connection
+            .query_row(
+                &format!("{STORED} JOIN note_tokens ON note_tokens.note = id WHERE token = ?1"),
+                [token],
+                stored_from,
+            )
+            .optional()?)
+    }
+
+    pub fn new_token(&self) -> Result<String> {
+        Ok(self
+            .connection
+            .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?)
+    }
+
+    /// Every folder with its token.
+    pub fn named_folders(&self) -> Result<Vec<(String, Folder)>> {
+        self.connection.execute(
+            "INSERT INTO folder_tokens SELECT id, lower(hex(randomblob(16))) FROM folders \
+             WHERE id NOT IN (SELECT folder FROM folder_tokens)",
+            [],
+        )?;
+        let mut statement = self
+            .connection
+            .prepare("SELECT folder, token FROM folder_tokens")?;
+        let mut tokens = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<BTreeMap<FolderId, String>>>()?;
+        Ok(self
+            .folders()?
+            .into_iter()
+            .filter_map(|folder| Some((tokens.remove(&folder.id)?, folder)))
+            .collect())
     }
 
     pub fn known(&self, folder: FolderId) -> Result<Vec<(u32, NoteId, bool)>> {
@@ -431,30 +732,65 @@ impl Store {
 
     pub fn start_over(&self, folder: FolderId) -> Result<()> {
         self.connection.execute(
-            "DELETE FROM notes WHERE folder = ?1 AND dirty = 0",
+            &format!("DELETE FROM notes WHERE folder = ?1 AND dirty = 0 AND {NOT_TRASHED}"),
             [folder],
         )?;
         self.connection
             .execute("UPDATE notes SET uid = NULL WHERE folder = ?1", [folder])?;
+        self.connection.execute(
+            "UPDATE trash SET uid = ?2 WHERE uid IS NOT NULL \
+             AND note IN (SELECT id FROM notes WHERE folder = ?1)",
+            params![folder, NO_UID],
+        )?;
         self.connection
             .execute("DELETE FROM removals WHERE folder = ?1", [folder])?;
         Ok(())
     }
 
+    fn is_by_agent(&self, folder: FolderId, uuid: &str) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM notes JOIN by_agent ON by_agent.note = id \
+             WHERE folder = ?1 AND uuid = ?2)",
+            params![folder, uuid],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Keeps a note the server has, unless it is known by now or on its way to be removed there.
     pub fn arrived(&self, folder: FolderId, uid: u32, note: &Note) -> Result<()> {
-        let replaced: Option<NoteId> = self
-            .connection
-            .query_row(
-                "SELECT id FROM notes WHERE folder = ?1 AND uuid = ?2 AND dirty = 0 \
-                 AND (uid IS NULL OR uid < ?3) ORDER BY id LIMIT 1",
-                params![folder, note.uuid, uid],
+        self.whole(|| {
+            let settled: bool = self.connection.query_row(
+                "SELECT EXISTS (SELECT 1 FROM removals WHERE folder = ?1 AND uid = ?2) \
+                 OR EXISTS (SELECT 1 FROM notes WHERE folder = ?1 AND uid = ?2)",
+                params![folder, uid],
                 |row| row.get(0),
-            )
-            .optional()?;
-        match replaced {
-            Some(id) => self.write_row(id, note, Some(uid), false),
-            None => self.insert(folder, note, Some(uid), false).map(drop),
-        }
+            )?;
+            if settled {
+                return Ok(());
+            }
+            let replaced: Option<NoteId> = self
+                .connection
+                .query_row(
+                    "SELECT id FROM notes WHERE folder = ?1 AND uuid = ?2 AND dirty = 0 \
+                     AND (uid IS NULL OR uid < ?3) ORDER BY id LIMIT 1",
+                    params![folder, note.uuid, uid],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let note = Note {
+                by_agent: note.by_agent || self.is_by_agent(folder, &note.uuid)?,
+                ..note.clone()
+            };
+            match replaced {
+                Some(id) => {
+                    self.write_row(id, &note, Some(uid), false)?;
+                    self.connection
+                        .execute("DELETE FROM trash WHERE note = ?1", [id])?;
+                    Ok(())
+                }
+                None => self.insert(folder, &note, Some(uid), false).map(drop),
+            }
+        })
     }
 
     pub fn uuid_taken(&self, folder: FolderId, uuid: &str, except: NoteId) -> Result<bool> {
@@ -474,12 +810,28 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn uploaded(&self, id: NoteId, uuid: &str, uid: Option<u32>, modified: i64) -> Result<()> {
-        self.connection.execute(
-            "UPDATE notes SET uuid = ?2, uid = ?3, dirty = (modified != ?4) WHERE id = ?1",
-            params![id, uuid, uid, modified],
-        )?;
-        Ok(())
+    /// The server has `sent` as `uid`; one that was moved or removed meanwhile is taken away there.
+    pub fn uploaded(&self, sent: &Stored, uuid: &str, uid: Option<u32>) -> Result<()> {
+        self.whole(|| {
+            let now = self.stored(sent.id)?;
+            let trashed = now.as_ref().is_some_and(|now| now.trashed);
+            match now.filter(|now| !now.trashed && now.folder == sent.folder) {
+                Some(now) => {
+                    self.connection.execute(
+                        "UPDATE notes SET uuid = ?2, uid = ?3, dirty = ?4 WHERE id = ?1",
+                        params![sent.id, uuid, uid, now.note.modified != sent.note.modified],
+                    )?;
+                }
+                None => {
+                    let sent = Stored {
+                        uid,
+                        ..sent.clone()
+                    };
+                    self.queue_removal(&sent, trashed)?;
+                }
+            }
+            Ok(())
+        })
     }
 
     pub fn removals(&self, folder: FolderId) -> Result<Vec<Removal>> {
@@ -499,9 +851,21 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn removed(&self, removal: i64) -> Result<()> {
-        self.connection
-            .execute("DELETE FROM removals WHERE id = ?1", [removal])?;
-        Ok(())
+    /// The server was asked for `removal`, and `gone` tells whether it did it; a note that was
+    /// brought back meanwhile is then to be uploaded again.
+    pub fn removed(&self, removal: &Removal, gone: bool) -> Result<()> {
+        self.whole(|| {
+            let queued = self.connection.execute(
+                "DELETE FROM removals WHERE id = ?1 OR (?2 AND folder = ?3 AND uid = ?4)",
+                params![removal.id, gone, removal.folder, removal.uid],
+            )?;
+            if gone && queued == 0 {
+                self.connection.execute(
+                    "UPDATE notes SET uid = NULL, dirty = 1 WHERE folder = ?1 AND uid = ?2",
+                    params![removal.folder, removal.uid],
+                )?;
+            }
+            Ok(())
+        })
     }
 }

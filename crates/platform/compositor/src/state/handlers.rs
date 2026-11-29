@@ -51,6 +51,7 @@ use smithay::{
     delegate_shm, delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell,
 };
 
+use crate::approval::is_approval;
 use crate::shell;
 use crate::window::Window;
 use smithay::wayland::tablet_manager::TabletSeatHandler;
@@ -90,9 +91,12 @@ impl State {
         }
         map.arrange();
         let mapped = is_mapped(surface);
+        let asks = surface.client().is_some_and(|client| is_approval(&client));
         let exclusive = (mapped
-            && matches!(layer.layer(), Layer::Top | Layer::Overlay)
-            && layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive)
+            && (asks
+                || matches!(layer.layer(), Layer::Top | Layer::Overlay)
+                    && layer.cached_state().keyboard_interactivity
+                        == KeyboardInteractivity::Exclusive))
             .then(|| layer.layer());
         drop(map);
         self.follow_panel_zones();
@@ -470,10 +474,23 @@ impl WlrLayerShellHandler for State {
             true => namespace,
             false => format!("app/{namespace}"),
         };
-        let screen = output
-            .as_ref()
-            .and_then(|output| self.screen_of_output(output))
-            .unwrap_or_else(|| self.screen_for_layer(&namespace));
+        let asks = surface
+            .wl_surface()
+            .client()
+            .is_some_and(|client| is_approval(&client));
+        let focused_screen = || {
+            self.focused().map_or_else(
+                || self.pointer_screen(),
+                |focused| self.screen_of_surface(&focused),
+            )
+        };
+        let screen = match asks {
+            true => focused_screen(),
+            false => output
+                .as_ref()
+                .and_then(|output| self.screen_of_output(output))
+                .unwrap_or_else(|| self.screen_for_layer(&namespace)),
+        };
         let mapped = MappedLayer::new(surface.clone(), namespace);
         let mut map = layer_map_for_output(&self.screens[screen].output);
         if map.map_layer(&mapped).is_err() {

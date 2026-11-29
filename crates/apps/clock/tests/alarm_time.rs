@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bande_clock::model::{Alarm, Clock, Days};
-use bande_xdg::Saver;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -74,21 +73,25 @@ fn an_agent_started_late_rings_a_missed_alarm_once_but_not_a_stale_one() {
 }
 
 #[test]
-fn an_alarm_added_just_before_quitting_keeps_clock_in_the_background() {
+fn an_unreadable_file_is_kept_under_a_dated_name_before_starting_over() {
     let folder = tempfile::tempdir().unwrap();
-    let file = folder.path().join("state.json");
-    let mut clock = Clock::default();
-    clock.alarms.push(Alarm::new(1, 7, 0));
-    let contents = clock.contents().unwrap();
-    let saver = Saver::of(&file);
-    saver.change(move |_| {
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        contents.clone()
-    });
-    assert!(
-        Clock::load_through(&file).keeps_running(),
-        "Clock stays in the background for an alarm still on its way to the disk"
+    let file = folder.path().join("clock.json");
+    std::fs::write(&file, "{\"alarms\": [{\"hour\": 99").unwrap();
+    assert!(Clock::read(&file).is_err());
+    let now: jiff::Zoned = "2026-11-28T07:05:09+01:00[Europe/Stockholm]"
+        .parse()
+        .unwrap();
+    let aside = bande_clock::model::set_aside(&file, &now).unwrap();
+    assert_eq!(
+        aside.file_name().unwrap(),
+        "clock (unreadable 2026-11-28 07.05.09).json"
     );
-    drop(saver);
-    bande_xdg::finish_writes(std::time::Duration::from_secs(5));
+    assert_eq!(
+        std::fs::read_to_string(&aside).unwrap(),
+        "{\"alarms\": [{\"hour\": 99"
+    );
+    assert!(!file.exists());
+    std::fs::write(&file, "again").unwrap();
+    assert!(bande_clock::model::set_aside(&file, &now).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "again");
 }

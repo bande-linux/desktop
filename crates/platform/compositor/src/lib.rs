@@ -4,6 +4,7 @@ mod alert;
 mod app;
 mod app_states;
 mod appearance;
+mod approval;
 mod apps;
 mod arrange;
 mod assist;

@@ -250,7 +250,7 @@ impl State {
     }
 
     pub(crate) fn open_overview(&mut self, app: Option<String>) {
-        if self.is_locked() || self.login_window {
+        if self.guards_input() || self.login_window {
             return;
         }
         if !self.overview.is_open() {

@@ -1,24 +1,27 @@
+mod intents;
+
 use std::os::fd::BorrowedFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, Saved, WindowId};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, Saved, WindowId};
 use bande_app_menu::Entry;
 use bande_clock::bus::{Bus, Summary, Waker};
 use bande_clock::deadline::{Deadline, Timeline};
-use bande_clock::model::{Clock, SNOOZE, TimerState, boot_now, state_file};
+use bande_clock::model::{Clock, TimerState, boot_now, new_id, set_aside, state_file};
 use bande_clock::notice::{
     Notice, Notices, OPEN, REPEAT, Ring, SNOOZE as SNOOZE_ACTION, Subject, sound_name,
 };
 use bande_clock::ui::{Change, ClockView, Page, alarm_name, clock_time, timer_name};
 use bande_datetime::DateFormats;
 use bande_inbox::{Inbox, Outbox};
+use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::Appearance;
 use bande_xdg::Saver;
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 use zbus::blocking::Connection;
 
 const APP_ID: &str = "org.bande.Clock";
@@ -48,7 +51,9 @@ struct ClockApp {
     main: Option<WindowId>,
     parked: Option<ClockView>,
     clock: Clock,
+    file: PathBuf,
     saver: Saver,
+    unreadable: Option<String>,
     dirty: bool,
     zone: TimeZone,
     formats: DateFormats,
@@ -131,34 +136,47 @@ impl ClockApp {
     }
 
     fn apply(&mut self, change: Change) {
+        if self.unreadable.is_some() {
+            if change == Change::StartOver {
+                self.start_over();
+            }
+            return;
+        }
+        match change {
+            Change::EnableAlarm(id, false) | Change::DeleteAlarm(id) => {
+                self.silence(Subject::Alarm(id));
+            }
+            Change::StartPause(id) | Change::ResetTimer(id) | Change::DeleteTimer(id) => {
+                self.silence(Subject::Timer(id));
+            }
+            _ => {}
+        }
         let (now, boot) = (Timestamp::now(), boot_now());
         let clock = &mut self.clock;
         match change {
             Change::SaveAlarm(mut alarm) => {
-                alarm.enabled = true;
-                alarm.snoozed = None;
+                alarm.turn(true, now, &self.zone);
                 if alarm.id == 0 {
-                    alarm.id = clock.new_id();
-                    clock.alarms.push(alarm);
+                    alarm.id = new_id();
+                    clock.add_alarm(alarm, now);
                 } else if let Some(saved) =
                     clock.alarms.iter_mut().find(|saved| saved.id == alarm.id)
                 {
+                    alarm.label_by_agent &= alarm.label == saved.label;
                     *saved = alarm;
+                    clock.checked = Some(now);
                 }
-                clock.checked = Some(now);
             }
             Change::DeleteAlarm(id) => clock.alarms.retain(|alarm| alarm.id != id),
             Change::EnableAlarm(id, on) => {
                 if let Some(alarm) = clock.alarms.iter_mut().find(|alarm| alarm.id == id) {
-                    alarm.enabled = on;
-                    alarm.snoozed = None;
+                    alarm.turn(on, now, &self.zone);
                 }
                 clock.checked = Some(now);
             }
             Change::NewTimer(mut timer) => {
-                timer.id = clock.new_id();
-                timer.start(boot);
-                clock.timers.insert(0, timer);
+                timer.id = new_id();
+                clock.start_timer(timer, boot);
             }
             Change::StartPause(id) => {
                 if let Some(timer) = clock.timers.iter_mut().find(|timer| timer.id == id) {
@@ -183,15 +201,94 @@ impl ClockApp {
                 }
             }
             Change::RemoveCity(zone) => clock.cities.retain(|city| *city != zone),
+            Change::StartOver => return,
         }
         self.dirty = true;
     }
 
+    fn start_over(&mut self) {
+        match set_aside(&self.file, &Zoned::now()) {
+            Ok(aside) => tracing::info!("kept the unreadable alarms as {}", aside.display()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!("cannot keep {}: {error}", self.file.display());
+                self.unreadable = Some(tr!(
+                    "The unreadable file could not be kept: {error}",
+                    error = error.to_string()
+                ));
+                return;
+            }
+        }
+        self.unreadable = None;
+        self.clock = Clock::default();
+        self.dirty = true;
+    }
+
+    fn edit<T>(
+        &mut self,
+        cx: &mut Cx<Self>,
+        work: impl FnOnce(&mut intents::State) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        self.dirty |= self.ring_due();
+        self.take_changes(cx);
+        if self.dirty {
+            self.settle(cx);
+        }
+        if let Some(error) = &self.unreadable {
+            return Err(intents::unreadable(error));
+        }
+        let mut state = intents::State {
+            clock: self.clock.clone(),
+            zone: self.zone.clone(),
+            sounding: self.ringing.iter().map(|ringing| ringing.subject).collect(),
+            silenced: Vec::new(),
+        };
+        let given = work(&mut state)?;
+        let changed = state.clock != self.clock;
+        if changed {
+            let contents = state
+                .clock
+                .contents()
+                .map_err(|error| intents::unsaved(&std::io::Error::other(error)))?;
+            self.saver
+                .change_and_wait(move |_| contents.clone())
+                .map_err(|error| intents::unsaved(&error))?;
+            self.clock = state.clock;
+        }
+        let silenced = !state.silenced.is_empty();
+        for subject in state.silenced {
+            self.silence(subject);
+        }
+        if changed || silenced {
+            self.settle(cx);
+        }
+        Ok(given)
+    }
+
+    fn silence(&mut self, subject: Subject) {
+        for ringing in self
+            .ringing
+            .extract_if(.., |ringing| ringing.subject == subject)
+        {
+            if let Some(id) = ringing.id {
+                self.notices.withdraw(id);
+            }
+        }
+        if self.ringing.is_empty() {
+            self.next_ring = None;
+        }
+    }
+
     fn check(&mut self) {
+        self.dirty |= self.clock.keeps_running();
+        self.dirty |= self.ring_due();
+    }
+
+    fn ring_due(&mut self) -> bool {
         let (now, boot) = (Timestamp::now(), boot_now());
         let alarms = self.clock.take_due_alarms(now, &self.zone);
         let timers = self.clock.take_due_timers(boot);
-        self.dirty |= !alarms.is_empty() || !timers.is_empty() || self.clock.keeps_running();
+        let due = !alarms.is_empty() || !timers.is_empty();
         let time = clock_time(&self.formats, &now.to_zoned(self.zone.clone()));
         let rings = alarms
             .into_iter()
@@ -221,6 +318,7 @@ impl ClockApp {
             self.next_ring = Some(Instant::now() + RING_EVERY);
             self.notices.ring(ring);
         }
+        due
     }
 
     fn summary(&self) -> Summary {
@@ -246,7 +344,7 @@ impl ClockApp {
     }
 
     fn settle(&mut self, cx: &mut Cx<Self>) {
-        if std::mem::take(&mut self.dirty) {
+        if std::mem::take(&mut self.dirty) && self.unreadable.is_none() {
             match self.clock.contents() {
                 Ok(contents) => self.saver.change(move |_| contents.clone()),
                 Err(error) => tracing::warn!("cannot save the alarms and timers: {error}"),
@@ -263,12 +361,12 @@ impl ClockApp {
             bus.publish(summary);
             bus.keep_awake(!self.ringing.is_empty());
         }
-        let clock = self.clock.clone();
+        let (clock, unreadable) = (self.clock.clone(), self.unreadable.clone());
         if let Some((window, view)) = self.main.and_then(|main| cx.window(main)) {
-            view.show(&clock);
+            view.show(&clock, unreadable.as_deref());
             window.request_redraw();
         } else if let Some(view) = &mut self.parked {
-            view.show(&clock);
+            view.show(&clock, unreadable.as_deref());
         }
         cx.refresh_menus();
     }
@@ -305,13 +403,8 @@ impl ClockApp {
                 let subject = self.ringing.remove(at).subject;
                 match (subject, action.as_str()) {
                     (Subject::Alarm(alarm), SNOOZE_ACTION) => {
-                        let until = Timestamp::now().checked_add(SNOOZE).ok();
-                        if let Some(alarm) =
-                            self.clock.alarms.iter_mut().find(|shown| shown.id == alarm)
-                        {
-                            alarm.snoozed = until;
-                            self.dirty = true;
-                        }
+                        self.clock.snooze(alarm, Timestamp::now());
+                        self.dirty = true;
                     }
                     (Subject::Timer(timer), REPEAT) => self.apply(Change::StartPause(timer)),
                     (subject, OPEN) => {
@@ -337,7 +430,13 @@ impl Program for ClockApp {
 
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let file = state_file();
-        let clock = Clock::load_through(&file);
+        let (clock, unreadable) = match Clock::read(&file) {
+            Ok(clock) => (clock, None),
+            Err(error) => {
+                tracing::warn!("cannot read {}: {error}", file.display());
+                (Clock::default(), Some(error.to_string()))
+            }
+        };
         let zones = Inbox::new()?;
         follow_zone(zones.outbox());
         let bus = cx
@@ -355,6 +454,8 @@ impl Program for ClockApp {
             parked: Some(parked),
             clock,
             saver: Saver::of(&file),
+            file,
+            unreadable,
             dirty: false,
             zone,
             formats,
@@ -404,11 +505,13 @@ impl Program for ClockApp {
             true => text!("Lap"),
             false => text!("Reset"),
         };
+        let readable = self.unreadable.is_none();
         let view_menu = pages
             .chain([
                 Entry::separator(),
-                entry(toggle, "stopwatch-toggle"),
-                entry(lap, "stopwatch-lap").enabled(running || !stopwatch.banked.is_zero()),
+                entry(toggle, "stopwatch-toggle").enabled(readable),
+                entry(lap, "stopwatch-lap")
+                    .enabled(readable && (running || !stopwatch.banked.is_zero())),
             ])
             .collect();
         Menus {
@@ -421,9 +524,12 @@ impl Program for ClockApp {
                         (text!("Add City…"), "add-city", Page::World),
                     ]
                     .into_iter()
-                    .map(|(message, command, creates)| match creates == page {
-                        true => entry(message, command).shortcut("Ctrl+N"),
-                        false => entry(message, command),
+                    .map(|(message, command, creates)| {
+                        let item = entry(message, command).enabled(readable);
+                        match creates == page {
+                            true => item.shortcut("Ctrl+N"),
+                            false => item,
+                        }
                     })
                     .collect(),
                 ),
@@ -555,7 +661,15 @@ impl Program for ClockApp {
     }
 
     fn runs_in_background() -> bool {
-        Clock::load_through(&state_file()).keeps_running()
+        Clock::load(&state_file()).keeps_running()
+    }
+
+    fn keeps_running(&self) -> bool {
+        self.clock.keeps_running()
+    }
+
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        Some(intents::owner(main_loop))
     }
 }
 

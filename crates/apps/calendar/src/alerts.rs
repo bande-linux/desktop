@@ -55,10 +55,7 @@ pub fn due_between(library: &Library, from: Timestamp, to: Timestamp, zone: &Tim
         };
         let calendar = &library.calendars[found.calendar].info;
         for (index, alarm) in event.alarms.iter().enumerate() {
-            if !["DISPLAY", "AUDIO"]
-                .iter()
-                .any(|action| alarm.action.eq_ignore_ascii_case(action))
-            {
+            if !alarm.is_shown() {
                 continue;
             }
             let at = match &alarm.trigger {

@@ -118,7 +118,7 @@ Search or a menu use it.
 | D8 | `apps`, `windows`, `desktop` |  | `crates/libs/intents-apps`, `crates/platform` | M |
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
 | D10 | `software` |  | `crates/apps/software` | M |
-| D13 | `devices`, `print`, `scanners` |  | `crates/libs/intents-devices`, its part of `crates/apps/settings` | M |
+| D13 | `scanners`, when something calls its rows; `ink` of a printer once the print service reports marker levels |  | `crates/libs/intents-devices`, `crates/services/printd` | S |
 | D15 | `backups.find_version` and `restore`: the backup service lists one file's versions without mounting, and stops a run without ejecting the disk | | `crates/libs/intents-backups`, `crates/services/backup` | S |
 | D17 | `users`, `reports` |  | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
@@ -157,7 +157,7 @@ mail. An agent that reads, shows and changes needs no prompt.
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |
 | 7 | A8; C7 and A5 as decided | |
 
-`crates/apps/settings` is changed by one package at a time: D13, C8, A1b, D17,
+`crates/apps/settings` is changed by one package at a time: C8, A1b, D17,
 D19, A10, A8. `crates/platform`: A9, D8. `crates/libs/content`: A7.
 `crates/shell/quick-settings`: C8. `crates/apps/{mail,calendar,contacts,notes}`: A1b.
 

@@ -100,9 +100,9 @@ impl Window {
         }
     }
 
-    pub fn set_layer_margin(&mut self, top: i32) {
+    pub fn set_layer_margins(&mut self, top: i32, right: i32, bottom: i32, left: i32) {
         if let ShellSurface::Layer(layer) = &self.role {
-            layer.set_margin(top, 0, 0, 0);
+            layer.set_margin(top, right, bottom, left);
             self.stage();
         }
     }

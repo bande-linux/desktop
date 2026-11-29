@@ -2149,6 +2149,7 @@ dependencies = [
  "bande-launcher",
  "bande-log",
  "bande-notifications",
+ "bande-notify",
  "bande-protocols",
  "bande-quick-settings",
  "bande-search",

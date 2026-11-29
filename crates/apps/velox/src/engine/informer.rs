@@ -244,10 +244,12 @@ fn run(
     out: &Updates,
 ) {
     let mut retry = RETRY;
+    let mut patience = RETRY;
     while !stopped.load(Ordering::SeqCst) {
         while recheck.try_recv().is_ok() {}
         match readiness::probe(candidates) {
             Probe::Ready(info) => {
+                patience = RETRY;
                 let engine = Engine::new(&info.socket);
                 if !out.send(Update::Ready(info)) {
                     return;
@@ -265,7 +267,7 @@ fn run(
                     return;
                 }
             }
-            Probe::Blocked(state) => {
+            Probe::Blocked { state, starting } => {
                 let state = match remote {
                     Some((host, failure)) => Readiness::Unreachable {
                         host: host.clone(),
@@ -276,7 +278,21 @@ fn run(
                     },
                     None => state,
                 };
-                if !out.send(Update::Blocked(state)) || recheck.recv().is_err() {
+                if !out.send(Update::Blocked(state)) {
+                    return;
+                }
+                let waited = match starting {
+                    true => {
+                        let waited = recheck.recv_timeout(patience);
+                        patience = (patience * 2).min(LONGEST_RETRY);
+                        waited
+                    }
+                    false => {
+                        patience = RETRY;
+                        recheck.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                    }
+                };
+                if waited == Err(RecvTimeoutError::Disconnected) {
                     return;
                 }
             }

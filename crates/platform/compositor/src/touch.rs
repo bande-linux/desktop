@@ -106,7 +106,7 @@ impl State {
             let rect = self.screen_rect(screen).to_f64();
             location.y >= rect.loc.y + rect.size.h - EDGE_ZONE
         }) && !self.compositor_takes_touch()
-            && !self.is_locked()
+            && !self.guards_input()
             && !self.login_window
     }
 

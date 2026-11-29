@@ -44,7 +44,8 @@ Phrases in Search: "connect {location}".
 `kind` is `folder`, `picture`, `sound`, `video`, `document`, `spreadsheet`, `presentation`,
 `archive` or `other`. `within` is the home folder when it is absent. `find` leaves out what is hidden;
 within a folder outside the home folder `text` matches names only. There is no `replace`; what
-`Register` replaces goes to the Trash. `delete` and `delete_trash` name the count, the size
+`Register` replaces goes to the Trash; given new content for a file Open gave, it writes it beside
+that file and exchanges the two, reaching nothing else in the folder. `delete` and `delete_trash` name the count, the size
 and the oldest and newest in the prompt, and an agent deletes only what it was granted. A move to a
 server that has to be connected first is one plan and one prompt; a password or a new host key is
 asked by Files, of the person. Moves between volumes are jobs, and cancelling leaves each file whole

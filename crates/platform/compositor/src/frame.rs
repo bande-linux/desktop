@@ -114,16 +114,14 @@ fn zone_at(window: &Window, location: Point<f64, Logical>, buttons: WindowButton
     let bar = window.title_bar_height();
     let over_content = window.controls_over_content_height();
     let height = bar.max(over_content);
-    if height == 0 {
-        return None;
-    }
     let rect = window.geometry()?;
     let point = local_point(rect, location);
     let frame = Rect::new(0.0, 0.0, rect.size.w as f32, rect.size.h as f32);
-    if let Some(edge) = resize_band(window, frame, point) {
+    let ours = height > 0 || frame.contains(point);
+    if let Some(edge) = resize_band(window, frame, point).filter(|_| ours) {
         return Some(Zone::Resize(edge));
     }
-    if !frame.contains(point) || point.y >= height as f32 {
+    if height == 0 || !frame.contains(point) || point.y >= height as f32 {
         return None;
     }
     let menu = menu_address(window.surface()).is_some();

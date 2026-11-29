@@ -26,6 +26,7 @@ const IDLE_RENEW: Duration = Duration::from_secs(25 * 60);
 const FIRST_RETRY: Duration = Duration::from_secs(5);
 const LAST_RETRY: Duration = Duration::from_secs(5 * 60);
 const BODY_ROUNDS: usize = 50;
+const SHARING_LOOKED_AT_EVERY: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -205,6 +206,7 @@ impl Worker {
                     idling: Arc::new(AtomicBool::new(false)),
                     retry: FIRST_RETRY,
                     signed_out: false,
+                    sharing_looked_at: None,
                 }
                 .run();
             });
@@ -260,6 +262,7 @@ struct Runner {
     idling: Arc<AtomicBool>,
     retry: Duration,
     signed_out: bool,
+    sharing_looked_at: Option<Instant>,
 }
 
 fn connect(account: &Account, password: &str, network: &Network) -> Result<Session> {
@@ -508,10 +511,21 @@ impl Runner {
                 }
             }
         }
+        let login = self.sharing_login();
         let (session, store) = self.connected()?;
-        sync_folders(session, store, account)?;
+        sync_folders(session, store, account, login.as_deref())?;
         self.emit(Event::Changed(account));
         Ok(())
+    }
+
+    fn sharing_login(&mut self) -> Option<String> {
+        let due = self
+            .sharing_looked_at
+            .is_none_or(|at| at.elapsed() >= SHARING_LOOKED_AT_EVERY);
+        due.then(|| {
+            self.sharing_looked_at = Some(Instant::now());
+            self.account.user.clone()
+        })
     }
 
     fn flush(&mut self) -> Result<Option<Vec<String>>> {
@@ -568,8 +582,9 @@ impl Runner {
         self.status(Status::Syncing);
         self.flush()?;
         let account = self.account.id;
+        let login = self.sharing_login();
         let (session, store) = self.connected()?;
-        sync_folders(session, store, account)?;
+        sync_folders(session, store, account, login.as_deref())?;
         self.emit(Event::Changed(self.account.id));
         let mut mailboxes = self
             .store
@@ -663,7 +678,7 @@ impl Runner {
         } = outgoing;
         let (answering, replaces) = (answering.as_ref(), replaces.as_ref());
         let raw = match draft.sign || draft.encrypt {
-            true => self.secured(draft)?,
+            true => secured(&self.store, self.account.id, draft)?,
             false => build(draft, &jiff::Zoned::now()),
         };
         let recipients = draft.recipients();
@@ -694,56 +709,14 @@ impl Runner {
         Ok(())
     }
 
-    fn secured(&self, draft: &Draft) -> Result<Vec<u8>> {
-        let identity = self.store.identity(self.account.id)?;
-        let keys = Keys {
-            gnupg: GnuPg::default(),
-            trusted: self.store.trusted_certificates()?,
-        };
-        let mut book = Book::default();
-        if draft.encrypt && !identity.smime.is_empty() {
-            book.intermediates = self.store.known_certificates()?;
-            for email in draft.recipients() {
-                let email = email.to_lowercase();
-                let mut certificates = self.store.certificates_of(&email)?;
-                certificates.extend(keys.gnupg.smime_certificates(&format!("<{email}>")));
-                book.certificates.insert(email, certificates);
-            }
-        }
-        secure(draft, &jiff::Zoned::now(), &identity, &keys, &book)
-    }
-
     fn file_sent(
         &mut self,
         raw: &[u8],
         answering: Option<&Original>,
         replaces: Option<&Original>,
     ) -> Result<()> {
-        let sent = self.store.mailbox_with_role(self.account.id, Role::Sent)?;
-        if let Some(sent) = sent {
-            let filed = match message_id(raw) {
-                Some(id) => match self.session()?.holds(&sent.path, &id) {
-                    Err(error) if error.is_connection() => return Err(error),
-                    Err(error) => {
-                        tracing::warn!("cannot look for {id} in {}: {error}", sent.path);
-                        false
-                    }
-                    Ok(filed) => filed,
-                },
-                None => false,
-            };
-            let kept = match filed {
-                true => Ok(()),
-                false => self
-                    .session()?
-                    .append(&sent.path, &[Flag::Seen], raw)
-                    .map(drop),
-            };
-            match kept {
-                Err(error) if error.is_connection() => return Err(error),
-                Err(error) => tracing::warn!("cannot keep a copy in {}: {error}", sent.path),
-                Ok(()) => {}
-            }
+        if let Some(sent) = self.store.mailbox_with_role(self.account.id, Role::Sent)? {
+            file_in(self.session()?, &sent, raw)?;
         }
         if let Some(original) = answering
             && self.still(original)?
@@ -762,7 +735,55 @@ impl Runner {
     }
 }
 
-fn message_id(raw: &[u8]) -> Option<String> {
+/// The message signed or encrypted as the draft asks, with the keys of the account.
+pub fn secured(store: &Store, account: AccountId, draft: &Draft) -> Result<Vec<u8>> {
+    let identity = store.identity(account)?;
+    let keys = Keys {
+        gnupg: GnuPg::default(),
+        trusted: store.trusted_certificates()?,
+    };
+    let mut book = Book::default();
+    if draft.encrypt && !identity.smime.is_empty() {
+        book.intermediates = store.known_certificates()?;
+        for email in draft.recipients() {
+            let email = email.to_lowercase();
+            let mut certificates = store.certificates_of(&email)?;
+            certificates.extend(keys.gnupg.smime_certificates(&format!("<{email}>")));
+            book.certificates.insert(email, certificates);
+        }
+    }
+    secure(draft, &jiff::Zoned::now(), &identity, &keys, &book)
+}
+
+/// Keeps a copy of a sent message in `sent`, unless the server already filed one; only a broken
+/// connection is an error.
+pub fn file_in(session: &mut Session, sent: &Mailbox, raw: &[u8]) -> Result<()> {
+    let filed = match message_id(raw) {
+        Some(id) => match session.holds(&sent.path, &id) {
+            Err(error) if error.is_connection() => return Err(error),
+            Err(error) => {
+                tracing::warn!("cannot look for {id} in {}: {error}", sent.path);
+                false
+            }
+            Ok(filed) => filed,
+        },
+        None => false,
+    };
+    let kept = match filed {
+        true => Ok(()),
+        false => session.append(&sent.path, &[Flag::Seen], raw).map(drop),
+    };
+    match kept {
+        Err(error) if error.is_connection() => Err(error),
+        Err(error) => {
+            tracing::warn!("cannot keep a copy in {}: {error}", sent.path);
+            Ok(())
+        }
+        Ok(()) => Ok(()),
+    }
+}
+
+pub fn message_id(raw: &[u8]) -> Option<String> {
     use mailparse::MailHeaderMap;
     let (headers, _) = mailparse::parse_headers(raw).ok()?;
     headers

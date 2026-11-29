@@ -7,7 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use bande_xdg::{percent_decode, percent_encode};
+use bande_xdg::{percent_decode, percent_encode, rename_new};
 use jiff::civil::DateTime;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{
@@ -15,8 +15,6 @@ use rustix::fs::{
     statat, statx, unlinkat,
 };
 use rustix::io::Errno;
-
-use crate::ops::rename_new;
 
 const INFO_SUFFIX: &str = ".trashinfo";
 const INFO_HEADER: &str = "[Trash Info]";

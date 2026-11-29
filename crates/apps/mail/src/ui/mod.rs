@@ -1,6 +1,6 @@
 mod access;
 mod compose_view;
-mod format;
+pub(crate) mod format;
 mod message_view;
 mod paint;
 mod reader;

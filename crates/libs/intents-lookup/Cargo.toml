@@ -1,0 +1,19 @@
+[package]
+name = "bande-intents-lookup"
+description = "The calculator and dictionary domains of Bande Intents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bande-bus.workspace = true
+bande-dict.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
+bande-search.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

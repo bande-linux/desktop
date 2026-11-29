@@ -231,6 +231,12 @@ pub trait Program: Sized + 'static {
         false
     }
 
+    /// Whether the running program still has something to do in the background, from what it
+    /// holds rather than what it last saved.
+    fn keeps_running(&self) -> bool {
+        Self::runs_in_background()
+    }
+
     /// The intents it serves on its app id: `Owner::new(INFO.id, "/usr/bin/<package>")` with its
     /// domains. They are served from the program's start, also when `--intents` started it without
     /// a window and [`Program::start`] has not run; `main_loop` reaches the program once it has.

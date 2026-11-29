@@ -480,6 +480,29 @@ impl Session {
             .unwrap_or_default())
     }
 
+    /// Whether others can read the mailbox at `path`: it is outside the personal namespace of
+    /// `namespaces` (all of them when the server has none to give), or its access list names
+    /// someone else.
+    pub fn others_read(
+        &mut self,
+        namespaces: Option<&Namespaces>,
+        path: &str,
+        login: &str,
+    ) -> Result<bool> {
+        Ok(
+            namespaces.is_none_or(|namespaces| !namespaces.is_personal(path))
+                || self.is_shared(path, login)?,
+        )
+    }
+
+    /// The namespaces, or none when the server refuses to tell.
+    pub fn known_namespaces(&mut self) -> Result<Option<Namespaces>> {
+        match self.namespaces() {
+            Err(Error::Refused(_) | Error::Protocol(_)) => Ok(None),
+            namespaces => Ok(Some(namespaces?)),
+        }
+    }
+
     /// Whether the server's access list (RFC 4314) names anyone but the user, known exactly by
     /// `login`, or is not for the user to see, so that the mailbox is someone else's; a server without
     /// lists shares nothing. A command that fails leaves the next one to tell a broken connection.

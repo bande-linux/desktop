@@ -198,6 +198,43 @@ fn an_archive_is_made_and_expanded_into_one_folder_without_what_could_run() {
     assert_eq!(names(&home), ["Old", "report.txt", "tools.tar.gz"]);
 }
 
+const PIXEL: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x0d\x49\x44\x41\x54\x78\xda\x63\x64\x60\xf8\x5f\x0f\x00\x02\x87\x01\x80\xeb\x47\xba\x92\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+#[test]
+fn a_document_and_a_photo_are_read_in_the_confined_reader() {
+    let person = Person::new();
+    let home = person.home();
+    fs::write(
+        home.join("plan.md"),
+        "# Plan\n\nThree words here.\n\n## Later\n\nTwo more.\n",
+    )
+    .unwrap();
+    fs::write(home.join("dot.png"), PIXEL).unwrap();
+    let owned = Owned::start(person.program());
+
+    let plan = token(&owned, "plan");
+    let told = bande(
+        &owned,
+        &format!("documents get {plan} --properties words --properties outline --properties text"),
+    )
+    .unwrap();
+    assert!(told.contains("outline: - Plan\n  - Later"), "{told}");
+    assert!(told.contains("Three words here."), "{told}");
+    assert!(told.contains("words: 7"), "{told}");
+    let dot = token(&owned, "dot");
+    let told = bande(
+        &owned,
+        &format!("photos get {dot} --properties width --properties height"),
+    )
+    .unwrap();
+    assert!(
+        told.contains("height: 1") && told.contains("width: 1"),
+        "{told}"
+    );
+    let refused = bande(&owned, &format!("photos get {plan}")).unwrap_err();
+    assert!(refused.contains("not a photo"), "{refused}");
+}
+
 #[test]
 fn the_owner_stands_what_every_owner_must() {
     let person = Person::new();

@@ -1,0 +1,19 @@
+[package]
+name = "bande-intents-network"
+description = "The network domain of Bande Intents: NetworkManager's connections and the Wi-Fi networks nearby"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bande-bus.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
+bande-network.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

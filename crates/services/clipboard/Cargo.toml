@@ -9,14 +9,23 @@ repository.workspace = true
 
 [dependencies]
 blocking.workspace = true
+jiff.workspace = true
 bande-bus.workspace = true
+bande-intents.workspace = true
+bande-l10n.workspace = true
 rustix.workspace = true
 tracing.workspace = true
 bande-log.workspace = true
+bande-notify.workspace = true
 bande-xdg.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 zbus.workspace = true
+
+[dev-dependencies]
+bande-cli.workspace = true
+bande-test-bus.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

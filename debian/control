@@ -165,6 +165,7 @@ Build-Depends: debhelper-compat (= 14),
  librust-rustix-1+pty-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+rand-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+stdio-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
+ librust-rustix-1+system-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+thread-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustix-1+time-dev (>= 1.1.5-~~) <!pkg.bande.vendor>,
  librust-rustls-0.23-dev (>= 0.23.46-~~) <!pkg.bande.vendor>,
@@ -425,10 +426,37 @@ Depends: ${shlibs:Depends},
  default-dbus-session-bus | dbus-session-bus,
  init-system-helpers (>= 1.66),
  ${misc:Depends}
+Recommends: bande-power,
+ default-logind | logind,
+ network-manager
+Suggests: bande-lookup,
+ upower
 Description: Bande system operations for Search, the command line and scripts
  Offers the operations of the system that no application owns to other
  programs of the same person, on org.bande.Intents.System on the session
  bus. Started by D-Bus activation, and ends when it is idle.
+
+Package: bande-agent
+Architecture: any
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Section: misc
+Depends: ${shlibs:Depends},
+ default-dbus-session-bus | dbus-session-bus,
+ init-system-helpers (>= 1.66),
+ systemd,
+ ${misc:Depends}
+Suggests: bande-terminal
+Description: Bande broker for the agents the person adds
+ Lets programs the person adds in Settings, under Agents, use what the
+ installed applications offer to other programs, as far as the person
+ permits, and logs what they did and asked for so it can be undone.
+ Started by D-Bus activation and ends when it is idle; installing it
+ starts nothing and adds no agent.
+ .
+ Agent programs connect through bande-mcp, a Model Context Protocol
+ server on standard input and output, or through the command line with
+ the Agent Skill in /usr/share/bande/skills/bande-desktop.
 
 Package: bande-power
 Architecture: any
@@ -613,9 +641,10 @@ Description: Bande search index: file contents, mail, calendar and contacts
  and answers searches from Search and Files. Runs in the background at
  idle priority and is woken only by changes.
  .
- Also offers finding, moving, renaming, trashing and archiving files to
- other programs of the same person, on org.bande.Intents.Files on the session
- bus. Started by D-Bus activation, and ends when it is idle.
+ Also offers finding, moving, renaming, trashing and archiving files, and
+ finding photos and reading documents, to other programs of the same person,
+ on org.bande.Intents.Files on the session bus. Started by D-Bus activation,
+ and ends when it is idle.
 
 Package: bande-automount
 Architecture: any
@@ -1386,6 +1415,7 @@ Recommends: bande-greeter (>= ${source:Version}),
  pipewire-pulse,
  libspa-0.2-bluetooth,
  bande-plymouth-theme (>= ${source:Version})
+Suggests: bande-agent (>= ${source:Version})
 Description: Bande desktop environment
  Bande is a Wayland desktop with its own compositor, shell, session
  services, login window and applications.

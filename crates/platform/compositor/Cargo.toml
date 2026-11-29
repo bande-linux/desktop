@@ -29,6 +29,7 @@ bande-sound.workspace = true
 bande-graphics.workspace = true
 resvg.workspace = true
 bande-inbox.workspace = true
+bande-intents.workspace = true
 bande-keyboard.workspace = true
 bande-l10n.workspace = true
 bande-log.workspace = true

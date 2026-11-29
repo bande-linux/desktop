@@ -15,7 +15,7 @@ use bande_watch::{Changes, FolderWatch};
 
 use crate::background::{Background, Child, Edit, Job, Offered, Reply, admitted, inspect};
 use crate::bus;
-use crate::store::{self, Entry, Hit, Store};
+use crate::store::{self, Entry, Hit, PhotoQuery, Store};
 
 const SETTLE: Duration = Duration::from_millis(300);
 const FIRST_SAVE: Duration = Duration::from_secs(2);
@@ -34,6 +34,12 @@ pub enum Message {
         within: String,
         limit: usize,
         reply: Sender<Vec<Found>>,
+    },
+    FindPhotos {
+        query: PhotoQuery,
+        within: String,
+        limit: usize,
+        reply: Sender<Vec<(String, i64)>>,
     },
     Offer {
         domain: String,
@@ -228,6 +234,14 @@ impl Service {
                 reply,
             } => {
                 let _ = reply.send(self.find(&text, &within, limit));
+            }
+            Message::FindPhotos {
+                query,
+                within,
+                limit,
+                reply,
+            } => {
+                let _ = reply.send(self.find_photos(&query, &within, limit));
             }
             Message::Offer {
                 domain,
@@ -804,6 +818,26 @@ impl Service {
             }
         }
         Some((within, allowed))
+    }
+
+    fn find_photos(&self, query: &PhotoQuery, within: &str, limit: usize) -> Vec<(String, i64)> {
+        let scope = self.scope(within);
+        let allowed = scope.as_ref().map(|(_, allowed)| allowed.as_slice());
+        self.store
+            .photos(query, limit, allowed)
+            .inspect_err(|error| tracing::warn!("cannot search the index: {error}"))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&(id, _)| self.tree.stamp(id).is_some() && !self.tree.is_folder(id))
+            .map(|(id, taken)| {
+                let path = self
+                    .tree
+                    .path(&self.home, id)
+                    .to_string_lossy()
+                    .into_owned();
+                (path, taken.unwrap_or(i64::MIN))
+            })
+            .collect()
     }
 
     fn find(&mut self, text: &str, within: &str, limit: usize) -> Vec<Found> {

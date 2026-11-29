@@ -118,6 +118,9 @@ msgstr "Säkerhetskopia"
 msgid "Activity"
 msgstr "Historik"
 
+msgid "Agents"
+msgstr "Agenter"
+
 msgid "Join networks and see how you are connected"
 msgstr "Anslut till nätverk och se hur du är ansluten"
 
@@ -217,6 +220,9 @@ msgstr "Krypterade versioner varje timme på en extern skiva"
 msgid "What was changed for you, and undoing it"
 msgstr "Vad som har ändrats åt dig, och hur du ångrar det"
 
+msgid "Programs you let use your apps, and what each may do"
+msgstr "Program som du låter använda dina appar, och vad vart och ett får göra"
+
 msgid "wireless, wlan, internet, network"
 msgstr "trådlöst, wlan, internet, nätverk"
 
@@ -315,6 +321,9 @@ msgstr "återställ, versioner, extern skiva, historik, återskapa"
 
 msgid "undo, history, changes, receipts, what happened, log"
 msgstr "ångra, historik, ändringar, kvitton, vad hände, logg"
+
+msgid "agent, assistant, permissions, stop"
+msgstr "agent, assistent, behörigheter, stoppa"
 
 msgid "When available"
 msgstr "När de finns"
@@ -1358,6 +1367,9 @@ msgstr "fjärrinloggning, ssh, säkerhet, inloggningssida, captive portal, anslu
 
 msgid "undo, undo changes, history, take back"
 msgstr "ångra, ångra ändringar, historik, ta tillbaka"
+
+msgid "agent, add agent, permissions, stop"
+msgstr "agent, lägg till agent, behörigheter, stoppa"
 
 msgid "install updates, check for updates, check now, security updates, upgrade, packages, firmware, restart"
 msgstr "installera uppdateringar, sök efter uppdateringar, sök nu, säkerhetsuppdateringar, uppgradera, paket, fast programvara, starta om"

@@ -19,7 +19,8 @@ pub fn is_partial(name: &str) -> bool {
     name.starts_with(PREFIX)
 }
 
-pub(crate) fn partial_path(folder: &Path) -> PathBuf {
+/// A name in `folder` for something not whole yet, which listings leave out.
+pub fn partial_path(folder: &Path) -> PathBuf {
     let process = std::process::id();
     loop {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);

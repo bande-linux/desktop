@@ -48,6 +48,7 @@ pub struct Notifications {
     region: Option<Option<Vec<Rect>>>,
     keyboard: Option<bool>,
     hide_pending: bool,
+    margins: (u32, u32),
     next_refresh: Option<Instant>,
 }
 
@@ -140,16 +141,12 @@ impl Notifications {
         let now = Instant::now();
         let visible = self.screen.visible(now) || self.screen.animating(now);
         if visible && !window.is_visible() {
+            self.place(window, (0, 0));
             report("show the notifications", window.show());
             self.region = None;
             self.keyboard = None;
         }
         self.hide_pending = !visible && window.is_visible();
-        let region = self.screen.input_region();
-        if self.region.as_ref() != Some(&region) {
-            window.set_input_region(region.as_deref());
-            self.region = Some(region);
-        }
         let keyboard = self.screen.wants_keyboard();
         if self.keyboard != Some(keyboard) {
             let focus = if keyboard {
@@ -166,6 +163,22 @@ impl Notifications {
             .then(|| self.screen.next_age_change(now))
             .flatten();
         window.request_redraw();
+    }
+
+    fn follow_display(&mut self, window: &Window) {
+        let (width, height) = window.size();
+        let (left, right) = self.margins;
+        self.screen.set_size(width + left + right, height);
+    }
+
+    fn place(&mut self, window: &mut Window, margins: (u32, u32)) {
+        if margins == self.margins {
+            return;
+        }
+        let side = |margin: u32| i32::try_from(margin).unwrap_or(i32::MAX);
+        window.set_layer_margins(0, side(margins.1), 0, side(margins.0));
+        self.margins = margins;
+        self.screen.set_margins(margins);
     }
 
     fn carry_out(&mut self, window: &mut Window) {
@@ -204,11 +217,16 @@ impl Notifications {
 impl App for Notifications {
     fn scene(&mut self, window: &mut Window) -> Scene {
         let now = Instant::now();
-        let (width, height) = window.size();
-        self.screen.set_size(width, height);
+        self.follow_display(window);
         self.screen.settle(now);
         if !self.screen.visible(now) && !self.screen.animating(now) {
             self.hide_pending = true;
+        }
+        self.place(window, self.screen.surface_margins(now));
+        let region = self.screen.input_region();
+        if self.region.as_ref() != Some(&region) {
+            window.set_input_region(region.as_deref());
+            self.region = Some(region);
         }
         let backdrop = self.screen.backdrop(now);
         if backdrop.is_some() {
@@ -427,6 +445,7 @@ impl Notifications {
             region: None,
             keyboard: None,
             hide_pending: false,
+            margins: (0, 0),
             next_refresh: None,
         })
     }

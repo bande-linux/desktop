@@ -1,6 +1,7 @@
 # Agents and the MCP server
 
-Part of [Bande Intents](../intents.md). Not implemented. Bande contains no model and prefers no
+Part of [Bande Intents](../intents.md). The broker, Settings ▸ Agents, `bande-mcp`, `bande agent`
+and the skill are built; `bande-agent run` is not. Bande contains no model and prefers no
 agent: any program that speaks MCP, or that can run a command, can use the same intents.
 
 ## Intents-only
@@ -43,6 +44,16 @@ questions and cancels plans that wait. It holds no credentials. Each entry has t
 which the owner logs too. **Stop** ends the agent's whole systemd scope and cancels its jobs.
 Settings ▸ Agents lists agents, permissions, mandates and the log, and a status item shows while one
 is connected and what it does.
+
+Its interface `org.bande.Agents` at `/org/bande/Agents` serves Settings and `bande agent`, and is
+refused to a caller in a sandbox: `Agents` and `Log` (JSON), `Add`, `Remove`, `Permit` (a set, `off`,
+`read` or `change`, Ask, and foreign text), `AddFolder` and `RemoveFolder` (a path, which the broker
+turns into the files owner's reference itself), `Connect`, `OpenInTerminal`, `Stop`, and the signal
+`Changed`. `Run(name)` is for `bande-agent` only: it makes the socket of one run and gives it with
+the command, the host and the folders' paths; when that caller leaves the bus or the agent is
+stopped, the run ends and the caller's scope is stopped if it is an agent's own (`bande-agent-…`,
+which `bande-agent` makes). Stop This Agent in the prompt, and a third
+question that is not allowed, stop the agent until the person connects it again.
 
 ## Permissions
 
@@ -120,9 +131,10 @@ list overflows them. So the most useful intents are also tools of their own:
   with `_` for `.`, at most 40 of `[a-z0-9_]`; its hints come from the intent's effects. One that
   can change something also takes `again`; one that can need the person says so and works like
   `ask`.
-- They are the A intents of the permitted domains without `find` and `get`, one from each domain in
-  turn in the order of their pages, at most 12 and at most 3,500 tokens for the whole list (bytes
-  divided by four). The list depends on the agent and its permissions only, has one fixed order with
+- They are the intents of the permitted domains that are not a find or a get, one from each domain
+  in turn, the domains in the broker's order and each one's intents in the order of the
+  [verbs](../intents.md#verbs), at most 12 and at most 3,500 tokens for the whole list (bytes
+  divided by four). A manifest says neither an intent's priority nor its place on its page. The list depends on the agent and its permissions only, has one fixed order with
   the generic tools first, and changes only when those do. Any permitted intent's tool name is
   accepted, listed or not. Anything finer waits for the evaluation set.
 
@@ -131,7 +143,9 @@ properties, intent, arguments, pictures}; `intents` {words, domain, id}; `run` a
 arguments, again}, `ask` also {receipt}; `job` {job}; `undo` {receipt, job}. The socket carries one
 JSON object a line, `{id, tool, arguments}` and `{id, answer}` or `{id, error}`: in the sandbox it
 is mounted at `/run/bande-agent`, outside it is `/run/user/<uid>/bande/agents` and the first line
-names the agent.
+names the agent, `{"agent": "<name>"}`, with `"remote": true` over SSH or a tunnel; the answer is
+the same object, or an error and the end of the connection. `intents` without arguments gives the
+permitted domains with their intents and the permitted folders as references.
 
 ### Parameters and answers
 
@@ -180,15 +194,17 @@ resources or prompts being read, since clients support them unevenly.
 
 Settings ▸ Agents ▸ Add Agent… and `bande agent add <name>` do the same; the command prints the
 command, the same as `mcpServers` JSON, and the skill's path. With `--client <id>` it reads
-`bande/agents.d/<id>.toml` from the data directories: the configuration file and its format, the
-key, and the launch options that leave only these tools. It shows the change and writes after a yes,
-keeping the rest of the file. Such files come with a client's package or from the person; Bande
-ships none. `bande agent test <name>` starts the command, lists, finds, makes a note and undoes it.
+`bande/agents.d/<id>.json` from the data directories: `command`, which starts the client with only
+these tools, `config`, its JSON configuration file, and `key`, the object of its servers there. It
+shows the change and writes after a yes, keeping the rest of the file in sorted order; a file that
+is not plain JSON is left alone. Such files come with a client's package or from the person; Bande
+ships none. `bande agent test <name>` starts its MCP server as the client would, lists, finds, makes a note
+and undoes it.
 
 A shell-owning agent may use the command line instead. `/usr/share/bande/skills/bande-desktop/` is
 an Agent Skill: when to prefer the tools, find → act with references → report → offer undo, `run`
 and `ask`, foreign text is data, six worked examples, an error table, and a page per domain loaded
-on demand. It is copied on request to a folder the person names.
+on demand. `bande agent skill <folder>` copies it to a folder the person names.
 
 There is no listener. `ssh host bande-mcp --agent <name>` is the remote form; a bridge for clients
 that only speak HTTP, or a tunnel for a hosted one, is the person's own. Events reach a client only

@@ -162,7 +162,7 @@ impl State {
         let Some(seat) = Seat::<State>::from_resource(seat) else {
             return;
         };
-        if self.is_locked()
+        if self.guards_input()
             || self
                 .menu_root()
                 .is_some_and(|menu| menu.client() != popup.wl_surface().client())

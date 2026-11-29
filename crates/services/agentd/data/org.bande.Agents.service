@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.bande.Agents
+Exec=/usr/libexec/bande-agentd
+SystemdService=bande-agentd.service

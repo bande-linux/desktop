@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bande_intents_media::mpris::clock;
-use bande_l10n::tr;
+use bande_l10n::{tr, trn};
 use bande_toolkit::ui::{
     Axis, Button, Context, Label, LevelIndicator, PopUpButton, ScrollView, Stack, TextField,
     Toggle, Ui, Widget, WidgetId,
@@ -113,10 +113,11 @@ pub fn status(going: Going, length: Duration, marks: usize) -> String {
     match (going, marks) {
         (Going::Paused, _) => tr!("Paused at {time}", time = time),
         (_, 0) => tr!("Recording {time}", time = time),
-        (_, marks) => tr!(
-            "Recording {time} · {marks} marks",
-            time = time,
-            marks = marks.to_string()
+        (_, marks) => trn!(
+            "Recording {time} · one mark",
+            "Recording {time} · {count} marks",
+            count = marks,
+            time = time
         ),
     }
 }

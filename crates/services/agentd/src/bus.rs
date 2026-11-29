@@ -126,7 +126,7 @@ impl Agents {
         self.work(&header, move |broker, _| {
             let agent = broker.agent(&name)?;
             broker.stop(&name);
-            start::wait_until_ended(&broker.session, &agent.token);
+            start::wait_until_ended(&broker.session, &agent)?;
             home::forget(&agent.token)?;
             locked(&broker.agents).remove(&name)?;
             broker.restart(&name);

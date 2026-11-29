@@ -42,8 +42,8 @@ loopback, where `bande-agent` itself, the first process inside, listens on the p
 connection out through a socket to the proxy outside, which connects to the host and nowhere else;
 it holds the capability to listen on a low port only until it has. The private home is
 `$XDG_DATA_HOME/bande/agent-homes/<token>`, named after the agent's token so that one added later
-under the same name never shares it. `Remove` waits, at most ten seconds, for the agent's scopes to
-end and then deletes it, a link in its place removed and not followed. Standard input and output
+under the same name never shares it. `Remove` waits, at most ten seconds, for the agent's scopes (Connect and
+Open in Terminal each start one) to end, refuses to go on while one runs, and then deletes it, a link in its place removed and not followed. Standard input and output
 that are not a terminal are passed as given, so a client can talk to the program over them.
 
 ## Broker

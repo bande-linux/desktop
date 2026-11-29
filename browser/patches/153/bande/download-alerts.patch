@@ -1,11 +1,11 @@
 Description: Say through a desktop notification when a download finishes while no browser window has the focus
 Author: Mikael Hug <mikaelhug@gmail.com>
 Forwarded: not-needed
-Last-Update: 2026-11-28
+Last-Update: 2026-11-29
 
 --- /dev/null
 +++ b/browser/components/downloads/DownloadAlerts.sys.mjs
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,60 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -35,7 +35,7 @@ Last-Update: 2026-11-28
 +  onDownloadChanged(download) {
 +    const before = this._succeeded.get(download);
 +    this._succeeded.set(download, download.succeeded);
-+    if (before || !download.succeeded || this._browserFocused()) {
++    if (before || !download.succeeded || Services.focus.activeWindow) {
 +      return;
 +    }
 +    const isPrivate = download.source.isPrivate;
@@ -64,14 +64,6 @@ Last-Update: 2026-11-28
 +          download.showContainingDirectory().catch(console.error);
 +        }
 +      });
-+  },
-+
-+  _browserFocused() {
-+    return (
-+      Services.focus.activeWindow?.document.documentElement.getAttribute(
-+        "windowtype"
-+      ) == "navigator:browser"
-+    );
 +  },
 +};
 --- a/browser/components/downloads/moz.build

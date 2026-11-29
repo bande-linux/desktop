@@ -233,6 +233,25 @@ fn a_maximized_window_leaving_full_screen_stays_clear_of_the_bar_that_returns() 
 }
 
 #[test]
+fn a_tiled_window_leaving_full_screen_returns_to_its_tile_clear_of_the_bar() {
+    let mut desktop = Desktop::new((1200, 900), 1.0, Anchor::Bottom, config(true, 8));
+    let tiled = desktop.place(KEY_LEFT);
+    desktop.front.make_full_screen(&mut desktop.server, 0);
+    assert_eq!(desktop.front_frame(), (0, 0, 1200, 900));
+    desktop
+        .shell
+        .set_bar_zone(&mut desktop.server, &desktop.bar, 0);
+    desktop.settle();
+
+    desktop.front.leave_full_screen(&mut desktop.server, 0);
+    desktop
+        .shell
+        .set_bar_zone(&mut desktop.server, &desktop.bar, THICKNESS + 16);
+    assert_eq!(desktop.front_frame(), tiled);
+    assert_eq!(desktop.tile(FRONT), tiled);
+}
+
+#[test]
 fn a_window_made_full_screen_while_still_shrinking_comes_back_where_it_was() {
     let mut desktop = Desktop::new((1200, 900), 1.0, Anchor::Left, config(true, 8));
     let floating = desktop.frame(FRONT);

@@ -34,6 +34,7 @@ pub struct Window {
     pub(crate) motion: Option<Motion>,
     pub(crate) drawn: Option<Drawn>,
     pub(crate) tile: Option<(Tile, Rectangle<i32, Logical>)>,
+    tile_before_full_screen: Option<Tile>,
     pub(crate) workspace: u64,
     pub(crate) recalled: Option<Point<i32, Logical>>,
     pub(crate) tag: String,
@@ -122,6 +123,7 @@ impl Window {
             motion: None,
             drawn: None,
             tile: None,
+            tile_before_full_screen: None,
             workspace,
             recalled: None,
             membership: None,
@@ -665,7 +667,9 @@ impl State {
         {
             let output = self.screen_rect(self.screen_of(&self.windows[index]));
             let (_, was_maximized) = self.windows[index].placed_states();
+            let tile = self.windows[index].tile.map(|(tile, _)| tile);
             self.place(index, xdg_toplevel::State::Fullscreen, Some(output));
+            self.windows[index].tile_before_full_screen = tile;
             self.windows[index].resize = None;
             if was_maximized {
                 self.windows[index].toplevel.with_pending_state(|pending| {
@@ -684,13 +688,17 @@ impl State {
             return;
         };
         let (full_screen, stays_maximized) = self.windows[index].placed_states();
+        let tile = self.windows[index].tile_before_full_screen.take();
+        let screen = self.screen_of(&self.windows[index]);
+        let area = match self.screens[screen].fitted_to {
+            beside_the_bar if !beside_the_bar.is_empty() => beside_the_bar,
+            _ => self.placement_area(screen),
+        };
         if full_screen && stays_maximized {
-            let screen = self.screen_of(&self.windows[index]);
-            let area = match self.screens[screen].fitted_to {
-                beside_the_bar if !beside_the_bar.is_empty() => beside_the_bar,
-                _ => self.placement_area(screen),
-            };
             self.place(index, xdg_toplevel::State::Maximized, Some(area));
+        } else if let Some(tile) = tile.filter(|_| full_screen) {
+            let target = tile.rect(area, self.window_gap(screen));
+            self.tile_window_into(index, tile, target, Spring::STANDARD);
         } else if full_screen {
             self.place(index, xdg_toplevel::State::Fullscreen, None);
         } else {

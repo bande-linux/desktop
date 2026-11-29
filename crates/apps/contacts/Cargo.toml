@@ -16,6 +16,7 @@ bande-app-menu.workspace = true
 bande-content-lines.workspace = true
 bande-datetime.workspace = true
 bande-dav.workspace = true
+bande-dav-sheet.workspace = true
 bande-fs.workspace = true
 bande-discovery.workspace = true
 bande-inbox.workspace = true
@@ -31,7 +32,6 @@ jiff.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 tracing.workspace = true
 zbus.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 bande-cli.workspace = true

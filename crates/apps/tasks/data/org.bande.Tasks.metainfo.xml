@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.bande.Tasks</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Tasks</name>
+  <summary>Keep lists of what to do, on this computer and on CalDAV servers</summary>
+  <summary xml:lang="sv">Håll listor över vad du ska göra, på datorn och på CalDAV-servrar</summary>
+  <description>
+    <p>Lists of tasks on this computer and on CalDAV servers, kept offline and in sync: due dates and times, repeats, alerts, priorities, notes, links and subtasks, with Today, Scheduled and search, and the tasks put in the order you choose. Other CalDAV clients see the same lists, and an edit made in two places at once is kept as two tasks.</p>
+  </description>
+  <developer id="org.bande">
+    <name>Bande</name>
+  </developer>
+  <launchable type="desktop-id">org.bande.Tasks.desktop</launchable>
+  <url type="homepage">https://github.com/bande-linux/desktop</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -5,6 +5,7 @@ use bande_address_book::store::Book;
 use bande_address_book::sync::{Outcome, sync_book};
 use bande_dav::offer::{self, Answer, Offer};
 use bande_dav::{Client, Credentials, Error, FoundAddressBooks, Service};
+use bande_dav_sheet::Lookup;
 use bande_discovery::Resolver;
 use bande_keyring::Passwords;
 
@@ -13,15 +14,7 @@ const KEYRING: &str = "org.bande.Contacts";
 #[derive(Debug)]
 pub enum Job {
     Sync(Vec<(String, String, Book)>),
-    Find {
-        setup: u64,
-        address: String,
-    },
-    SignIn {
-        setup: u64,
-        server: String,
-        credentials: Credentials,
-    },
+    Look(Lookup),
     SetPassword {
         account: String,
         user: String,
@@ -89,15 +82,15 @@ fn run(job: Job, passwords: &mut Passwords, reply: &dyn Fn(Reply)) {
             }
             reply(Reply::Finished);
         }
-        Job::Find { setup, address } => reply(Reply::Found {
+        Job::Look(Lookup::Find { setup, address }) => reply(Reply::Found {
             setup,
             server: Client::find(Service::CardDav, &address, &Resolver::system()),
         }),
-        Job::SignIn {
+        Job::Look(Lookup::SignIn {
             setup,
             server,
             credentials,
-        } => reply(Reply::Signed {
+        }) => reply(Reply::Signed {
             setup,
             result: Client::new(Service::CardDav, Some(&credentials))
                 .discover_address_books(&server),
@@ -158,7 +151,7 @@ impl Worker {
     /// Runs `job`: a lookup or sign-in of the account sheet on a thread of its own, so a long
     /// sync never holds it up; everything else in order on the sync thread.
     pub fn send(&self, job: Job) {
-        if matches!(job, Job::Find { .. } | Job::SignIn { .. }) {
+        if matches!(job, Job::Look(_)) {
             let deliver = Arc::clone(&self.deliver);
             let spawned = std::thread::Builder::new()
                 .name("account-setup".to_owned())

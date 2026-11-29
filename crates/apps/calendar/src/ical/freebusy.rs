@@ -2,9 +2,8 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
 use super::event::PRODUCT;
-use super::tz::Zones;
-use super::value::{Duration, Moment};
 use bande_content_lines::{self as lines, Component, Property};
+use bande_icalendar::{Duration, Moment, Zones};
 
 pub type Period = (Timestamp, Timestamp);
 

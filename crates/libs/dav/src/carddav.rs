@@ -25,7 +25,7 @@ impl Client {
     /// (RFC 6352) → the address books there.
     pub fn discover_address_books(&self, server: &str) -> Result<FoundAddressBooks, Error> {
         self.discover_with(server, |url| {
-            let (principal, home) = self.principal_and_home(
+            let (principal, home, _) = self.principal_and_home(
                 url,
                 (CARDDAV, "addressbook-home-set", "card:addressbook-home-set"),
             )?;

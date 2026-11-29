@@ -1,0 +1,8 @@
+debian/build/bin/bande-tasks usr/bin/
+crates/apps/tasks/data/org.bande.Tasks.desktop usr/share/applications/
+crates/apps/tasks/data/org.bande.TasksAgent.desktop etc/xdg/autostart/
+crates/apps/tasks/data/org.bande.Tasks.service usr/share/dbus-1/services/
+debian/build/intents/bande-tasks/* usr/share/bande/intents/
+debian/build/metainfo/org.bande.Tasks.metainfo.xml usr/share/metainfo/
+crates/apps/tasks/data/org.bande.Tasks.svg usr/share/icons/hicolor/scalable/apps/
+debian/build/l10n/development/bande-tasks/* usr/share/bande/l10n/bande-tasks/

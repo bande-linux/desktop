@@ -133,7 +133,7 @@ Each has a [plan of its own](README.md). The app serves its domain from the firs
 | Id | App | Domain | Needs | Owns | Size |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A1b | [Shared accounts](apps/contacts.md) | | | `crates/libs/accounts`, `crates/libs/mail-core`, `crates/apps/{mail,notes,calendar,contacts,tasks}`, its pane in `crates/apps/settings` | L |
-| A2 | [Tasks](apps/tasks.md) | `tasks` |  | `crates/apps/tasks`, `crates/libs/{dav,content-lines}` | M |
+| A2 | [Tasks](apps/tasks.md) | `tasks` |  | `crates/apps/tasks`, `crates/libs/{dav,content-lines,icalendar,dav-sheet}` | M |
 | A3 | [Photos](apps/photos.md) | `photos` |  | `crates/apps/photos` | L |
 | A5 | [Camera](apps/camera.md) | `camera` | a computer with a camera | `crates/apps/camera` | M |
 | A7 | [PDF editing in Viewer](apps/pdf-editing.md) | part of `documents` |  | `crates/apps/viewer`, `crates/toolkit/pdf`, `crates/libs/content` | L |

@@ -1,0 +1,434 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Tasks"
+msgstr "Uppgifter"
+
+msgid "Due {day}"
+msgstr "Förfaller {day}"
+
+msgid "Due {time}"
+msgstr "Förfaller {time}"
+
+msgid "Task"
+msgstr "Uppgift"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Find Tasks"
+msgstr "Hitta uppgifter"
+
+msgid "Get Tasks"
+msgstr "Hämta uppgifter"
+
+msgid "Find Lists"
+msgstr "Hitta listor"
+
+msgid "Create Task"
+msgstr "Skapa uppgift"
+
+msgid "add task {title}"
+msgstr "lägg till uppgift {title}"
+
+msgid "Change Task"
+msgstr "Ändra uppgift"
+
+msgid "Mark Tasks Done"
+msgstr "Markera uppgifter som klara"
+
+msgid "Remove Tasks"
+msgstr "Ta bort uppgifter"
+
+msgid "Bring Back Tasks"
+msgstr "Ta tillbaka uppgifter"
+
+msgid "Show in Tasks"
+msgstr "Visa i Uppgifter"
+
+msgid "Create List"
+msgstr "Skapa lista"
+
+msgid "Change List"
+msgstr "Ändra lista"
+
+msgid "Change Tasks"
+msgstr "Ändra uppgifter"
+
+msgid "Remove List"
+msgstr "Ta bort lista"
+
+msgid "None"
+msgstr "Ingen"
+
+msgid "Low"
+msgstr "Låg"
+
+msgid "Medium"
+msgstr "Medel"
+
+msgid "High"
+msgstr "Hög"
+
+msgid "The list “{list}” cannot be changed"
+msgstr "Listan ”{list}” kan inte ändras"
+
+msgid "The list “{list}” is no longer on the server"
+msgstr "Listan ”{list}” finns inte längre på servern"
+
+msgid "a day it is due"
+msgstr "en dag den förfaller"
+
+msgid "{length} before"
+msgstr "{length} före"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Due"
+msgstr "Förfaller"
+
+msgid "Starts"
+msgstr "Börjar"
+
+msgid "Priority"
+msgstr "Prioritet"
+
+msgid "Notes"
+msgstr "Anteckningar"
+
+msgid "Repeats"
+msgstr "Upprepas"
+
+msgid "Never"
+msgstr "Aldrig"
+
+msgid "Alerts"
+msgstr "Påminnelser"
+
+msgid "Link"
+msgstr "Länk"
+
+msgid "a task in the same list"
+msgstr "en uppgift i samma lista"
+
+msgid "a task that is not part of it"
+msgstr "en uppgift som inte är en del av den"
+
+msgid "Milk"
+msgstr "Mjölk"
+
+msgid "New task: {title}"
+msgstr "Ny uppgift: {title}"
+
+msgid "Change “{title}”"
+msgstr "Ändra ”{title}”"
+
+msgid "Change “{title}” back"
+msgstr "Ändra tillbaka ”{title}”"
+
+msgid "Change {count} task back"
+msgid_plural "Change {count} tasks back"
+msgstr[0] "Ändra tillbaka {count} uppgift"
+msgstr[1] "Ändra tillbaka {count} uppgifter"
+
+msgid "Mark “{title}” done"
+msgstr "Markera ”{title}” som klar"
+
+msgid "Mark {count} task done"
+msgid_plural "Mark {count} tasks done"
+msgstr[0] "Markera {count} uppgift som klar"
+msgstr[1] "Markera {count} uppgifter som klara"
+
+msgid "Mark “{title}” not done"
+msgstr "Markera ”{title}” som inte klar"
+
+msgid "Mark {count} task not done"
+msgid_plural "Mark {count} tasks not done"
+msgstr[0] "Markera {count} uppgift som inte klar"
+msgstr[1] "Markera {count} uppgifter som inte klara"
+
+msgid "Remove “{title}”"
+msgstr "Ta bort ”{title}”"
+
+msgid "Remove {count} task"
+msgid_plural "Remove {count} tasks"
+msgstr[0] "Ta bort {count} uppgift"
+msgstr[1] "Ta bort {count} uppgifter"
+
+msgid "Bring back “{title}”"
+msgstr "Ta tillbaka ”{title}”"
+
+msgid "Bring back {count} task"
+msgid_plural "Bring back {count} tasks"
+msgstr[0] "Ta tillbaka {count} uppgift"
+msgstr[1] "Ta tillbaka {count} uppgifter"
+
+msgid "Show “{title}” in Tasks"
+msgstr "Visa ”{title}” i Uppgifter"
+
+msgid "Shopping"
+msgstr "Inköp"
+
+msgid "New list: {name}"
+msgstr "Ny lista: {name}"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "The list is not empty"
+msgstr "Listan är inte tom"
+
+msgid "Remove the list “{list}”"
+msgstr "Ta bort listan ”{list}”"
+
+msgid "Change the list “{list}”"
+msgstr "Ändra listan ”{list}”"
+
+msgid "Color"
+msgstr "Färg"
+
+msgid "There is no such task"
+msgstr "Det finns ingen sådan uppgift"
+
+msgid "There is no such list"
+msgstr "Det finns ingen sådan lista"
+
+msgid "The task was changed by something else"
+msgstr "Uppgiften ändrades av något annat"
+
+msgid "New Task"
+msgstr "Ny uppgift"
+
+msgid "Tasks is closing"
+msgstr "Uppgifter stängs"
+
+msgid "The server did not accept “{title}” ({status}). Your change is kept on this computer and sent again at the next sync."
+msgstr "Servern godtog inte ”{title}” ({status}). Din ändring sparas på den här datorn och skickas igen vid nästa synkronisering."
+
+msgid "A task changed on another device too"
+msgid_plural "Tasks changed on another device too"
+msgstr[0] "En uppgift ändrades på en annan enhet också"
+msgstr[1] "Uppgifter ändrades på en annan enhet också"
+
+msgid "{titles}: Tasks kept the version on the server and your change as a second task."
+msgstr "{titles}: Uppgifter behöll versionen på servern och din ändring som en andra uppgift."
+
+msgid "“{list}” could not be deleted on the server"
+msgstr "”{list}” kunde inte raderas på servern"
+
+msgid "The account could not be offered to Calendar"
+msgstr "Kontot kunde inte erbjudas till Kalender"
+
+msgid "The task is being edited"
+msgstr "Uppgiften redigeras"
+
+msgid "New Subtask"
+msgstr "Ny deluppgift"
+
+msgid "New List…"
+msgstr "Ny lista…"
+
+msgid "Rename List…"
+msgstr "Byt namn på lista…"
+
+msgid "Delete List…"
+msgstr "Radera lista…"
+
+msgid "Add Account…"
+msgstr "Lägg till konto…"
+
+msgid "Remove Account…"
+msgstr "Ta bort konto…"
+
+msgid "Mark as Done"
+msgstr "Markera som klar"
+
+msgid "Delete Task"
+msgstr "Radera uppgift"
+
+msgid "Move Up"
+msgstr "Flytta upp"
+
+msgid "Move Down"
+msgstr "Flytta ned"
+
+msgid "Find"
+msgstr "Sök"
+
+msgid "Hide Completed"
+msgstr "Dölj klara"
+
+msgid "Show Completed"
+msgstr "Visa klara"
+
+msgid "Refresh"
+msgstr "Uppdatera"
+
+msgid "File"
+msgstr "Arkiv"
+
+msgid "View"
+msgstr "Visa"
+
+msgid "A task in it belongs to an event or to a list that cannot be changed here."
+msgstr "En uppgift i den hör till en händelse eller till en lista som inte kan ändras här."
+
+msgid "At the time it is due"
+msgstr "När den förfaller"
+
+msgid "1 day before"
+msgstr "1 dag före"
+
+msgid "1 hour before"
+msgstr "1 timme före"
+
+msgid "{minutes} minutes before"
+msgstr "{minutes} minuter före"
+
+msgid "Every Day"
+msgstr "Varje dag"
+
+msgid "Every Week"
+msgstr "Varje vecka"
+
+msgid "Every Month"
+msgstr "Varje månad"
+
+msgid "Every Year"
+msgstr "Varje år"
+
+msgid "Lists"
+msgstr "Listor"
+
+msgid "Search"
+msgstr "Sök"
+
+msgid "Done"
+msgstr "Klar"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Today"
+msgstr "Idag"
+
+msgid "Tomorrow"
+msgstr "Imorgon"
+
+msgid "Yesterday"
+msgstr "Igår"
+
+msgid "Scheduled"
+msgstr "Planerade"
+
+msgid "All"
+msgstr "Alla"
+
+msgid "On This Computer"
+msgstr "På den här datorn"
+
+msgid "{account} — {problem}"
+msgstr "{account} – {problem}"
+
+msgid "{account} — offline"
+msgstr "{account} – offline"
+
+msgid "{list} — no longer on the server"
+msgstr "{list} — finns inte längre på servern"
+
+msgid "Overdue"
+msgstr "Försenade"
+
+msgid "No tasks match “{search}”"
+msgstr "Inga uppgifter matchar ”{search}”"
+
+msgid "Nothing Due Today"
+msgstr "Inget förfaller idag"
+
+msgid "Nothing Scheduled"
+msgstr "Inget planerat"
+
+msgid "No Tasks"
+msgstr "Inga uppgifter"
+
+msgid "This task belongs to an event, so it is changed in Calendar."
+msgstr "Uppgiften hör till en händelse, så den ändras i Kalender."
+
+msgid "The list “{list}” cannot be changed here."
+msgstr "Listan ”{list}” kan inte ändras här."
+
+msgid "The list “{list}” is no longer on the server. Choose another list for this task, or delete the list to discard its tasks."
+msgstr "Listan ”{list}” finns inte längre på servern. Välj en annan lista för uppgiften, eller radera listan för att slänga dess uppgifter."
+
+msgid "Custom"
+msgstr "Anpassad"
+
+msgid "When"
+msgstr "När"
+
+msgid "Time"
+msgstr "Tid"
+
+msgid "All day"
+msgstr "Hela dagen"
+
+msgid "Alert"
+msgstr "Påminnelse"
+
+msgid "Details"
+msgstr "Detaljer"
+
+msgid "Enter the day it is due, such as {day}."
+msgstr "Ange dagen den förfaller, till exempel {day}."
+
+msgid "Enter a time such as 14:30, or nothing for all day."
+msgstr "Ange en tid som 14:30, eller ingenting för hela dagen."
+
+msgid "The task cannot be changed"
+msgstr "Uppgiften kan inte ändras"
+
+msgid "The change could not be kept"
+msgstr "Ändringen kunde inte sparas"
+
+msgid "The task could not be removed"
+msgstr "Uppgiften kunde inte tas bort"
+
+msgid "Cancel"
+msgstr "Avbryt"
+
+msgid "New List"
+msgstr "Ny lista"
+
+msgid "Rename List"
+msgstr "Byt namn på lista"
+
+msgid "The list and its tasks are removed from the server too."
+msgstr "Listan och dess uppgifter tas bort från servern också."
+
+msgid "The list and its tasks are removed from this computer."
+msgstr "Listan och dess uppgifter tas bort från den här datorn."
+
+msgid "Delete “{list}”?"
+msgstr "Radera ”{list}”?"
+
+msgid "Delete"
+msgstr "Radera"
+
+msgid "Remove “{account}”?"
+msgstr "Ta bort ”{account}”?"
+
+msgid "Its lists are no longer shown here. They stay on the server."
+msgstr "Dess listor visas inte längre här. De finns kvar på servern."
+
+msgid "Remove"
+msgstr "Ta bort"
+
+msgid "Also use this account for Calendar"
+msgstr "Använd också det här kontot för Kalender"

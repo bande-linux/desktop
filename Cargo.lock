@@ -779,6 +779,7 @@ dependencies = [
  "bande-dav",
  "bande-design",
  "bande-discovery",
+ "bande-icalendar",
  "bande-inbox",
  "bande-intents",
  "bande-keyring",
@@ -939,6 +940,7 @@ dependencies = [
  "bande-content-lines",
  "bande-datetime",
  "bande-dav",
+ "bande-dav-sheet",
  "bande-discovery",
  "bande-fs",
  "bande-inbox",
@@ -957,7 +959,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "zbus",
- "zeroize",
 ]
 
 [[package]]
@@ -1033,6 +1034,17 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tracing",
+]
+
+[[package]]
+name = "bande-dav-sheet"
+version = "0.2.0"
+dependencies = [
+ "bande-dav",
+ "bande-discovery",
+ "bande-l10n",
+ "bande-toolkit",
+ "zeroize",
 ]
 
 [[package]]
@@ -1285,6 +1297,14 @@ version = "0.2.0"
 dependencies = [
  "rustls",
  "ureq",
+]
+
+[[package]]
+name = "bande-icalendar"
+version = "0.2.0"
+dependencies = [
+ "bande-content-lines",
+ "jiff",
 ]
 
 [[package]]
@@ -2496,6 +2516,39 @@ version = "0.2.0"
 dependencies = [
  "bande-config",
  "bande-inbox",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-tasks"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-cli",
+ "bande-content-lines",
+ "bande-datetime",
+ "bande-dav",
+ "bande-dav-sheet",
+ "bande-discovery",
+ "bande-icalendar",
+ "bande-inbox",
+ "bande-intents",
+ "bande-keyring",
+ "bande-l10n",
+ "bande-network",
+ "bande-notify",
+ "bande-rich-text",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-toolkit",
+ "bande-xdg",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]

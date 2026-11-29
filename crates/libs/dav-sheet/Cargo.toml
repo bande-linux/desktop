@@ -1,0 +1,19 @@
+[package]
+name = "bande-dav-sheet"
+description = "The CalDAV and CardDAV account sheet, shared by Contacts and Tasks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+bande-dav.workspace = true
+bande-discovery.workspace = true
+bande-l10n.workspace = true
+bande-toolkit.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

@@ -108,7 +108,9 @@ impl Playing {
     }
 
     fn is_own(&self) -> bool {
-        self.app.as_deref().is_some_and(|app| OWN_PLAYERS.contains(&app))
+        self.app
+            .as_deref()
+            .is_some_and(|app| OWN_PLAYERS.contains(&app))
     }
 
     fn effect(&self, limits: &Limits) -> Effect {

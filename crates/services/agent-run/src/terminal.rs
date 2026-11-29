@@ -97,7 +97,7 @@ impl Terminal {
         }
         let output = thread::Builder::new()
             .name("output".to_owned())
-            .spawn(move || pass_output(master, shown))?;
+            .spawn(move || pass_output(master, shown, ttys[0]))?;
         Ok(Relayed { output, raw })
     }
 }
@@ -108,15 +108,11 @@ pub struct Relayed {
 }
 
 impl Relayed {
-    /// How the real terminal was before, to give it back when ending early.
-    pub fn saved(&self) -> Option<Termios> {
-        self.raw.as_ref().map(|raw| raw.saved.clone())
-    }
-
     pub fn finish(self) {
         if self.output.join().is_err() {
             tracing::warn!("the agent's output stopped");
         }
+        drop(self.raw);
     }
 }
 
@@ -140,7 +136,7 @@ impl Drop for Raw {
     }
 }
 
-pub fn restore(saved: &Termios) {
+fn restore(saved: &Termios) {
     if let Err(error) = tcsetattr(io::stdin(), OptionalActions::Now, saved) {
         tracing::warn!("cannot give the terminal back as it was: {error}");
     }
@@ -181,8 +177,8 @@ fn pass_keys(master: &mut File) {
     }
 }
 
-fn pass_output(mut master: File, mut shown: Option<File>) {
-    let mut filter = Filter::default();
+fn pass_output(mut master: File, mut shown: Option<File>, keys_passed: bool) {
+    let mut filter = Filter::new(keys_passed);
     let mut output = vec![0; READ_AT_ONCE];
     loop {
         let read = match master.read(&mut output) {

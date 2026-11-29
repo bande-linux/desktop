@@ -1,16 +1,17 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
+use std::sync::Arc;
 
 use bande_l10n::tr;
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 use crate::host::Host;
-use crate::terminal::{self, Terminal};
-use crate::{proxy, signals};
+use crate::terminal::Terminal;
+use crate::{private_folder, proxy, signals};
 
 pub const HELPER: &str = "/usr/bin/bande-agent";
 const BWRAP: &str = "/usr/bin/bwrap";
@@ -67,6 +68,22 @@ fn unmade(error: std::io::Error) -> String {
     )
 }
 
+fn keep_descriptors_outside() -> std::io::Result<()> {
+    // SAFETY: close_range with CLOSE_RANGE_CLOEXEC only marks this process's descriptors from 3 on
+    // to close when a program is executed; it closes nothing and touches no memory.
+    let marked = unsafe {
+        libc::close_range(
+            3,
+            libc::c_uint::MAX,
+            libc::CLOSE_RANGE_CLOEXEC as libc::c_int,
+        )
+    };
+    match marked {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
 pub(crate) fn exit_code(status: ExitStatus) -> u8 {
     use std::os::unix::process::ExitStatusExt;
     let code = status
@@ -78,15 +95,14 @@ pub(crate) fn exit_code(status: ExitStatus) -> u8 {
 
 impl Sandbox {
     fn program(&self) -> Option<PathBuf> {
-        let first = self.command.split_whitespace().next()?;
-        let unquoted = ['\'', '"']
-            .into_iter()
-            .find_map(|quote| first.strip_prefix(quote)?.strip_suffix(quote))
-            .unwrap_or(first);
-        bande_xdg::find_executable(unquoted)
+        let command = self.command.trim_start();
+        let first = match command.chars().next()? {
+            quote @ ('\'' | '"') => command[1..].split_once(quote)?.0,
+            _ => command.split_whitespace().next()?,
+        };
+        bande_xdg::find_executable(first)
     }
 
-    /// The folders with what each really is, refused where a link now leads elsewhere.
     fn checked_folders(&self) -> Result<Vec<(PathBuf, PathBuf)>, String> {
         let home = fs::canonicalize(&self.person_home).map_err(unmade)?;
         self.folders
@@ -289,11 +305,7 @@ impl Sandbox {
                 "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
             ));
         }
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.run)
-            .map_err(unmade)?;
+        private_folder(&self.run).map_err(unmade)?;
         let launched = self.launch_in_folder(first);
         if let Err(error) = fs::remove_dir_all(&self.run) {
             tracing::warn!("cannot remove {}: {error}", self.run.display());
@@ -316,26 +328,23 @@ impl Sandbox {
                 .stdout(terminal.stdio(1).map_err(unmade)?)
                 .stderr(terminal.stdio(2).map_err(unmade)?);
         }
+        keep_descriptors_outside().map_err(unmade)?;
         let mut child = command.spawn().map_err(unmade)?;
         drop(command);
-        let relayed = terminal.map(Terminal::relay).transpose().map_err(unmade)?;
-        let saved = relayed.as_ref().and_then(terminal::Relayed::saved);
-        let run = self.run.clone();
+        let sandbox = Arc::new(
+            pidfd_open(Pid::from_child(&child), PidfdFlags::empty())
+                .map_err(|error| unmade(error.into()))?,
+        );
         for signal in [SIGTERM, SIGHUP, SIGINT] {
-            let (saved, run) = (saved.clone(), run.clone());
+            let sandbox = Arc::clone(&sandbox);
             signals::on(signal, move || {
-                if let Some(saved) = &saved {
-                    terminal::restore(saved);
-                }
-                if let Err(error) = fs::remove_dir_all(&run) {
-                    tracing::debug!("the run's folder was already gone: {error}");
-                }
-                if let Err(error) = signal_hook::low_level::emulate_default_handler(signal) {
-                    tracing::warn!("cannot end: {error}");
+                if let Err(error) = pidfd_send_signal(&*sandbox, Signal::TERM) {
+                    tracing::debug!("the sandbox had already ended: {error}");
                 }
             })
             .map_err(unmade)?;
         }
+        let relayed = terminal.map(Terminal::relay).transpose().map_err(unmade)?;
         let status = child.wait().map_err(unmade)?;
         if let Some(relayed) = relayed {
             relayed.finish();

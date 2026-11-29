@@ -505,6 +505,7 @@ dependencies = [
  "bande-log",
  "bande-notify",
  "bande-xdg",
+ "libc",
  "rustix 1.1.6",
  "signal-hook",
  "tempfile",

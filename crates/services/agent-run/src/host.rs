@@ -49,15 +49,28 @@ impl Host {
         let named = name
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-'));
-        match name.parse::<IpAddr>() {
-            Ok(address) if !address.is_loopback() => Err(tr!(
+        let numeric = name
+            .trim_end_matches('.')
+            .rsplit('.')
+            .next()
+            .is_some_and(|label| {
+                !label.is_empty()
+                    && (label.bytes().all(|byte| byte.is_ascii_digit())
+                        || label.to_ascii_lowercase().starts_with("0x"))
+            });
+        let address = || {
+            tr!(
                 "{host} is an address. Type the name of the host its model is on, or localhost for this computer.",
                 host = name.to_owned()
-            )),
+            )
+        };
+        match name.parse::<IpAddr>() {
+            Ok(ip) if !ip.is_loopback() => Err(address()),
             Ok(_) => Ok(Some(Self {
                 name: name.to_owned(),
                 port,
             })),
+            Err(_) if numeric => Err(address()),
             Err(_) if named && !name.is_empty() => Ok(Some(Self {
                 name: name.to_ascii_lowercase(),
                 port,

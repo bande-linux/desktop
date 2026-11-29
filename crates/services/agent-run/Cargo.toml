@@ -21,6 +21,7 @@ bande-l10n.workspace = true
 bande-log.workspace = true
 bande-notify.workspace = true
 bande-xdg.workspace = true
+libc.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "pty", "stdio", "termios", "thread"] }
 signal-hook.workspace = true
 tracing.workspace = true

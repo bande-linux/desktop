@@ -8,7 +8,7 @@ mod terminal;
 
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bande_l10n::tr;
@@ -38,8 +38,6 @@ fn refused(error: zbus::Error) -> String {
     }
 }
 
-/// The folder name an agent's home is kept under: its name, with what a file name cannot hold
-/// written as `%` and its hexadecimal bytes.
 fn home_name(agent: &str) -> String {
     agent
         .bytes()
@@ -54,17 +52,11 @@ fn home_name(agent: &str) -> String {
         .collect()
 }
 
-fn private_folder(folder: &PathBuf) -> Result<(), String> {
+fn private_folder(folder: &Path) -> std::io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(folder)
-        .map_err(|error| {
-            tr!(
-                "The agent’s home cannot be made: {error}",
-                error = error.to_string()
-            )
-        })
 }
 
 fn tell_first_connection(session: &Connection, agent: &str, host: &Host) {
@@ -109,7 +101,12 @@ fn run_agent(agent: &str) -> Result<u8, String> {
         .ok_or_else(|| tr!("Your home folder is not known."))?
         .join(HOMES)
         .join(home_name(agent));
-    private_folder(&home)?;
+    private_folder(&home).map_err(|error| {
+        tr!(
+            "The agent’s home cannot be made: {error}",
+            error = error.to_string()
+        )
+    })?;
     let runtime = bande_xdg::runtime_dir().ok_or_else(|| tr!("XDG_RUNTIME_DIR is not set."))?;
     let sandbox = Sandbox {
         helper: PathBuf::from(HELPER),

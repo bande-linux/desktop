@@ -452,6 +452,10 @@ Description: Bande broker for the agents the person adds
  permits, and logs what they did and asked for so it can be undone.
  Started by D-Bus activation and ends when it is idle; installing it
  starts nothing and adds no agent.
+ .
+ Agent programs connect through bande-mcp, a Model Context Protocol
+ server on standard input and output, or through the command line with
+ the Agent Skill in /usr/share/bande/skills/bande-desktop.
 
 Package: bande-power
 Architecture: any

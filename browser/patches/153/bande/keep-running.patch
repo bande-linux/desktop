@@ -1,7 +1,7 @@
 Description: Keep running without windows in a Bande session: the Taskbar shows the browser, a click opens a window and Quit ends it
 Author: Mikael Hug <mikaelhug@gmail.com>
 Forwarded: not-needed
-Last-Update: 2026-11-25
+Last-Update: 2026-11-29
 
 --- a/widget/gtk/nsWaylandDisplay.h
 +++ b/widget/gtk/nsWaylandDisplay.h
@@ -273,7 +273,7 @@ Last-Update: 2026-11-25
  #ifdef MOZ_NORMANDY
 --- /dev/null
 +++ b/browser/components/BandeApp.sys.mjs
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,149 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -296,7 +296,7 @@ Last-Update: 2026-11-25
 +export const BandeApp = {
 +  keepsRunning: false,
 +  _sessionEnding: false,
-+  _asking: null,
++  _asking: false,
 +  _releasing: [],
 +
 +  init() {
@@ -345,10 +345,11 @@ Last-Update: 2026-11-25
 +    if (this._sessionEnding) {
 +      this._sessionEnding = false;
 +      this._quitKeepingWindows();
-+    } else {
-+      this._asking ??= this._quitAsking()
++    } else if (!this._asking) {
++      this._asking = true;
++      this._quitAsking()
 +        .catch(console.error)
-+        .finally(() => (this._asking = null));
++        .finally(() => (this._asking = false));
 +    }
 +  },
 +

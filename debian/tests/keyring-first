@@ -124,6 +124,27 @@ stack_in_order() {
 gnome_program=/usr/bin/gnome-keyring-daemon
 bande_program=/usr/libexec/bande-secrets
 
+(
+    cd "$state"
+    apt-get download -q libpam-bande-secrets
+    dpkg-deb -R libpam-bande-secrets_*.deb old
+    mv old/usr/share/pam-configs/libpam-bande-secrets old/usr/share/pam-configs/bande-secrets
+    sed -i 's/^Version: .*/Version: 0.1/' old/DEBIAN/control
+    sed -i 's/--remove libpam-bande-secrets/--remove bande-secrets/' old/DEBIAN/prerm
+    rm old/DEBIAN/preinst
+    dpkg-deb --build old old.deb > /dev/null
+)
+for choice in off on; do
+    dpkg -i "$state/old.deb" < /dev/null
+    [ "$choice" = on ] || pam-auth-update --package --disable bande-secrets
+    dpkg -i "$state"/libpam-bande-secrets_*.deb < /dev/null
+    case $choice in
+    off) ! grep -q pam_bande_secrets.so /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/common-password ;;
+    on) stack_in_order ;;
+    esac
+done
+echo "renaming the PAM profile keeps an administrator's choice to turn it off"
+
 stack_in_order
 sign_in
 wait_for 10 owned_by "$bande_program"
@@ -191,5 +212,21 @@ wait_for 10 owned_by "$bande_program"
 [ "$(as_ada secret-tool lookup service mail)" = hunter2 ]
 steady
 echo "behind a GNOME Keyring that was already running, Bande's keyring waits, says why and takes the name once it is free"
+sign_out
+wait_for 30 eval '! owned_by "$bande_program"'
+[ "$(as_ada systemctl --user show --property ActiveState --value bande-secrets.service)" = active ]
+bus call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.DBus.Peer Ping
+wait_for 10 owned_by "$gnome_program"
+as_ada systemctl --user stop gnome-keyring-daemon.service
+sign_in
+wait_for 10 owned_by "$bande_program"
+login_open
+echo "without a Bande session the keyring lets the name go, and takes it back at the next sign-in"
+
+as_ada systemctl --user start gnome-keyring-daemon.service
+owned_by "$bande_program"
+apt-get remove -y -q bande-secrets < /dev/null
+wait_for 10 owned_by "$gnome_program"
+echo "removing Bande's keyring ends it, and the GNOME Keyring waiting in the queue gets the name"
 sign_out
 loginctl disable-linger ada

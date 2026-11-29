@@ -47,7 +47,9 @@ debhelper compat 14, built with Debian's `rustc` and `cargo` through dh-cargo's 
   authors and licence from its `Cargo.toml`, then each licence's text from `ci/licenses`.
 - **Units and maintainer scripts**: `dh_installsystemd` and `dh_installsystemduser` enable and
   restart the units, except `bande-compositor`'s, whose restart would end the session (an upgrade
-  takes effect at the next login): the user units of the session services are enabled for every user and
+  takes effect at the next login), and the keyring's, which refuse a manual stop, so an upgrade
+  takes effect when the user's service manager starts again and a removal ends the keyring with
+  `systemctl kill` from `bande-secrets`' `prerm` ([session](session.md#keyring-bande-secrets)): the user units of the session services are enabled for every user and
   never started from a package, except `bande-screen-sharing.service`, which only Settings
   enables; `bande-backup`'s timer and service are neither enabled nor
   started (Settings turns backups on; `postinst` restarts a running backup service), the
@@ -66,7 +68,9 @@ debhelper compat 14, built with Debian's `rustc` and `cargo` through dh-cargo's 
   when it first writes the login window's `/etc/bande/login.kdl`; purging `bande-reporter` or
   `bande-settings` removes the file it wrote there, and the folder once it is empty. The other scripts purge state, restart nothing else and run
   `pam-auth-update` for `libpam-bande-secrets` (`Multi-Arch: same`, its module in
-  `/usr/lib/<multiarch>/security`); `pinentry-bande` is a `pinentry` and `ssh-askpass` alternative
+  `/usr/lib/<multiarch>/security`; its profile was called `bande-secrets` before, and its
+  `preinst` carries an administrator's choice to turn that one off over to the new name in
+  pam-auth-update's `seen` list); `pinentry-bande` is a `pinentry` and `ssh-askpass` alternative
   ([session](session.md#keyring-bande-secrets)), Terminal is an `x-terminal-emulator` alternative and the
   boot screen a `default.plymouth` alternative (`dh_installalternatives`). The boot screen's
   initramfs hook (`dh_installinitramfs`) rebuilds the initramfs through initramfs-tools'

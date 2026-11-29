@@ -1,5 +1,5 @@
 use bande_spring::Spring;
-use smithay::desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output};
+use smithay::desktop::{LayerSurface, layer_map_for_output};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -15,6 +15,10 @@ use crate::state::{Compositor, State, is_mapped};
 const MAIN_SCREEN_LAYERS: [&str; 4] = ["desktop", "notifications", "greeter", "screenshot"];
 
 struct PlacedByCompositor;
+
+fn follows_the_user(namespace: &str) -> bool {
+    !MAIN_SCREEN_LAYERS.contains(&namespace)
+}
 
 pub(crate) struct Departed {
     identity: String,
@@ -59,10 +63,10 @@ pub(crate) fn carried(
 
 impl State {
     pub(crate) fn screen_for_layer(&self, namespace: &str) -> usize {
-        if MAIN_SCREEN_LAYERS.contains(&namespace) {
-            0
-        } else {
+        if follows_the_user(namespace) {
             self.pointer_screen()
+        } else {
+            0
         }
     }
 
@@ -70,28 +74,26 @@ impl State {
         layer.user_data().insert_if_missing(|| PlacedByCompositor);
     }
 
-    pub(crate) fn carry_reopened_layer_to_pointer(&mut self, surface: &WlSurface) {
-        let Some(from) = self.layer_screen(surface) else {
-            return;
-        };
-        let to = self.pointer_screen();
-        let layer = layer_map_for_output(&self.screens[from].output)
-            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
-            .cloned();
-        let Some(layer) = layer.filter(|layer| {
-            to != from
-                && !is_mapped(surface)
-                && layer.user_data().get::<PlacedByCompositor>().is_some()
-                && self.screen_for_layer(layer.namespace()) == to
-        }) else {
-            return;
-        };
-        layer_map_for_output(&self.screens[from].output).unmap_layer(&layer);
-        if layer_map_for_output(&self.screens[to].output)
-            .map_layer(&layer)
-            .is_err()
-        {
-            layer.layer_surface().send_close();
+    pub(crate) fn carry_hidden_layers_to(&mut self, to: usize) {
+        for from in (0..self.screens.len()).filter(|from| *from != to) {
+            let hidden: Vec<LayerSurface> = layer_map_for_output(&self.screens[from].output)
+                .layers()
+                .filter(|layer| {
+                    !is_mapped(layer.wl_surface())
+                        && layer.user_data().get::<PlacedByCompositor>().is_some()
+                        && follows_the_user(layer.namespace())
+                })
+                .cloned()
+                .collect();
+            for layer in hidden {
+                layer_map_for_output(&self.screens[from].output).unmap_layer(&layer);
+                if layer_map_for_output(&self.screens[to].output)
+                    .map_layer(&layer)
+                    .is_err()
+                {
+                    layer.layer_surface().send_close();
+                }
+            }
         }
     }
 

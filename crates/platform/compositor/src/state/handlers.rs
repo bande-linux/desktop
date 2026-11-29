@@ -59,7 +59,6 @@ const ACTIVATION_TOKEN_LIFETIME: Duration = Duration::from_secs(60);
 
 impl State {
     fn commit_layer(&mut self, surface: &WlSurface) -> bool {
-        self.carry_reopened_layer_to_pointer(surface);
         let Some(screen) = self.layer_screen(surface) else {
             return false;
         };

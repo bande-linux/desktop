@@ -251,7 +251,9 @@ when they reach the screen is Bande's own.
   display. The main display sits at the origin; it is the remembered one, else the one that was
   main before. Each output keeps its own layer surfaces (`wlr-layer-shell` surfaces without an
   output go to the main display, except the launcher, the screenshot palette, Quick Settings
-  and confirmations, which open on the display with the pointer, also when they are shown again), its own lock surface and its
+  and confirmations, which open on the display with the pointer; the launcher and Quick Settings
+  open again on the display of the bar pressed, or for a shortcut of the keyboard focus, else the
+  pointer, and Quick Settings and the Notification Center are placed by that display's bar), its own lock surface and its
   own row of workspaces. A window belongs to one display (through its workspace) and is drawn
   only there, except while it is dragged across an edge; it is told the display through
   `wl_surface.enter`/`leave` and its scale through `wp_fractional_scale_v1`, so it redraws

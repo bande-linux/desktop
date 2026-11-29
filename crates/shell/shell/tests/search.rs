@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use bande_compositor::{Compositor, OutputConfig, Snapshot};
 use bande_search::{BUS_NAME, Found, OBJECT_PATH};
 use bande_test_wayland::keys::{BTN_LEFT, KEY_A, KEY_BACKSPACE, KEY_LEFTMETA};
-use bande_test_wayland::{Frames, chord, headless};
+use bande_test_wayland::{Frames, TestClient, chord, headless};
 use smithay::backend::input::{
     AbsolutePositionEvent, Device, DeviceCapability, Event, InputBackend, InputEvent,
     TouchDownEvent, TouchEvent, TouchFrameEvent, TouchSlot, TouchUpEvent, UnusedEvent,
@@ -17,6 +17,7 @@ use zbus::blocking::connection::Builder;
 
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 800;
+const HEIGHTS: [i32; 2] = [HEIGHT, 900];
 const SECOND: &str = "Second";
 const PATIENCE: Duration = Duration::from_secs(40);
 const HELD: Duration = Duration::from_millis(60);
@@ -25,11 +26,11 @@ const STARTED: Duration = Duration::from_secs(3);
 const ANSWERED: Duration = Duration::from_millis(1200);
 const CARD: (i32, i32) = (WIDTH / 2 - 360, 176);
 const LOGO: (i32, i32) = (40, 34);
-const QUICK_SETTINGS: (i32, i32) = (28, HEIGHT - 110);
-const CLOCK: (i32, i32) = (40, HEIGHT - 33);
-const DESKTOP: (i32, i32) = (WIDTH - 100, HEIGHT - 100);
+const QUICK_SETTINGS: (i32, i32) = (28, -110);
+const CLOCK: (i32, i32) = (40, -33);
+const DESKTOP: (i32, i32) = (WIDTH - 100, -100);
 const SEARCH_AREA: (i32, i32, i32, i32) = (CARD.0 + 20, CARD.1 + 14, 600, 30);
-const PANEL_AREA: (i32, i32, i32, i32) = (90, HEIGHT - 160, 110, 40);
+const PANEL_AREA: (i32, i32, i32, i32) = (90, -160, 110, 40);
 
 type Press = fn(&mut Session, (i32, i32));
 type Shown = ([bool; 2], [bool; 2]);
@@ -178,7 +179,7 @@ impl Session {
         let mut server = headless(WIDTH, HEIGHT);
         server.add_output(OutputConfig::virtual_display(
             SECOND,
-            Size::from((WIDTH, HEIGHT)),
+            Size::from((WIDTH, HEIGHTS[1])),
         ));
         let shell = server
             .spawn_shell_client(Path::new(env!("CARGO_BIN_EXE_bande-shell")))
@@ -337,7 +338,12 @@ fn a_click_on_what_opened_a_panel_closes_it() {
         loop {
             session.pass(SETTLED);
             let shown = picture(session);
-            let open = |area| [0, 1].map(|display| differs(&empty[display], &shown[display], area));
+            let open = |(x, y, w, h): (i32, i32, i32, i32)| {
+                [0, 1].map(|display| {
+                    let area = (x, on(display, y), w, h);
+                    differs(&empty[display], &shown[display], area)
+                })
+            };
             let found = (open(SEARCH_AREA), open(PANEL_AREA));
             if found == expected || Instant::now() > deadline {
                 return found;
@@ -365,13 +371,17 @@ fn a_click_on_what_opened_a_panel_closes_it() {
     let presses: [(&str, usize, Press); 4] = [
         ("a click", 0, Session::click),
         ("a press and release at once", 0, Session::click_at_once),
-        ("a tap", 0, Session::tap),
         ("a click on the second display", 1, Session::click),
+        (
+            "a tap while the pointer is on the second display",
+            0,
+            Session::tap,
+        ),
     ];
     for (press, display, act) in presses {
         let left = WIDTH * display as i32;
         for (what, (x, y), opens) in steps {
-            act(&mut session, (left + x, y));
+            act(&mut session, (left + x, on(display, y)));
             let expected = opens.on(display);
             let found = found(&mut session, expected);
             assert_eq!(
@@ -380,13 +390,26 @@ fn a_click_on_what_opened_a_panel_closes_it() {
             );
         }
     }
+    session.click((WIDTH + DESKTOP.0, on(1, DESKTOP.1)));
+    let _focused = TestClient::window(&mut session.server, "org.example.Focused");
+    session.server.move_pointer_to(
+        Point::from((f64::from(DESKTOP.0), f64::from(HEIGHT / 2))),
+        0,
+    );
     for opens in [search, nothing] {
         chord(&mut session.server, &[KEY_LEFTMETA]);
         let expected = opens.on(1);
         let found = found(&mut session, expected);
         assert_eq!(
             found, expected,
-            "(Search, a panel) on each display after a tap of Super"
+            "(Search, a panel) on each display after a tap of Super with the keyboard on the second display"
         );
+    }
+}
+
+fn on(display: usize, y: i32) -> i32 {
+    match y < 0 {
+        true => HEIGHTS[display] + y,
+        false => y,
     }
 }

@@ -198,7 +198,8 @@ impl Window {
     }
 
     pub fn show_launcher(&mut self, pressed: Option<u32>) -> Result<(), WindowError> {
-        self.shell()?.show_launcher(pressed.unwrap_or_default());
+        self.shell()?
+            .show_launcher(pressed.unwrap_or_default(), &self.surface);
         self.flush()
     }
 
@@ -339,7 +340,7 @@ impl Window {
     }
 
     pub fn toggle_panel(&mut self, panel: bande_shell_v1::Panel) -> Result<(), WindowError> {
-        self.shell()?.toggle_panel(panel);
+        self.shell()?.toggle_panel(panel, &self.surface);
         self.flush()
     }
 

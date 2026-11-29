@@ -1340,6 +1340,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-intents-devices"
+version = "0.2.0"
+dependencies = [
+ "bande-bluetooth",
+ "bande-bus",
+ "bande-intents",
+ "bande-l10n",
+ "bande-printers",
+ "sha2 0.11.1",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "bande-intents-lookup"
 version = "0.2.0"
 dependencies = [
@@ -2357,11 +2371,13 @@ version = "0.2.0"
 dependencies = [
  "bande-cli",
  "bande-intents",
+ "bande-intents-devices",
  "bande-intents-lookup",
  "bande-intents-media",
  "bande-intents-network",
  "bande-intents-session",
  "bande-log",
+ "bande-printers",
  "bande-test-bus",
  "bande-test-intents",
  "tracing",

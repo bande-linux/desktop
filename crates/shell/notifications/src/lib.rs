@@ -9,7 +9,7 @@ use bande_datetime::{DateFormats, Month};
 use bande_l10n::{text, tr};
 use bande_notify::{DEFAULT_ACTION, Notification, Presentation, Stack};
 use bande_spring::rubber_band;
-use bande_toolkit::ui::{Animated, Event, Key, Spring, focus_ring_for, past_drag_slop};
+use bande_toolkit::ui::{Animated, Event, Key, Pointer, Spring, focus_ring_for, past_drag_slop};
 use bande_toolkit::{
     Appearance, Color, ControlSize, DisplayEdge, Elevation, Item, Palette, Paragraph, Point,
     Radius, Rect, Scene, Shape, Spacing, TextAlign, TextRole, TextStyle, TextSystem, WindowButtons,
@@ -49,6 +49,8 @@ const TEXT_INSET: f32 = Spacing::XS as f32;
 const DISMISS_FRACTION: f32 = 0.35;
 const FLICK_SPEED: f32 = 600.0;
 const FLICK_WINDOW: Duration = Duration::from_millis(100);
+const DRAG_GIVE: f64 = 60.0;
+const SHADOW_REACH: f32 = 36.0;
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
 
@@ -159,6 +161,7 @@ pub struct Screen {
     active_output: Option<String>,
     quiet_for_full_screen: bool,
     size: (f32, f32),
+    margins: (f32, f32),
     requests: Vec<Request>,
 }
 
@@ -197,6 +200,7 @@ impl Screen {
             active_output: None,
             quiet_for_full_screen: false,
             size: (0.0, 0.0),
+            margins: (0.0, 0.0),
             requests: Vec::new(),
         }
     }
@@ -231,6 +235,44 @@ impl Screen {
 
     pub fn set_size(&mut self, width: u32, height: u32) {
         self.size = (width as f32, height as f32);
+    }
+
+    /// The room the surface leaves on the left and right of its display: none while the center
+    /// shows, which closes when pressed beside it, and otherwise all but the banners' column up
+    /// to the edge they slide out over.
+    pub fn surface_margins(&self, now: Instant) -> (u32, u32) {
+        if self.center_visible(now) {
+            return (0, 0);
+        }
+        let column = self.column();
+        let reach = DRAG_GIVE as f32 + SHADOW_REACH;
+        let (left, right) = match column.away < 0.0 {
+            true => (0.0, self.size.0 - column.x - BANNER_WIDTH - reach),
+            false => (column.x - reach, 0.0),
+        };
+        (left.max(0.0) as u32, right.max(0.0) as u32)
+    }
+
+    pub fn set_margins(&mut self, (left, right): (u32, u32)) {
+        self.margins = (left as f32, right as f32);
+    }
+
+    fn on_display(&self, event: &Event) -> Event {
+        let shift = |pointer: &Pointer| Pointer {
+            position: Point::new(pointer.position.x + self.margins.0, pointer.position.y),
+            ..*pointer
+        };
+        match event {
+            Event::PointerDown(pointer) => Event::PointerDown(shift(pointer)),
+            Event::PointerMove(pointer) => Event::PointerMove(shift(pointer)),
+            Event::PointerUp(pointer) => Event::PointerUp(shift(pointer)),
+            Event::PointerEnter(pointer) => Event::PointerEnter(shift(pointer)),
+            other => other.clone(),
+        }
+    }
+
+    fn on_surface(&self, rect: Rect) -> Rect {
+        Rect::new(rect.x - self.margins.0, rect.y, rect.width, rect.height)
     }
 
     pub fn set_full_screen(&mut self, output: &str, full_screen: bool) {
@@ -678,7 +720,8 @@ impl Screen {
     }
 
     pub fn backdrop(&self, now: Instant) -> Option<Rect> {
-        (self.open && self.palette.panel.a != u8::MAX).then(|| self.panel_rect(now))
+        (self.open && self.palette.panel.a != u8::MAX)
+            .then(|| self.on_surface(self.panel_rect(now)))
     }
 
     fn panel_rect(&self, now: Instant) -> Rect {
@@ -774,10 +817,10 @@ impl Screen {
                 .iter()
                 .filter(|banner| !banner.leaving)
                 .map(|banner| {
-                    banner.card.bounds(Point::new(
+                    self.on_surface(banner.card.bounds(Point::new(
                         self.banner_x(column, banner.x.target()),
                         banner.y.target(),
-                    ))
+                    )))
                 })
                 .collect(),
         )
@@ -947,7 +990,7 @@ impl Screen {
     }
 
     pub fn handle(&mut self, event: &Event, now: Instant) -> bool {
-        match event {
+        match &self.on_display(event) {
             Event::PointerEnter(pointer) | Event::PointerMove(pointer) => {
                 self.pointer = Some(pointer.position);
                 let away = self.column().away;
@@ -963,7 +1006,7 @@ impl Screen {
                         let x = if dx >= 0.0 {
                             dx
                         } else {
-                            -rubber_band(f64::from(-dx), 60.0) as f32
+                            -rubber_band(f64::from(-dx), DRAG_GIVE) as f32
                         };
                         let group = drag.group.clone();
                         if let Some(banner) = self
@@ -1201,11 +1244,15 @@ impl Screen {
         if self.center_visible(now) {
             self.paint_center(now, &mut items);
         }
+        let (left, right) = self.margins;
         Scene {
-            width: width as u32,
+            width: (width - left - right).max(0.0) as u32,
             height: height as u32,
             background: Color::TRANSPARENT,
-            items,
+            items: vec![Item::Translate {
+                offset: Point::new(-left, 0.0),
+                items,
+            }],
         }
     }
 

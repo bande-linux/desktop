@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::{Arc, Weak};
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{
@@ -45,6 +46,7 @@ const FARTHEST_TEXEL: f64 = 4e6;
 const PLACEABLE: f64 = 32_000.0;
 const FARTHEST_ON_SCREEN: f64 = 1e12;
 const RELATIVE_TOLERANCE: f64 = 1e-6;
+const ZOOM_STEP_SLACK: f64 = 1e-6;
 const ANTIALIASING_PIXEL: f64 = 1.0;
 const LYING_MARGIN: f64 = 2.0;
 const SHADOW_DEVIATIONS: f64 = 2.5;
@@ -161,8 +163,8 @@ fn within(mut polygon: Vec<kurbo::Point>, bounds: kurbo::Rect) -> Vec<kurbo::Poi
     polygon
 }
 
-fn tolerance(longest_curve: f64) -> f64 {
-    TOLERANCE.max(longest_curve * RELATIVE_TOLERANCE)
+fn tolerance(longest_curve: f64, scale: f64) -> f64 {
+    (TOLERANCE / scale).max(longest_curve * RELATIVE_TOLERANCE)
 }
 
 fn longest_curve(path: &BezPath) -> f64 {
@@ -222,20 +224,20 @@ fn rect(rect: Rect) -> kurbo::Rect {
     )
 }
 
-fn outline(shape: &Shape) -> BezPath {
+fn outline(shape: &Shape, scale: f64) -> BezPath {
     let rect = rect(shape.rect);
     if shape.radius > 0.0 {
         let shorter = rect.width().abs().min(rect.height().abs());
         rect.to_rounded_rect(f64::from(shape.radius))
-            .to_path(tolerance(coordinate(shape.radius).min(shorter)))
+            .to_path(tolerance(coordinate(shape.radius).min(shorter), scale))
     } else {
         rect.to_path(TOLERANCE)
     }
 }
 
-fn flattened(path: &BezPath) -> BezPath {
+fn flattened(path: &BezPath, scale: f64) -> BezPath {
     let mut lines = BezPath::new();
-    kurbo::flatten(path, tolerance(longest_curve(path)), |element| {
+    kurbo::flatten(path, tolerance(longest_curve(path), scale), |element| {
         lines.push(element);
     });
     lines
@@ -250,34 +252,36 @@ fn shadowed(area: kurbo::Rect) -> kurbo::Rect {
     area.intersect(bounds)
 }
 
-fn path(shape: &Shape) -> BezPath {
-    flattened(&outline(shape))
+fn path(shape: &Shape, scale: f64) -> BezPath {
+    flattened(&outline(shape, scale), scale)
 }
 
-fn stroke_path(shape: &Shape, width: f32) -> BezPath {
-    stroked(outline(shape), &Stroke::new(coordinate(width)))
+fn stroke_path(shape: &Shape, width: f32, scale: f64) -> BezPath {
+    stroked(
+        outline(shape, scale),
+        &Stroke::new(coordinate(width)),
+        scale,
+    )
 }
 
-fn stroked(path: BezPath, stroke: &Stroke) -> BezPath {
-    let widened = tolerance(longest_curve(&path).max(stroke.width.abs()));
-    flattened(&kurbo::stroke(
-        path,
-        stroke,
-        &StrokeOpts::default(),
-        widened,
-    ))
+fn stroked(path: BezPath, stroke: &Stroke, scale: f64) -> BezPath {
+    let widened = tolerance(longest_curve(&path).max(stroke.width.abs()), scale);
+    flattened(
+        &kurbo::stroke(path, stroke, &StrokeOpts::default(), widened),
+        scale,
+    )
 }
 
-pub(crate) struct Retained<V, T>(HashMap<u64, (V, Weak<T>)>);
+pub(crate) struct Retained<V, T, K = u64>(HashMap<K, (V, Weak<T>)>);
 
-impl<V, T> Default for Retained<V, T> {
+impl<V, T, K> Default for Retained<V, T, K> {
     fn default() -> Self {
         Self(HashMap::new())
     }
 }
 
-impl<V: Clone, T> Retained<V, T> {
-    pub(crate) fn get(&self, id: u64) -> Option<V> {
+impl<V: Clone, T, K: Hash + Eq> Retained<V, T, K> {
+    pub(crate) fn get(&self, id: K) -> Option<V> {
         self.0.get(&id).map(|(value, _)| value.clone())
     }
 
@@ -286,7 +290,7 @@ impl<V: Clone, T> Retained<V, T> {
         self.0.len()
     }
 
-    pub(crate) fn insert(&mut self, id: u64, value: V, liveness: Weak<T>) {
+    pub(crate) fn insert(&mut self, id: K, value: V, liveness: Weak<T>) {
         self.0.insert(id, (value, liveness));
     }
 
@@ -307,7 +311,7 @@ impl<V: Clone, T> Retained<V, T> {
 pub(crate) struct Caches {
     pub(crate) outlines: GlyphOutlines,
     pub(crate) images: Retained<ImageId, Pixels>,
-    pictures: Retained<Arc<[Op]>, Recorded>,
+    pictures: Retained<Arc<[Op]>, Recorded, (u64, i32)>,
 }
 
 enum Op {
@@ -344,7 +348,7 @@ enum Op {
         size: (u32, u32),
         scaling: SurfaceScaling,
     },
-    Picture(Picture),
+    Picture(Picture, i32),
 }
 
 fn bezier(path: &Path) -> BezPath {
@@ -441,7 +445,7 @@ fn drawable(area: kurbo::Rect, farthest: f64) -> bool {
 
 #[derive(Clone, Copy)]
 struct Reach<'a> {
-    drawn: &'a [kurbo::Rect],
+    drawn: Option<&'a [kurbo::Rect]>,
     transform: Affine,
 }
 
@@ -450,15 +454,30 @@ impl Reach<'_> {
         Self { transform, ..self }
     }
 
+    fn scale(self) -> f64 {
+        let [a, b, c, d, _, _] = self.transform.as_coeffs();
+        let squares = a * a + b * b + c * c + d * d;
+        let determinant = a * d - b * c;
+        let spread = (squares * squares - 4.0 * determinant * determinant).max(0.0);
+        let stretch = ((squares + spread.sqrt()) / 2.0).sqrt();
+        if stretch.is_normal() { stretch } else { 1.0 }
+    }
+
     fn touches(self, bounds: kurbo::Rect) -> bool {
         let on_screen = self
             .transform
             .transform_rect_bbox(bounds)
             .inflate(ANTIALIASING_PIXEL, ANTIALIASING_PIXEL);
-        on_screen.is_finite() && self.drawn.iter().any(|drawn| drawn.overlaps(on_screen))
+        on_screen.is_finite()
+            && self
+                .drawn
+                .is_none_or(|drawn| drawn.iter().any(|drawn| drawn.overlaps(on_screen)))
     }
 
     fn lies_within(self, shape: &Shape, inset: f32) -> bool {
+        let Some(drawn) = self.drawn else {
+            return false;
+        };
         let [scale_x, skew_y, skew_x, scale_y, _, _] = self.transform.as_coeffs();
         if skew_x != 0.0 || skew_y != 0.0 || scale_x <= 0.0 || scale_y <= 0.0 {
             return false;
@@ -476,7 +495,7 @@ impl Reach<'_> {
                 .inflate(-LYING_MARGIN, -LYING_MARGIN)
         };
         let (wide, tall) = (part(0.0, corner), part(corner, 0.0));
-        self.drawn
+        drawn
             .iter()
             .all(|drawn| wide.contains_rect(*drawn) || tall.contains_rect(*drawn))
     }
@@ -484,7 +503,7 @@ impl Reach<'_> {
     fn outline(self) -> BezPath {
         let local = self.transform.inverse();
         let mut path = BezPath::new();
-        for drawn in self.drawn {
+        for drawn in self.drawn.into_iter().flatten() {
             let reached = drawn.inflate(ANTIALIASING_PIXEL, ANTIALIASING_PIXEL);
             path.extend(local.transform_rect_bbox(reached).path_elements(TOLERANCE));
         }
@@ -492,6 +511,9 @@ impl Reach<'_> {
     }
 
     fn skips(self, item: &Item) -> bool {
+        if self.drawn.is_none() {
+            return false;
+        }
         match item {
             Item::Fill { shape, .. } => !self.touches(rect(shape.rect)),
             Item::Clip { shape, items } => !self.touches(rect(shape.rect)) && !composites(items),
@@ -528,15 +550,22 @@ impl Reach<'_> {
     }
 }
 
-fn record_picture(picture: &Picture, caches: &mut Caches) {
-    if caches.pictures.get(picture.id()).is_some() {
+fn zoom_step(scale: f64) -> i32 {
+    (scale.log2() - ZOOM_STEP_SLACK).ceil().clamp(-64.0, 64.0) as i32
+}
+
+fn record_picture(picture: &Picture, step: i32, caches: &mut Caches) {
+    let key = (picture.id(), step);
+    if caches.pictures.get(key).is_some() {
         return;
     }
     let mut ops = Vec::new();
-    record(picture.items(), caches, &mut ops, None);
-    caches
-        .pictures
-        .insert(picture.id(), ops.into(), picture.liveness());
+    let reach = Reach {
+        drawn: None,
+        transform: Affine::scale(2f64.powi(step)),
+    };
+    record(picture.items(), caches, &mut ops, reach);
+    caches.pictures.insert(key, ops.into(), picture.liveness());
 }
 
 fn composites(items: &[Item]) -> bool {
@@ -552,34 +581,29 @@ fn composites(items: &[Item]) -> bool {
     })
 }
 
-fn outline_within(shape: &Shape, reach: Option<Reach<'_>>) -> BezPath {
-    match reach.filter(|reach| reach.lies_within(shape, 0.0)) {
-        Some(reach) => reach.outline(),
-        None => path(shape),
+fn outline_within(shape: &Shape, reach: Reach<'_>) -> BezPath {
+    match reach.lies_within(shape, 0.0) {
+        true => reach.outline(),
+        false => path(shape, reach.scale()),
     }
 }
 
-fn record(items: &[Item], caches: &mut Caches, ops: &mut Vec<Op>, reach: Option<Reach<'_>>) {
+fn record(items: &[Item], caches: &mut Caches, ops: &mut Vec<Op>, reach: Reach<'_>) {
     for item in items {
-        if !reach.is_some_and(|reach| reach.skips(item)) {
+        if !reach.skips(item) {
             record_item(item, caches, ops, reach);
         }
     }
 }
 
-fn scoped(
-    opening: Op,
-    items: &[Item],
-    caches: &mut Caches,
-    ops: &mut Vec<Op>,
-    reach: Option<Reach<'_>>,
-) {
+fn scoped(opening: Op, items: &[Item], caches: &mut Caches, ops: &mut Vec<Op>, reach: Reach<'_>) {
     ops.push(opening);
     record(items, caches, ops, reach);
     ops.push(Op::End);
 }
 
-fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Option<Reach<'_>>) {
+fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Reach<'_>) {
+    let scale = reach.scale();
     match item {
         Item::Fill { shape, paint: fill } => ops.push(Op::Fill {
             path: outline_within(shape, reach),
@@ -590,7 +614,7 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
             width,
             paint: stroke,
         } => ops.push(Op::Fill {
-            path: stroke_path(shape, *width),
+            path: stroke_path(shape, *width, scale),
             paint: paint(stroke),
         }),
         Item::Shadow {
@@ -613,7 +637,7 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
             let reach = coordinate(*blur_radius * 4.0 + offset.x.abs() + offset.y.abs());
             let around = rect(shape.rect).inflate(reach, reach);
             let mut outside = kurbo::Shape::to_path(&around, TOLERANCE);
-            outside.extend(path(shape).reverse_subpaths().iter());
+            outside.extend(path(shape, scale).reverse_subpaths().iter());
             ops.push(Op::Clip(outside));
             ops.push(Op::Shadow {
                 rect: shadowed(rect(shape.rect)) + point(*offset).to_vec2(),
@@ -635,7 +659,7 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
         }
         Item::Translate { offset, items } => {
             let offset = Point::new(coordinate(offset.x) as f32, coordinate(offset.y) as f32);
-            let reach = reach.map(|reach| reach.through(snapped(reach.transform, offset)));
+            let reach = reach.through(snapped(reach.transform, offset));
             scoped(Op::Snap(offset), items, caches, ops, reach);
         }
         Item::Opacity { alpha, items } => {
@@ -650,7 +674,7 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
             if !local.is_finite() {
                 return;
             }
-            let reach = reach.map(|reach| reach.through(reach.transform * local));
+            let reach = reach.through(reach.transform * local);
             scoped(Op::Transform(local), items, caches, ops, reach);
         }
         Item::Scale {
@@ -665,7 +689,7 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
             if !scaled.is_finite() {
                 return;
             }
-            let reach = reach.map(|reach| reach.through(reach.transform * scaled));
+            let reach = reach.through(reach.transform * scaled);
             scoped(Op::Transform(scaled), items, caches, ops, reach);
         }
         Item::Line {
@@ -677,11 +701,12 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
             path: stroked(
                 kurbo::Line::new(spot(*from), spot(*to)).to_path(TOLERANCE),
                 &Stroke::new(coordinate(*width)).with_caps(kurbo::Cap::Round),
+                scale,
             ),
             paint: paint(stroke),
         }),
         Item::FillPath { path, paint: fill } => ops.push(Op::Fill {
-            path: flattened(&bezier(path)),
+            path: flattened(&bezier(path), scale),
             paint: paint(fill),
         }),
         Item::StrokePath {
@@ -694,6 +719,7 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
                 &Stroke::new(coordinate(*width))
                     .with_caps(kurbo::Cap::Round)
                     .with_join(kurbo::Join::Round),
+                scale,
             ),
             paint: paint(stroke),
         }),
@@ -732,8 +758,9 @@ fn record_item(item: &Item, caches: &mut Caches, ops: &mut Vec<Op>, reach: Optio
             scaling: *scaling,
         }),
         Item::Picture(picture) => {
-            record_picture(picture, caches);
-            ops.push(Op::Picture(picture.clone()));
+            let step = zoom_step(scale);
+            record_picture(picture, step, caches);
+            ops.push(Op::Picture(picture.clone(), step));
         }
     }
 }
@@ -781,8 +808,8 @@ fn gather_images(ops: &[Op], caches: &Caches, found: &mut Vec<Image>) {
     for op in ops {
         match op {
             Op::Image { image, .. } => found.push(image.clone()),
-            Op::Picture(picture) => {
-                if let Some(ops) = caches.pictures.get(picture.id()) {
+            Op::Picture(picture, step) => {
+                if let Some(ops) = caches.pictures.get((picture.id(), *step)) {
                     gather_images(&ops, caches, found);
                 }
             }
@@ -811,10 +838,10 @@ impl Recording {
         };
         let mut ops = Vec::new();
         let reach = Reach {
-            drawn: &drawn,
+            drawn: Some(&drawn),
             transform: base,
         };
-        record(items, caches, &mut ops, Some(reach));
+        record(items, caches, &mut ops, reach);
         Self {
             ops,
             drawn,
@@ -924,7 +951,7 @@ struct Encoder<'a, C> {
 impl<C: Canvas> Encoder<'_, C> {
     fn reaches(&self, bounds: kurbo::Rect, transform: Affine) -> bool {
         Reach {
-            drawn: self.drawn,
+            drawn: Some(self.drawn),
             transform,
         }
         .touches(bounds)
@@ -1135,17 +1162,18 @@ impl<C: Canvas> Encoder<'_, C> {
                     self.canvas.fill_path(&backing);
                     let scale = transform.as_coeffs()[0];
                     if let Some(area) = surface_area(*frame, *size, *scaling, scale)
-                        && let Some(hole) = Self::placeable(&path(&Shape::rect(area)), transform)
+                        && let Some(hole) =
+                            Self::placeable(&path(&Shape::rect(area), 1.0), transform)
                     {
                         self.punch(&hole, transform);
                     }
                 }
-                Op::Picture(picture) => {
+                Op::Picture(picture, step) => {
                     let reached = picture
                         .bounds()
                         .is_some_and(|bounds| self.reaches(rect(bounds), transform));
                     if (reached || composites(picture.items()))
-                        && let Some(ops) = self.caches.pictures.get(picture.id())
+                        && let Some(ops) = self.caches.pictures.get((picture.id(), *step))
                     {
                         self.replay(&ops, transform);
                         self.canvas.set_transform(transform);
@@ -1318,6 +1346,58 @@ mod tests {
             .zip(&huge)
             .map(|(one, other)| one.abs_diff(*other));
         assert!(differs.max().is_some_and(|differs| differs <= 2));
+    }
+
+    #[test]
+    fn curves_inside_a_zoom_stay_round_on_screen() {
+        const ZOOM: f32 = 100.0;
+        const BEND: f32 = 0.552_284_8;
+        let at = |x: f32, y: f32| Point::new(x, y);
+        let circle = || Item::FillPath {
+            path: Path::new()
+                .move_to(at(1.0, 0.0))
+                .cubic_to(at(1.0, BEND), at(BEND, 1.0), at(0.0, 1.0))
+                .cubic_to(at(-BEND, 1.0), at(-1.0, BEND), at(-1.0, 0.0))
+                .cubic_to(at(-1.0, -BEND), at(-BEND, -1.0), at(0.0, -1.0))
+                .cubic_to(at(BEND, -1.0), at(1.0, -BEND), at(1.0, 0.0))
+                .close(),
+            paint: Color::BLACK.into(),
+        };
+        let items = [Item::Scale {
+            origin: at(0.0, 0.0),
+            factor: ZOOM,
+            items: vec![circle(), Item::Picture(Picture::new(vec![circle()]))],
+        }];
+        let frame = Frame {
+            scale: 1.0,
+            origin: (0, 0),
+            size: (200, 200),
+        };
+        let mut caches = Caches::default();
+        let recording = Recording::new(&mut caches, &items, &frame, None);
+        let Some(Op::Picture(picture, step)) = recording.ops.get(2) else {
+            panic!("the picture is not drawn");
+        };
+        let pictured = caches
+            .pictures
+            .get((picture.id(), *step))
+            .unwrap_or_default();
+        for (drawn, ops) in [
+            ("directly", &recording.ops[1..2]),
+            ("in a picture", &pictured[..]),
+        ] {
+            let Some(Op::Fill { path, .. }) = ops.first() else {
+                panic!("the circle drawn {drawn} is not filled");
+            };
+            let deepest = path
+                .segments()
+                .map(|line| f64::from(ZOOM) * (1.0 - line.eval(0.5).to_vec2().hypot()))
+                .fold(0.0, f64::max);
+            assert!(
+                deepest < 0.05,
+                "a flat cuts {deepest} px into the circle drawn {drawn}"
+            );
+        }
     }
 
     #[test]

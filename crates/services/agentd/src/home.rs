@@ -13,32 +13,18 @@ const FOLDER: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
-fn folder_name(agent: &str) -> String {
-    agent
-        .bytes()
-        .enumerate()
-        .map(|(index, byte)| match byte {
-            b'.' if index == 0 => "%2E".to_owned(),
-            byte if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b' ') => {
-                char::from(byte).to_string()
-            }
-            byte => format!("%{byte:02X}"),
-        })
-        .collect()
-}
-
-/// The private home a sandboxed agent keeps between runs.
-pub fn of(agent: &str) -> Result<PathBuf, String> {
+/// The private home a sandboxed agent keeps between runs, named after its token so that another
+/// agent given the same name later never shares it.
+pub fn of(token: &str) -> Result<PathBuf, String> {
     bande_xdg::data_home()
-        .map(|data| data.join(HOMES).join(folder_name(agent)))
+        .map(|data| data.join(HOMES).join(token))
         .ok_or_else(|| tr!("Your home folder is not known."))
 }
 
-/// Deletes the agent's home, so that another agent given the same name later starts without it.
-/// A link in its place is removed itself, never followed, and folders made read-only inside it are
-/// made writable first.
-pub fn forget(agent: &str) -> Result<(), String> {
-    let home = of(agent)?;
+/// Deletes the agent's home. A link in its place is removed itself, never followed, and folders
+/// made read-only inside it are made writable first.
+pub fn forget(token: &str) -> Result<(), String> {
+    let home = of(token)?;
     let refused = |error: io::Error| {
         tr!(
             "The agent’s home cannot be removed: {error}",
@@ -61,14 +47,7 @@ pub fn forget(agent: &str) -> Result<(), String> {
     let removed = match fs::symlink_metadata(&home) {
         Ok(found) if found.is_dir() => remove_folder(&home),
         Ok(_) => fs::remove_file(&home),
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::InvalidFilename
-            ) =>
-        {
-            Ok(())
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     };
     removed.map_err(refused)

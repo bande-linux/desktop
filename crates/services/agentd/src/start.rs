@@ -16,7 +16,22 @@ const SHELL: &str = "/bin/sh";
 const SCOPE_PREFIX: &str = "bande-agent-";
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
+const ENDS_WITHIN: Duration = Duration::from_secs(10);
 const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
+
+type UnitPath = zbus::zvariant::OwnedObjectPath;
+type Unit = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    UnitPath,
+    u32,
+    String,
+    UnitPath,
+);
 
 #[zbus::proxy(
     interface = "org.freedesktop.systemd1.Manager",
@@ -25,6 +40,9 @@ const LOOKED_AT_EVERY: Duration = Duration::from_millis(250);
 )]
 trait Units {
     fn stop_unit(&self, name: &str, mode: &str) -> zbus::Result<zbus::zvariant::OwnedObjectPath>;
+
+    fn list_units_by_patterns(&self, states: &[&str], patterns: &[&str])
+    -> zbus::Result<Vec<Unit>>;
 }
 
 pub fn stop_unit(session: &Connection, unit: &str) {
@@ -36,6 +54,34 @@ pub fn stop_unit(session: &Connection, unit: &str) {
             tracing::debug!("{unit} had already ended");
         }
         Err(error) => tracing::warn!("cannot stop {unit}: {error}"),
+    }
+}
+
+/// Waits, at most `ENDS_WITHIN`, until no scope started for the agent with `token` is left, so
+/// that nothing of it still writes in its home.
+pub fn wait_until_ended(session: &Connection, token: &str) {
+    let pattern = format!("{SCOPE_PREFIX}{token}-*.scope");
+    let units = match UnitsProxyBlocking::new(session) {
+        Ok(units) => units,
+        Err(error) => {
+            tracing::warn!("cannot follow the agent's scopes: {error}");
+            return;
+        }
+    };
+    let until = Instant::now() + ENDS_WITHIN;
+    loop {
+        match units.list_units_by_patterns(&[], &[&pattern]) {
+            Ok(left) if left.is_empty() => return,
+            Ok(_) if Instant::now() >= until => {
+                tracing::warn!("the agent's scope had not ended after {ENDS_WITHIN:?}");
+                return;
+            }
+            Ok(_) => std::thread::sleep(LOOKED_AT_EVERY),
+            Err(error) => {
+                tracing::debug!("cannot follow the agent's scopes: {error}");
+                return;
+            }
+        }
     }
 }
 

@@ -124,9 +124,10 @@ impl Agents {
     /// under its name.
     async fn remove(&self, name: String, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         self.work(&header, move |broker, _| {
-            broker.agent(&name)?;
+            let agent = broker.agent(&name)?;
             broker.stop(&name);
-            home::forget(&name)?;
+            start::wait_until_ended(&broker.session, &agent.token);
+            home::forget(&agent.token)?;
             locked(&broker.agents).remove(&name)?;
             broker.restart(&name);
             broker.changed();
@@ -281,7 +282,7 @@ impl Agents {
                     agent = agent.name
                 ));
             }
-            let home = home::of(&agent.name)?;
+            let home = home::of(&agent.token)?;
             let scope = start::scope_of(process);
             let (run, socket) = socket::listen_for_run(&broker, &agent.name, scope)?;
             if let Err(error) = watch_run(&broker, &sender, &run) {

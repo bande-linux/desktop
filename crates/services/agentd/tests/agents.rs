@@ -277,7 +277,10 @@ fn a_person_adds_an_agent_gives_it_notes_and_a_folder_sees_what_it_did_and_undoe
         "Stop closes the agent's connection"
     );
 
-    let kept = at("data/bande/agent-homes/Organiser");
+    let saved: Json =
+        serde_json::from_slice(&fs::read(at("state/bande/agents/agents.json")).unwrap()).unwrap();
+    let token = saved[0]["token"].as_str().unwrap();
+    let kept = at("data/bande/agent-homes").join(token);
     fs::create_dir_all(&kept).unwrap();
     fs::write(kept.join("key"), "secret").unwrap();
     let cache = kept.join("go/pkg/mod");

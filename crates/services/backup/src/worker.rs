@@ -277,16 +277,16 @@ impl Worker {
                 self.reading -= 1;
                 self.shared.readers.fetch_sub(1, Ordering::SeqCst);
                 self.unmount_when_unused();
+                self.start_pending();
             }
             choose @ (Command::Choose { .. }
             | Command::EraseAndChoose { .. }
             | Command::StopUsing) => {
                 if self.busy {
                     self.shared.stopper.stop(StopReason::Reconfigured);
-                    self.pending = Some(choose);
-                } else {
-                    self.start_reconfiguring(choose);
                 }
+                self.pending = Some(choose);
+                self.start_pending();
             }
             Command::OpenBrowser(client) => self.open_browser(client),
             Command::CloseBrowser(client) | Command::ClientGone(client) => {
@@ -302,8 +302,8 @@ impl Worker {
                 self.backing_up = false;
                 answer(&mut self.stops);
                 self.unmount_when_unused();
-                if let Some(pending) = self.pending.take() {
-                    self.start_reconfiguring(pending);
+                if self.pending.is_some() {
+                    self.start_pending();
                 } else if std::mem::take(&mut self.run_again) {
                     self.reconcile(true);
                 }
@@ -338,7 +338,20 @@ impl Worker {
         }
     }
 
+    fn start_pending(&mut self) {
+        if !self.busy
+            && self.reading == 0
+            && let Some(pending) = self.pending.take()
+        {
+            self.start_reconfiguring(pending);
+        }
+    }
+
     fn read(&mut self, reading: Reading) {
+        if self.pending.is_some() || (self.busy && !self.backing_up) {
+            reading(Err(io::Error::other("the backup is being set up")));
+            return;
+        }
         let Some(destination) = self.shared.state().destination else {
             reading(Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -355,7 +368,7 @@ impl Worker {
                     Ok((repository_on(&destination, &mount_point)?, host()?))
                 }),
                 false => Err(io::Error::new(
-                    io::ErrorKind::NotFound,
+                    io::ErrorKind::NotConnected,
                     "the backup location is away",
                 )),
             };
@@ -388,7 +401,7 @@ impl Worker {
     }
 
     fn reconcile(&mut self, forced: bool) {
-        if self.busy {
+        if self.busy || self.pending.is_some() {
             return;
         }
         let browsing = self.browser.is_some();

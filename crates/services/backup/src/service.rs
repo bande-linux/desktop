@@ -138,7 +138,7 @@ async fn caller_uid(connection: &zbus::Connection, header: &Header<'_>) -> fdo::
 fn unread(error: &std::io::Error) -> fdo::Error {
     tracing::warn!("cannot read the backups: {error}");
     match error.kind() {
-        std::io::ErrorKind::NotFound => fdo::Error::FileNotFound(error.to_string()),
+        std::io::ErrorKind::NotConnected => fdo::Error::FileNotFound(error.to_string()),
         _ => fdo::Error::Failed(error.to_string()),
     }
 }
@@ -336,6 +336,9 @@ impl Service {
         let caller = caller_uid(connection, &header).await?;
         if paths.len() > MOST_PATHS || !paths.iter().all(|path| versions::is_plain_path(path)) {
             return Err(fdo::Error::InvalidArgs("not plain paths".to_owned()));
+        }
+        if paths.is_empty() {
+            return Ok(Vec::new());
         }
         self.read(LIST_LIMIT, move |repository, host| {
             versions::list(repository, host, &paths, caller)

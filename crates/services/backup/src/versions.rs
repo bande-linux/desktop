@@ -37,7 +37,6 @@ struct Node {
     mtime: String,
 }
 
-/// Whether `path` is absolute and names each folder on the way plainly, without `.` or `..`.
 pub fn is_plain_path(path: &str) -> bool {
     path.len() <= LONGEST_PATH
         && !path.contains('\0')
@@ -54,7 +53,6 @@ pub fn is_snapshot_id(id: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Whether `file` is a regular file its sender opened for writing.
 pub fn is_writable_file(file: &OwnedFd) -> bool {
     let regular = fstat(file)
         .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile);
@@ -100,7 +98,6 @@ fn find(
     owned_files(&output, paths, caller)
 }
 
-/// Every backup of the files at `paths` that `caller` owned then.
 pub fn list(
     repository: &Repository,
     host: &str,
@@ -130,7 +127,6 @@ pub fn list(
         .collect())
 }
 
-/// Writes the file at `path` as the backup `snapshot` holds it into `into`, if `caller` owned it.
 pub fn restore(
     repository: &Repository,
     host: &str,

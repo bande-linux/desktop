@@ -2,3 +2,8 @@ debian/build/bin/bande-indexer usr/bin/
 crates/services/index/data/bande-indexer.service usr/lib/systemd/user/
 crates/services/index/data/org.bande.Search.service usr/share/dbus-1/services/
 debian/build/l10n/development/bande-indexer/* usr/share/bande/l10n/bande-indexer/
+debian/build/bin/bande-files-intents usr/libexec/
+crates/services/files-intents/data/bande-files-intents.service usr/lib/systemd/user/
+crates/services/files-intents/data/org.bande.Intents.Files.service usr/share/dbus-1/services/
+debian/build/intents/bande-files-intents/* usr/share/bande/intents/
+debian/build/l10n/development/bande-files-intents/* usr/share/bande/l10n/bande-files-intents/

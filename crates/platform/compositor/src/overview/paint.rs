@@ -14,7 +14,6 @@ use crate::scene::{
     BlurElement, CORNER_RADIUS, FillElement, Piece, fresh, pieces_of, premultiplied, rounded,
     scaled_pieces,
 };
-use crate::shell::toplevel_names;
 use crate::state::{OutputElement, State};
 use crate::window::Window;
 
@@ -41,8 +40,7 @@ impl State {
             self.overview.title = None;
             return;
         };
-        let (title, app_id) = toplevel_names(&surface);
-        let text = if title.is_empty() { app_id } else { title };
+        let text = self.overview_label(&surface);
         let scale = self.window_index(&surface).map_or(1.0, |index| {
             self.screens[self.screen_of(&self.windows[index])].scale()
         });

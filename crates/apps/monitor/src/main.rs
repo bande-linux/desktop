@@ -1,3 +1,5 @@
+mod intents;
+
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -5,7 +7,7 @@ use std::time::{Duration, Instant};
 use accesskit::TreeUpdate;
 use bande_l10n::tr;
 
-use bande_app::{Cx, Info, Keys, Kind, Menus, Program, View, WindowId};
+use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, View, WindowId};
 use bande_app_menu::Entry;
 use bande_monitor::{
     Asked, BatteryReport, Catalog, FILES_APP_ID, INSPECTOR_SIZE, INTERVAL, Icons, InspectorView,
@@ -434,6 +436,10 @@ impl Program for SystemMonitor {
             self.sample(cx);
         }
         cx.refresh_menus();
+    }
+
+    fn intents(_: &MainLoop<Self>) -> Option<bande_intents::Owner> {
+        Some(intents::owner())
     }
 
     fn deadline(&self) -> Option<Instant> {

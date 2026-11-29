@@ -1102,7 +1102,8 @@ fn resolve(view: &mut CalendarView, action: &str) {
         Confirm::Delete(found) => view.apply_delete(&found, scope),
         Confirm::RemoveAccount(id) => view.requests.push(Request::RemoveAccount(id)),
         Confirm::Import(objects, calendar) => {
-            for object in objects {
+            for mut object in objects {
+                object.mark_from_outside();
                 view.library
                     .put_object(calendar, crate::invite::without_method(object));
             }

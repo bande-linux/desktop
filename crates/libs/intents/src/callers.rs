@@ -67,22 +67,37 @@ impl Callers {
         sender: &str,
         manifests: &Manifests,
     ) -> Result<(), Refusal> {
-        let proxy = DBusProxy::new(bus).await?;
-        for name in PASSING_ON.into_iter().chain(manifests.bus_names()) {
-            let Ok(name) = BusName::try_from(name.to_owned()) else {
-                continue;
-            };
-            if proxy
-                .get_name_owner(name)
-                .await
-                .is_ok_and(|owner| owner.as_str() == sender)
-            {
-                return Ok(());
-            }
+        let names: Vec<&str> = PASSING_ON
+            .into_iter()
+            .chain(manifests.bus_names())
+            .collect();
+        match owns_any(bus, sender, &names).await? {
+            true => Ok(()),
+            false => Err(Refusal::new(
+                Reason::AccessDenied,
+                tr!("This program cannot act for an agent"),
+            )),
         }
-        Err(Refusal::new(
-            Reason::AccessDenied,
-            tr!("This program cannot act for an agent"),
-        ))
     }
+}
+
+pub(crate) async fn owns_any(
+    bus: &zbus::Connection,
+    sender: &str,
+    names: &[&str],
+) -> Result<bool, Refusal> {
+    let proxy = DBusProxy::new(bus).await?;
+    for name in names {
+        let Ok(name) = BusName::try_from((*name).to_owned()) else {
+            continue;
+        };
+        if proxy
+            .get_name_owner(name)
+            .await
+            .is_ok_and(|owner| owner.as_str() == sender)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

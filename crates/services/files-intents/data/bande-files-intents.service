@@ -1,0 +1,8 @@
+[Unit]
+Description=Bande file operations for other programs
+
+[Service]
+Slice=session.slice
+Type=dbus
+BusName=org.bande.Intents.Files
+ExecStart=/usr/libexec/bande-files-intents

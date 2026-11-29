@@ -10,6 +10,9 @@ use zbus::zvariant::OwnedObjectPath;
 
 use crate::systemd_config;
 
+/// What it inhibits, who, why, the mode, the user and the process.
+pub type Inhibitor = (String, String, String, String, u32, u32);
+
 #[zbus::proxy(
     interface = "org.freedesktop.login1.Manager",
     default_service = "org.freedesktop.login1",
@@ -23,6 +26,8 @@ pub trait Manager {
         why: &str,
         mode: &str,
     ) -> zbus::Result<zbus::zvariant::OwnedFd>;
+
+    fn list_inhibitors(&self) -> zbus::Result<Vec<Inhibitor>>;
 
     fn get_session(&self, session_id: &str) -> zbus::Result<OwnedObjectPath>;
 

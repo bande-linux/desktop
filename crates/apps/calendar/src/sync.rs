@@ -16,6 +16,7 @@ pub struct Outcome {
     pub conflicts: Vec<String>,
     pub copies: Vec<KeptCopy>,
     pub refused: Vec<(String, u16)>,
+    pub shared: Option<bool>,
     pub error: Option<Error>,
 }
 
@@ -106,6 +107,7 @@ pub fn sync_calendar(client: &Client, calendar: &Calendar) -> Result<Outcome, Er
             .iter()
             .map(|refused| (summary(&refused.data), refused.status))
             .collect(),
+        shared: synced.shared,
         error: synced.error,
     })
 }
@@ -138,6 +140,7 @@ pub fn subscription_outcome(info: &CalendarInfo, data: &str, alerts: bool) -> Op
         conflicts: Vec::new(),
         copies: Vec::new(),
         refused: Vec::new(),
+        shared: None,
         error: None,
     })
 }
@@ -149,6 +152,9 @@ pub fn apply(library: &mut Library, outcome: Outcome, replace_all: bool) -> Appl
     let calendar = &mut library.calendars[index];
     calendar.info.ctag = outcome.ctag;
     calendar.info.sync_token = outcome.sync_token;
+    if let Some(shared) = outcome.shared {
+        calendar.info.shared = shared;
+    }
     if replace_all {
         calendar.objects.clear();
     }

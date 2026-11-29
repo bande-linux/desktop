@@ -7,6 +7,82 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "a client's id"
+msgstr "en klients id"
+
+msgid "No client is described as “{client}”. A client’s package puts {file} in a data folder, or you do."
+msgstr "Ingen klient beskrivs som ”{client}”. En klients paket lägger {file} i en datamapp, eller så gör du det."
+
+msgid "{file} does not describe a client: it needs “command”, “config” and “key”."
+msgstr "{file} beskriver ingen klient: den behöver ”command”, ”config” och ”key”."
+
+msgid "{file} cannot be read: {error}"
+msgstr "{file} kan inte läsas: {error}"
+
+msgid "{file} is not plain JSON, so it is left as it is. Add the server to it yourself."
+msgstr "{file} är inte ren JSON, så den lämnas som den är. Lägg till servern i den själv."
+
+msgid "In {file}, under “{key}”:"
+msgstr "I {file}, under ”{key}”:"
+
+msgid "Write this? [y/N]"
+msgstr "Skriva detta? [j/N]"
+
+msgctxt "the answer yes"
+msgid "y"
+msgstr "j"
+
+msgid "{file} was left as it was."
+msgstr "{file} lämnades som den var."
+
+msgid "{file} cannot be written: {error}"
+msgstr "{file} kan inte skrivas: {error}"
+
+msgid "{file} now starts the agent's server."
+msgstr "{file} startar nu agentens server."
+
+msgid "Install bande-agent to connect agents."
+msgstr "Installera bande-agent för att ansluta agenter."
+
+msgid "{agent} is added. Give it permissions in Settings, under Agents."
+msgstr "{agent} är tillagd. Ge den behörigheter i Inställningar, under Agenter."
+
+msgid "For an agent with a shell, the skill is in {folder}"
+msgstr "För en agent med skal finns färdigheten i {folder}"
+
+msgid "{program} cannot be started: {error}. Install bande-agent."
+msgstr "{program} kan inte startas: {error}. Installera bande-agent."
+
+msgid "The server cannot be talked to"
+msgstr "Det går inte att tala med servern"
+
+msgid "The server stopped: {error}"
+msgstr "Servern stannade: {error}"
+
+msgid "The server ended without an answer"
+msgstr "Servern avslutade utan svar"
+
+msgid "The server gave an answer that is not JSON"
+msgstr "Servern gav ett svar som inte är JSON"
+
+msgid "Tools: {tools}"
+msgstr "Verktyg: {tools}"
+
+msgid "Found: {count}"
+msgstr "Hittade: {count}"
+
+msgid "Test of {agent}"
+msgstr "Test av {agent}"
+
+msgid "Made by “bande agent test” and undone at once."
+msgstr "Gjord av ”bande agent test” och ångrad direkt."
+
+msgid "The skill cannot be copied to {folder}: {error}"
+msgstr "Färdigheten kan inte kopieras till {folder}: {error}"
+
+msgid "The skill is in {folder}"
+msgstr "Färdigheten finns i {folder}"
+
 msgid "Nothing installed can do “{intent}”. See “bande”."
 msgstr "Inget som är installerat kan göra ”{intent}”. Se ”bande”."
 

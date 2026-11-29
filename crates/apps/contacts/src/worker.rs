@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
 use bande_address_book::store::Book;
@@ -5,7 +6,6 @@ use bande_address_book::sync::{Outcome, sync_book};
 use bande_dav::offer::{self, Answer, Offer};
 use bande_dav::{Client, Credentials, Error, FoundAddressBooks, Service};
 use bande_discovery::Resolver;
-use bande_inbox::Outbox;
 use bande_keyring::Passwords;
 
 const KEYRING: &str = "org.bande.Contacts";
@@ -63,10 +63,9 @@ pub enum Reply {
     OfferFailed(String),
 }
 
-fn run(job: Job, passwords: &mut Passwords, outbox: &Outbox<Reply>) {
-    let reply = |reply: Reply| {
-        outbox.send(reply);
-    };
+type Deliver = Arc<dyn Fn(Reply) + Send + Sync>;
+
+fn run(job: Job, passwords: &mut Passwords, reply: &dyn Fn(Reply)) {
     match job {
         Job::Sync(books) => {
             for (account, user, book) in books {
@@ -136,32 +135,34 @@ fn run(job: Job, passwords: &mut Passwords, outbox: &Outbox<Reply>) {
 
 pub struct Worker {
     jobs: Sender<Job>,
-    outbox: Outbox<Reply>,
+    deliver: Deliver,
 }
 
 impl Worker {
-    pub fn start(outbox: Outbox<Reply>) -> std::io::Result<Self> {
+    /// Starts the thread that talks to the servers; `deliver` gets what it answers.
+    pub fn start(deliver: impl Fn(Reply) + Send + Sync + 'static) -> std::io::Result<Self> {
         let (jobs, inbox) = channel::<Job>();
-        let replies = outbox.clone();
+        let deliver: Deliver = Arc::new(deliver);
+        let replies = Arc::clone(&deliver);
         std::thread::Builder::new()
             .name("sync".to_owned())
             .spawn(move || {
                 let mut passwords = Passwords::new(KEYRING);
                 for job in inbox {
-                    run(job, &mut passwords, &replies);
+                    run(job, &mut passwords, &*replies);
                 }
             })?;
-        Ok(Self { jobs, outbox })
+        Ok(Self { jobs, deliver })
     }
 
     /// Runs `job`: a lookup or sign-in of the account sheet on a thread of its own, so a long
     /// sync never holds it up; everything else in order on the sync thread.
     pub fn send(&self, job: Job) {
         if matches!(job, Job::Find { .. } | Job::SignIn { .. }) {
-            let outbox = self.outbox.clone();
+            let deliver = Arc::clone(&self.deliver);
             let spawned = std::thread::Builder::new()
                 .name("account-setup".to_owned())
-                .spawn(move || run(job, &mut Passwords::new(KEYRING), &outbox));
+                .spawn(move || run(job, &mut Passwords::new(KEYRING), &*deliver));
             if let Err(error) = spawned {
                 tracing::warn!("cannot look up the account: {error}");
             }

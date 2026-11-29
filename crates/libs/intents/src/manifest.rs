@@ -120,11 +120,23 @@ impl Manifests {
             .find(|manifest| manifest.things.contains_key(kind))
     }
 
-    /// The manifest of the program whose receipts are named with `of`'s domain.
+    /// The manifest of a program that serves `of`'s domain.
     pub fn serving(&self, of: &str) -> Option<&Manifest> {
         let wanted = domain(of);
         self.0
             .iter()
             .find(|manifest| manifest.intents.keys().any(|id| domain(id) == wanted))
+    }
+
+    /// The manifest of the program whose receipts are named with `of`'s domain: the one that
+    /// performs there.
+    pub fn performing(&self, of: &str) -> Option<&Manifest> {
+        let wanted = domain(of);
+        self.0.iter().find(|manifest| {
+            manifest
+                .intents
+                .iter()
+                .any(|(id, definition)| domain(id) == wanted && !definition.only_reads())
+        })
     }
 }

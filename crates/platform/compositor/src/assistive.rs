@@ -33,7 +33,7 @@ pub(crate) fn screen_reader_installed() -> bool {
 #[derive(Default)]
 pub(crate) struct Assistive {
     pub(crate) settings: Accessibility,
-    screen_reader: Option<Child>,
+    pub(crate) screen_reader: Option<Child>,
     pub(crate) session_bus: Option<Connection>,
     remembering: Option<Sender<Remembered>>,
     record: Option<PathBuf>,
@@ -239,6 +239,7 @@ impl Compositor {
             && !matches!(child.try_wait(), Ok(None))
         {
             assistive.screen_reader = None;
+            self.state.keyboard_monitor.follow_screen_reader(None);
             if assistive.settings.screen_reader {
                 self.state.toggle_screen_reader();
             }
@@ -253,7 +254,12 @@ impl Compositor {
                     command.env("WAYLAND_DISPLAY", name);
                 }
                 match command.spawn() {
-                    Ok(child) => self.state.assistive.screen_reader = Some(child),
+                    Ok(child) => {
+                        self.state
+                            .keyboard_monitor
+                            .follow_screen_reader(Some(child.id()));
+                        self.state.assistive.screen_reader = Some(child);
+                    }
                     Err(error) => {
                         tracing::warn!("cannot start the screen reader: {error}");
                         self.state.toggle_screen_reader();
@@ -261,7 +267,10 @@ impl Compositor {
                 }
             }
             (true, running) => self.state.assistive.screen_reader = running,
-            (false, Some(child)) => stop(child),
+            (false, Some(child)) => {
+                self.state.keyboard_monitor.follow_screen_reader(None);
+                stop(child);
+            }
             (false, None) => {}
         }
     }

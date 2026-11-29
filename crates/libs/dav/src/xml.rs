@@ -1,5 +1,5 @@
 use crate::client::Service;
-use crate::http::Error;
+use crate::http::{Error, join, same_resource};
 
 pub const DAV: &str = "DAV:";
 pub const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
@@ -101,6 +101,37 @@ impl Entry {
             })
     }
 
+    /// Whether someone else can read this collection at `url`, as far as the server says: it has
+    /// another `owner` (RFC 3744), or the server names whom it is shared with.
+    pub fn shared(&self, url: &str) -> bool {
+        let principal = |name| {
+            let hrefs = self.prop(DAV, name)?.hrefs();
+            hrefs.first().map(|href| join(url, href))
+        };
+        let owned_elsewhere = match (principal("owner"), principal("current-user-principal")) {
+            (Some(owner), Some(user)) => !same_resource(&owner, &user),
+            _ => false,
+        };
+        let with_access = |access: &Element| {
+            ["shared-owner", "read", "read-write"]
+                .iter()
+                .any(|kind| access.child(DAV, kind).is_some())
+        };
+        owned_elsewhere
+            || self.prop(DAV, "share-access").is_some_and(with_access)
+            || self
+                .prop(DAV, "invite")
+                .is_some_and(|invite| invite.child(DAV, "sharee").is_some())
+            || self
+                .prop(CALSERVER, "invite")
+                .is_some_and(|invite| invite.child(CALSERVER, "user").is_some())
+            || self.prop(DAV, "resourcetype").is_some_and(|kind| {
+                ["shared", "shared-owner"]
+                    .iter()
+                    .any(|shared| kind.child(CALSERVER, shared).is_some())
+            })
+    }
+
     pub fn text(&self, namespace: &str, name: &str) -> Option<&str> {
         self.prop(namespace, name)
             .map(|prop| prop.text.as_str())
@@ -180,6 +211,15 @@ pub fn escape(text: &str) -> String {
 
 const NAMESPACES: &str = "xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:ic=\"http://apple.com/ns/ical/\"";
 
+pub(crate) const SHARING: [&str; 6] = [
+    "d:resourcetype",
+    "d:owner",
+    "d:current-user-principal",
+    "d:share-access",
+    "d:invite",
+    "cs:invite",
+];
+
 pub fn propfind(props: &[&str]) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:propfind {NAMESPACES}><d:prop>{}</d:prop></d:propfind>",
@@ -230,4 +270,34 @@ pub fn mkcalendar(name: &str, color: &str) -> String {
         escape(name),
         escape(color)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_multistatus;
+
+    #[test]
+    fn a_collection_someone_else_can_read_is_known_from_its_server() {
+        let shared = |properties: &str| {
+            let body = format!(
+                "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"http://calendarserver.org/ns/\"><d:response>\
+                 <d:href>/work/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>/me/</d:href>\
+                 </d:current-user-principal>{properties}</d:prop></d:propstat></d:response></d:multistatus>"
+            );
+            let status = parse_multistatus(&body).expect("XML");
+            status.entries[0].shared("https://fjord.example/work/")
+        };
+        let owner = |path: &str| format!("<d:owner><d:href>{path}</d:href></d:owner>");
+        assert!(!shared(""));
+        assert!(!shared(&owner("https://fjord.example/me/")));
+        assert!(shared(&owner("/ann/")));
+        assert!(!shared("<d:share-access><d:not-shared/></d:share-access>"));
+        assert!(shared("<d:share-access><d:shared-owner/></d:share-access>"));
+        assert!(shared(
+            "<d:invite><d:sharee><d:href>mailto:ann@fjord.example</d:href></d:sharee></d:invite>"
+        ));
+        assert!(shared(
+            "<cs:invite><cs:user><d:href>/ann/</d:href></cs:user></cs:invite>"
+        ));
+    }
 }

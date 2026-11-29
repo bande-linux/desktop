@@ -38,7 +38,7 @@ apt install bande-notes
   (Shift+Ctrl+X) and the lists style the text. A new note left empty is not kept.
 - **Notes and folders.** File ▸ New Note (Ctrl+N, or the New Note action of the app's icon)
   starts a note in the shown folder; Delete Note (Delete in the list) moves a note to the
-  account's Trash, and Undo Delete (Ctrl+Z outside the editor) brings it back, up to 20 steps;
+  account's Trash and keeps it on this computer for 30 days, and Undo Delete (Ctrl+Z outside the editor) brings it back, up to 20 steps;
   Move To files the note in any other folder, of any account. Find (Ctrl+F) searches the shown
   folder's notes.
 - **Sync.** Each account has a worker thread with its own connection; edits, deletions and moves
@@ -55,12 +55,19 @@ apt install bande-notes
   note's title, text and date. The sidebar names each account and whether it is offline or not
   signed in.
 
+- **Intents.** Notes owns the `notes` domain of Bande Intents
+  (`docs/architecture/intents/domains/notes.md`), also without a window: `bande notes append`, "new
+  note milk" in Search. `src/intents.rs` declares it and `src/owner.rs` serves it from the same store
+  and account workers as the window.
+
 ## Tests
 
+`tests/intents.rs` writes, trashes and undoes through the intents without a window, types in the
+window while an intent changes the same note, and runs what every owner must stand.
 `tests/notes.rs` syncs a note through Debian's `dovecot` (Mail's test server from
 `bande-mail-core`'s `testing` feature): a note written by another client arrives, an edit
-replaces it keeping its identifier and creation date, and a conflicting edit keeps both
-versions. It skips itself when `/usr/sbin/dovecot` is not installed. `src/note.rs` has the
+replaces it keeping its identifier and creation date, a conflicting edit keeps both
+versions, and a folder somebody else is let into is seen as shared. It skips itself when `/usr/sbin/dovecot` is not installed. `src/note.rs` has the
 format's parser and writer test. The whole test list is in `docs/quality/tests.md`.
 
 ## Licence

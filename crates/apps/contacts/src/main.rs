@@ -6,10 +6,14 @@ use std::time::{Duration, Instant};
 use accesskit::TreeUpdate;
 use bande_address_book::store::{Account, AccountKind, BookInfo, Library, data_dir};
 use bande_address_book::sync::apply;
-use bande_address_book::vcard::{Card, Contact, Label, Labelled, Photo, parse_cards};
-use bande_app::{Cx, Dropping, FileDrop, Info, Keys, Kind, Menus, Program, View, WindowId};
+use bande_address_book::vcard::{Card, Contact, Label, Labelled, Photo, name_parts, parse_cards};
+use bande_app::{
+    Cx, Dropping, FileDrop, Info, Keys, Kind, MainLoop, Menus, Program, View, WindowId,
+};
 use bande_app_menu::{Entry, edit_submenu};
+use bande_contacts::intents::{self, CONTACT, Held, Names, Work, owner};
 use bande_contacts::offer::CONTACT_ARGUMENT;
+use bande_contacts::service::{KEEPER, start_worker};
 use bande_contacts::setup::{Done, problem};
 use bande_contacts::view::{
     ADD_ACCOUNT, ContactsView, DELETE_CONTACT, EDIT_CONTACT, EXPORT, FIND, IMPORT, MERGE,
@@ -18,8 +22,9 @@ use bande_contacts::view::{
 use bande_contacts::widgets::{SIDEBAR_WIDTH, TOOLBAR_HEIGHT};
 use bande_contacts::worker::{Job, Reply, Worker};
 use bande_dav::offer::{Answer, Offer};
-use bande_dav::{Applied, Credentials, Error, FoundAddressBooks, new_uid};
+use bande_dav::{Applied, Credentials, Error, FoundAddressBooks, Lock, new_uid};
 use bande_inbox::Inbox;
+use bande_intents::{Owner, Refusal, reference_token};
 use bande_l10n::{tr, trn};
 use bande_toolkit::ui::{Event, Key};
 use bande_toolkit::{Appearance, FrameRegions, Rect, Scene, Window, WindowEvent};
@@ -231,18 +236,10 @@ fn contact_from(text: &str) -> Contact {
         Some((name, email)) => (name.trim().trim_matches('"'), email.trim_end_matches('>')),
         None => ("", text),
     };
-    let mut contact = Contact::default();
-    match name.split_once(',') {
-        Some((family, given)) => {
-            contact.name.family = family.trim().to_owned();
-            contact.name.given = given.trim().to_owned();
-        }
-        None => {
-            let mut words = name.split_whitespace().collect::<Vec<_>>();
-            contact.name.family = words.pop().unwrap_or_default().to_owned();
-            contact.name.given = words.join(" ");
-        }
-    }
+    let mut contact = Contact {
+        name: name_parts(name),
+        ..Contact::default()
+    };
     if !email.trim().is_empty() {
         contact.emails.push(Labelled {
             label: Label::Other,
@@ -257,6 +254,8 @@ struct Contacts {
     parked: Option<Pane>,
     worker: Worker,
     replies: Inbox<Reply>,
+    _lock: Lock,
+    names: Option<Names>,
     chosen: Inbox<Chosen>,
     online: Inbox<bool>,
     syncing: bool,
@@ -288,7 +287,7 @@ impl Contacts {
             Ok(window) => self.main = Some(window),
             Err(error) => {
                 tracing::warn!("cannot open a window: {error}");
-                self.parked = Some(parked());
+                self.parked = Some(parked(Library::load(data_dir())));
             }
         }
     }
@@ -665,6 +664,16 @@ impl Contacts {
         }
     }
 
+    fn select(&mut self, cx: &mut Cx<Self>, reference: &str) {
+        let names = self.names.take();
+        if let (Some(names), Some(view)) = (&names, self.view(cx))
+            && let Some(held) = names.held(&view.library, reference)
+        {
+            view.select_held(&held);
+        }
+        self.names = names;
+    }
+
     fn arguments(&mut self, cx: &mut Cx<Self>, arguments: Vec<String>, directory: &Path) {
         self.show(cx);
         let mut paths = Vec::new();
@@ -679,6 +688,8 @@ impl Contacts {
                 if let Some(view) = self.view(cx) {
                     view.select_uid(uid);
                 }
+            } else if reference_token(&argument, CONTACT).is_some() {
+                self.select(cx, &argument);
             } else {
                 paths.push(
                     bande_xdg::path_from_file_uri(&argument)
@@ -693,9 +704,9 @@ impl Contacts {
     }
 }
 
-fn parked() -> Pane {
+fn parked(library: Library) -> Pane {
     Pane(
-        ContactsView::new(Library::load(data_dir()), Appearance::default()),
+        ContactsView::new(library, Appearance::default()),
         FileDrop::default(),
     )
 }
@@ -712,6 +723,45 @@ fn follow_online(outbox: bande_inbox::Outbox<bool>) {
     });
 }
 
+struct Running(MainLoop<Contacts>);
+
+fn closing() -> Refusal {
+    Refusal::unavailable(tr!("Contacts is closing"))
+}
+
+impl intents::Program for Running {
+    fn read(&self, work: Work) -> Result<(), Refusal> {
+        self.0
+            .run(move |app, cx| {
+                if let Some(view) = app.view(cx) {
+                    work(&mut view.library);
+                }
+            })?
+            .ok_or_else(closing)
+    }
+
+    fn change(&self, held: Vec<Held>, work: Work) -> Result<(), Refusal> {
+        let changed = self
+            .0
+            .run(move |app, cx| {
+                let changed = app
+                    .view(cx)
+                    .is_some_and(|view| view.change_for_program(&held, work));
+                app.serve(cx);
+                changed
+            })?
+            .ok_or_else(closing)?;
+        match changed {
+            true => Ok(()),
+            false => Err(Refusal::conflict(tr!("The contact is being edited"))),
+        }
+    }
+
+    fn launch(&self, arguments: Vec<String>) -> Result<(), Refusal> {
+        self.0.launch(arguments)
+    }
+}
+
 impl Program for Contacts {
     type View = Pane;
 
@@ -719,15 +769,27 @@ impl Program for Contacts {
         let replies = Inbox::new()?;
         let online = Inbox::new()?;
         follow_online(online.outbox());
+        let outbox = replies.outbox();
+        let service = KEEPER.lend(move |reply| {
+            outbox.send(reply);
+        })?;
+        let names = Names::open()
+            .inspect_err(|error| tracing::warn!("cannot name contacts to programs: {error}"))
+            .ok();
         let mut contacts = Self {
             main: None,
-            parked: Some(parked()),
-            worker: Worker::start(replies.outbox())?,
+            parked: Some(parked(service.library)),
+            worker: match service.worker {
+                Some(worker) => worker,
+                None => start_worker()?,
+            },
             replies,
+            _lock: service.lock,
+            names,
             chosen: Inbox::new()?,
             online,
-            syncing: false,
-            again: false,
+            syncing: service.syncing,
+            again: service.again,
             next_sync: Instant::now() + SYNC_EVERY,
         };
         if !arguments.is_empty() {
@@ -861,6 +923,21 @@ impl Program for Contacts {
 
     fn deadline(&self) -> Option<Instant> {
         Some(self.next_sync)
+    }
+
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        Some(owner(Running(main_loop.clone())))
+    }
+
+    fn current(&self, cx: &Cx<Self>, kind: &str) -> Vec<String> {
+        let shown = self.main.filter(|_| kind == CONTACT);
+        shown
+            .and_then(|main| cx.view(main))
+            .and_then(|pane| pane.0.selected())
+            .zip(self.names.as_ref())
+            .map(|(held, names)| names.reference(&held))
+            .into_iter()
+            .collect()
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>, now: Instant) {

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
 
+use bande_design::Color;
 use skrifa::bitmap::{BitmapData, Origin};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -10,21 +11,27 @@ use skrifa::raw::TableProvider;
 use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 use vello_cpu::kurbo::{self, Affine, BezPath, Vec2};
 
+use crate::colr;
 use crate::scene::{Image, Rect, premultiply};
 use crate::text::GlyphRun;
 
 pub(crate) const TOLERANCE: f64 = 0.004;
 
+const LAYERS_TABLE: Tag = Tag::new(b"COLR");
 const COLOR_TABLES: [Tag; 4] = [
-    Tag::new(b"COLR"),
+    LAYERS_TABLE,
     Tag::new(b"CBDT"),
     Tag::new(b"sbix"),
     Tag::new(b"SVG "),
 ];
 const UNUSED_FRAMES: u64 = 64;
+const COLOURED_BYTES: u64 = 64 << 20;
 const KNOWN_BOUNDS: usize = 16384;
 const COLOUR_GLYPH: kurbo::Rect = kurbo::Rect::new(-1.0, -2.0, 2.0, 1.0);
-const LARGEST_BITMAP: u32 = 2048;
+const GLYPH_TOLERANCE: f64 = 1e-5;
+const LARGEST_SIZE: f32 = 1e6;
+const STEEPEST_SKEW: f32 = 89.0;
+pub(crate) const LARGEST_BITMAP: u32 = 2048;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -52,11 +59,6 @@ pub(crate) struct GlyphBitmap {
     on_pixels: bool,
 }
 
-pub(crate) enum ColourGlyph {
-    Layers,
-    Bitmap(GlyphBitmap),
-}
-
 struct Entry<T> {
     drawn: Option<Arc<T>>,
     used: u64,
@@ -65,13 +67,22 @@ struct Entry<T> {
 #[derive(Default)]
 pub(crate) struct GlyphOutlines {
     glyphs: HashMap<GlyphKey, Entry<GlyphOutline>>,
-    coloured: HashMap<GlyphKey, Entry<ColourGlyph>>,
+    coloured: HashMap<(GlyphKey, Option<Color>), Entry<GlyphBitmap>>,
     scale: f64,
     color_fonts: HashMap<FontKey, bool>,
+    layered_fonts: HashMap<FontKey, bool>,
+    coloured_bytes: u64,
     frame: u64,
 }
 
-struct Pen(BezPath);
+fn bitmap_bytes(entry: &Entry<GlyphBitmap>) -> u64 {
+    entry.drawn.as_ref().map_or(0, |bitmap| {
+        u64::from(bitmap.image.width()) * u64::from(bitmap.image.height()) * 4
+    })
+}
+
+#[derive(Default)]
+pub(crate) struct Pen(pub(crate) BezPath);
 
 impl OutlinePen for Pen {
     fn move_to(&mut self, x: f32, y: f32) {
@@ -130,7 +141,14 @@ impl GlyphOutlines {
         *self
             .color_fonts
             .entry(font_key(run))
-            .or_insert_with(|| has_color_tables(run))
+            .or_insert_with(|| has_any_table(run, &COLOR_TABLES))
+    }
+
+    fn is_layered_font(&mut self, run: &GlyphRun) -> bool {
+        *self
+            .layered_fonts
+            .entry(font_key(run))
+            .or_insert_with(|| has_any_table(run, &[LAYERS_TABLE]))
     }
 
     pub(crate) fn outline(&mut self, run: &GlyphRun, glyph: u32) -> Option<Arc<GlyphOutline>> {
@@ -149,17 +167,40 @@ impl GlyphOutlines {
         entry.drawn.clone()
     }
 
-    pub(crate) fn coloured(&mut self, run: &GlyphRun, glyph: u32) -> Option<Arc<ColourGlyph>> {
+    pub(crate) fn coloured(&mut self, run: &GlyphRun, glyph: u32) -> Option<Arc<GlyphBitmap>> {
         let (frame, scale) = (self.frame, self.scale);
-        let entry = self
-            .coloured
-            .entry(glyph_key(run, glyph))
-            .or_insert_with(|| Entry {
-                drawn: coloured(run, glyph, scale).map(Arc::new),
-                used: frame,
-            });
-        entry.used = frame;
-        entry.drawn.clone()
+        let foreground = self.is_layered_font(run).then_some(run.color);
+        let key = (glyph_key(run, glyph), foreground);
+        if let Some(entry) = self.coloured.get_mut(&key) {
+            entry.used = frame;
+            return entry.drawn.clone();
+        }
+        let entry = Entry {
+            drawn: coloured(run, glyph, scale).map(Arc::new),
+            used: frame,
+        };
+        let drawn = entry.drawn.clone();
+        self.coloured_bytes += bitmap_bytes(&entry);
+        self.coloured.insert(key, entry);
+        self.keep_coloured_within(COLOURED_BYTES);
+        drawn
+    }
+
+    fn keep_coloured_within(&mut self, bytes: u64) {
+        while self.coloured_bytes > bytes {
+            let Some(oldest) = self
+                .coloured
+                .iter()
+                .filter(|(_, entry)| entry.used < self.frame)
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(key, _)| key.clone())
+            else {
+                return;
+            };
+            if let Some(entry) = self.coloured.remove(&oldest) {
+                self.coloured_bytes -= bitmap_bytes(&entry);
+            }
+        }
     }
 
     pub(crate) fn rescale(&mut self, scale: f64) -> bool {
@@ -167,6 +208,7 @@ impl GlyphOutlines {
         if rescaled {
             self.scale = scale;
             self.coloured.clear();
+            self.coloured_bytes = 0;
         }
         rescaled
     }
@@ -175,8 +217,14 @@ impl GlyphOutlines {
         let frame = self.frame;
         self.glyphs
             .retain(|_, entry| frame - entry.used < UNUSED_FRAMES);
-        self.coloured
-            .retain(|_, entry| frame - entry.used < UNUSED_FRAMES);
+        let bytes = &mut self.coloured_bytes;
+        self.coloured.retain(|_, entry| {
+            let kept = frame - entry.used < UNUSED_FRAMES;
+            if !kept {
+                *bytes -= bitmap_bytes(entry);
+            }
+            kept
+        });
         self.frame += 1;
     }
 }
@@ -188,12 +236,9 @@ fn font_key(run: &GlyphRun) -> FontKey {
     }
 }
 
-fn has_color_tables(run: &GlyphRun) -> bool {
-    FontRef::from_index(run.font_bytes(), run.font_index()).is_ok_and(|font| {
-        COLOR_TABLES
-            .iter()
-            .any(|tag| font.table_data(*tag).is_some())
-    })
+fn has_any_table(run: &GlyphRun, tables: &[Tag]) -> bool {
+    FontRef::from_index(run.font_bytes(), run.font_index())
+        .is_ok_and(|font| tables.iter().any(|tag| font.table_data(*tag).is_some()))
 }
 
 fn glyph_key(run: &GlyphRun, glyph: u32) -> GlyphKey {
@@ -206,13 +251,41 @@ fn glyph_key(run: &GlyphRun, glyph: u32) -> GlyphKey {
     }
 }
 
-fn coloured(run: &GlyphRun, glyph: u32, scale: f64) -> Option<ColourGlyph> {
+fn drawable(run: &GlyphRun) -> bool {
+    run.size > 0.0
+        && run.size <= LARGEST_SIZE
+        && run
+            .skew_degrees
+            .is_none_or(|degrees| degrees.abs() < STEEPEST_SKEW)
+}
+
+fn coloured(run: &GlyphRun, glyph: u32, scale: f64) -> Option<GlyphBitmap> {
+    if !drawable(run) {
+        return None;
+    }
     let font = FontRef::from_index(run.font_bytes(), run.font_index()).ok()?;
     let id = GlyphId::new(glyph);
-    if font.color_glyphs().get(id).is_some() {
-        return Some(ColourGlyph::Layers);
+    match font.color_glyphs().get(id) {
+        Some(_) => layers(&font, run, id, scale),
+        None => bitmap(&font, run, id, scale),
     }
-    bitmap(&font, run, id, scale).map(ColourGlyph::Bitmap)
+}
+
+fn layers(font: &FontRef<'_>, run: &GlyphRun, id: GlyphId, scale: f64) -> Option<GlyphBitmap> {
+    let painted = colr::paint(font, run, id, scale)?;
+    let (width, height) = painted.size;
+    let area = Rect::new(
+        painted.area.x0 as f32,
+        painted.area.y0 as f32,
+        painted.area.width() as f32,
+        painted.area.height() as f32,
+    );
+    let on_pixels = (painted.area.width() * scale - f64::from(width)).abs() < 0.5;
+    Some(GlyphBitmap {
+        image: Image::from_premultiplied(width, height, painted.pixels)?,
+        area,
+        on_pixels,
+    })
 }
 
 fn bitmap(font: &FontRef<'_>, run: &GlyphRun, id: GlyphId, scale: f64) -> Option<GlyphBitmap> {
@@ -303,10 +376,14 @@ fn run_transform(run: &GlyphRun) -> Affine {
 }
 
 fn draw(run: &GlyphRun, glyph: u32) -> Option<BezPath> {
+    if !drawable(run) {
+        return None;
+    }
     let (mut path, units_per_em) = unscaled(run, glyph)?;
     path.apply_affine(run_transform(run) * Affine::scale(1.0 / units_per_em));
+    let tolerance = TOLERANCE.max(f64::from(run.size) * GLYPH_TOLERANCE);
     let mut lines = BezPath::new();
-    kurbo::flatten(path, TOLERANCE, |element| lines.push(element));
+    kurbo::flatten(path, tolerance, |element| lines.push(element));
     Some(lines)
 }
 
@@ -341,7 +418,7 @@ pub(crate) fn ink(runs: &[GlyphRun]) -> Option<Rect> {
             let (coloured, known) = bounds
                 .fonts
                 .entry(font)
-                .or_insert_with(|| (has_color_tables(run), HashMap::new()));
+                .or_insert_with(|| (has_any_table(run, &COLOR_TABLES), HashMap::new()));
             let known_before = known.len();
             let transform = run_transform(run);
             for glyph in &run.glyphs {
@@ -367,4 +444,23 @@ pub(crate) fn ink(runs: &[GlyphRun]) -> Option<Rect> {
         painted.width() as f32,
         painted.height() as f32,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colr::tests::{SOLID, font, run};
+
+    #[test]
+    fn colour_glyphs_kept_for_later_frames_stay_within_their_room() {
+        let font = font();
+        let mut outlines = GlyphOutlines::default();
+        outlines.rescale(1.0);
+        for size in (1000..2000).step_by(25) {
+            outlines.coloured(&run(&font, SOLID, size as f32), SOLID);
+            outlines.end_frame();
+        }
+        let kept: u64 = outlines.coloured.values().map(bitmap_bytes).sum();
+        assert!(kept <= COLOURED_BYTES, "{} MiB kept", kept >> 20);
+    }
 }

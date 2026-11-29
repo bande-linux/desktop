@@ -1,5 +1,6 @@
 const _SHELL_PROTOCOL_SOURCE: &str = include_str!("../protocols/bande-shell-v1.xml");
 const _CAPTURE_PROTOCOL_SOURCE: &str = include_str!("../protocols/bande-capture-v1.xml");
+const _APPROVAL_PROTOCOL_SOURCE: &str = include_str!("../protocols/bande-approval-v1.xml");
 const _APPMENU_PROTOCOL_SOURCE: &str = include_str!("../protocols/kde-appmenu.xml");
 const _GTK_SHELL_PROTOCOL_SOURCE: &str = include_str!("../protocols/gtk-shell.xml");
 const _SESSION_PROTOCOL_SOURCE: &str = include_str!("../protocols/xdg-session-management-v1.xml");
@@ -30,6 +31,19 @@ pub mod client {
         use self::__interfaces::*;
 
         wayland_scanner::generate_client_code!("protocols/bande-capture-v1.xml");
+    }
+
+    pub use self::approval::{bande_approval_question_v1, bande_approval_v1};
+
+    mod approval {
+        use wayland_client;
+
+        pub mod __interfaces {
+            wayland_scanner::generate_interfaces!("protocols/bande-approval-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("protocols/bande-approval-v1.xml");
     }
 
     pub use self::appmenu::{org_kde_kwin_appmenu, org_kde_kwin_appmenu_manager};
@@ -91,6 +105,19 @@ pub mod server {
         use self::__interfaces::*;
 
         wayland_scanner::generate_server_code!("protocols/bande-capture-v1.xml");
+    }
+
+    pub use self::approval::{bande_approval_question_v1, bande_approval_v1};
+
+    mod approval {
+        use wayland_server;
+
+        pub mod __interfaces {
+            wayland_scanner::generate_interfaces!("protocols/bande-approval-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("protocols/bande-approval-v1.xml");
     }
 
     pub use self::appmenu::{org_kde_kwin_appmenu, org_kde_kwin_appmenu_manager};

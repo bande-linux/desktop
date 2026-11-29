@@ -84,6 +84,49 @@ pub fn uid_sets(uids: &[u32]) -> Vec<String> {
     sets
 }
 
+/// Where a server keeps mailboxes, by the beginning of their paths (RFC 2342).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Namespaces {
+    personal: Vec<String>,
+    others: Vec<String>,
+}
+
+impl Namespaces {
+    fn from_data(values: &[Value]) -> Self {
+        let prefixes = |at: usize| -> Vec<String> {
+            values
+                .get(at)
+                .and_then(Value::list)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|namespace| namespace.list()?.first()?.text())
+                .map(|prefix| utf7::decode(&prefix))
+                .collect()
+        };
+        Self {
+            personal: prefixes(1),
+            others: [prefixes(2), prefixes(3)].concat(),
+        }
+    }
+
+    /// Whether the mailbox is the user's own, not another user's or one for all.
+    pub fn is_personal(&self, path: &str) -> bool {
+        let longest = |prefixes: &[String]| {
+            prefixes
+                .iter()
+                .filter(|prefix| path.starts_with(prefix.as_str()))
+                .map(String::len)
+                .max()
+        };
+        longest(&self.others)
+            .is_none_or(|other| longest(&self.personal).is_some_and(|personal| personal >= other))
+    }
+}
+
+fn is_own(identifier: &str, login: &str) -> bool {
+    identifier.eq_ignore_ascii_case("owner") || identifier == login
+}
+
 fn mailbox_argument(path: &str) -> Result<String> {
     Some(path)
         .filter(|path| !path.chars().any(char::is_control))
@@ -421,6 +464,44 @@ impl Session {
         folders.sort_by(|a, b| a.path.cmp(&b.path));
         folders.dedup_by(|a, b| a.path == b.path);
         Ok(folders)
+    }
+
+    /// The namespaces, or none when the server has only one.
+    pub fn namespaces(&mut self) -> Result<Namespaces> {
+        if !self.has("NAMESPACE") {
+            return Ok(Namespaces::default());
+        }
+        let reply = self.run("NAMESPACE")?;
+        Ok(reply
+            .data
+            .iter()
+            .find(|values| values.first().is_some_and(|word| word.is_atom("NAMESPACE")))
+            .map(|values| Namespaces::from_data(values))
+            .unwrap_or_default())
+    }
+
+    /// Whether the server's access list (RFC 4314) names anyone but the user, known exactly by
+    /// `login`, or is not for the user to see, so that the mailbox is someone else's; a server without
+    /// lists shares nothing. A command that fails leaves the next one to tell a broken connection.
+    pub fn is_shared(&mut self, path: &str, login: &str) -> Result<bool> {
+        if !self.has("ACL") {
+            return Ok(false);
+        }
+        let reply = match self.run(&format!("GETACL {}", mailbox_argument(path)?)) {
+            Err(Error::Refused(_) | Error::Protocol(_)) => return Ok(true),
+            reply => reply?,
+        };
+        Ok(reply
+            .data
+            .iter()
+            .filter(|values| values.first().is_some_and(|word| word.is_atom("ACL")))
+            .flat_map(|values| values.get(2..).unwrap_or_default().as_chunks::<2>().0)
+            .any(|[identifier, rights]| {
+                let identifier = identifier.text().unwrap_or_default();
+                !identifier.starts_with('-')
+                    && !is_own(&identifier, login)
+                    && rights.text().is_none_or(|rights| !rights.is_empty())
+            }))
     }
 
     pub fn select(&mut self, path: &str) -> Result<Selected> {

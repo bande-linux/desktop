@@ -1,7 +1,8 @@
 use std::thread;
 
 use bande_inbox::Outbox;
-use zbus::blocking::{Connection, MessageIterator};
+use zbus::blocking::{Connection, MessageIterator, Proxy};
+use zbus::proxy::MethodFlags;
 use zbus::zvariant::OwnedValue;
 use zbus::{MatchRule, message};
 
@@ -18,16 +19,9 @@ pub struct ClockApp {
 }
 
 fn property(session: &Connection, name: &str) -> zbus::Result<OwnedValue> {
-    session
-        .call_method(
-            Some(CLOCK_APP),
-            CLOCK_PATH,
-            Some(PROPERTIES),
-            "Get",
-            &(CLOCK_APP, name),
-        )?
-        .body()
-        .deserialize()
+    Proxy::new(session, CLOCK_APP, CLOCK_PATH, PROPERTIES)?
+        .call_with_flags("Get", MethodFlags::NoAutoStart.into(), &(CLOCK_APP, name))?
+        .ok_or_else(|| zbus::Error::Failure("no reply".to_owned()))
 }
 
 fn read(session: &Connection) -> ClockApp {

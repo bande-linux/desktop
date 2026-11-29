@@ -1,9 +1,7 @@
-use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 
-use bande_fs::Trash;
+use bande_fs::{Trash, tally};
 use bande_l10n::text;
 
 use bande_settings_panes::PaneId;
@@ -11,8 +9,7 @@ use bande_settings_panes::PaneId;
 use crate::failure::pane_failed;
 use crate::follow::{Update, Updates, spawn};
 
-const BLOCK: u64 = 512;
-pub const LARGE_FILES: usize = 8;
+const LARGE_FILES: usize = 8;
 const APP_FOLDERS: [&str; 3] = ["/usr", "/opt", "/var/lib/flatpak"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,58 +39,6 @@ impl Storage {
 pub enum StorageCommand {
     Measure,
     EmptyTrash,
-}
-
-#[derive(Debug, Default)]
-pub struct Tally {
-    pub bytes: u64,
-    pub largest: Vec<(PathBuf, u64)>,
-}
-
-impl Tally {
-    fn add_file(&mut self, path: &Path, bytes: u64) {
-        self.bytes += bytes;
-        if self.largest.len() < LARGE_FILES
-            || self
-                .largest
-                .last()
-                .is_some_and(|(_, smallest)| bytes > *smallest)
-        {
-            let at = self.largest.partition_point(|(_, known)| *known >= bytes);
-            self.largest.insert(at, (path.to_path_buf(), bytes));
-            self.largest.truncate(LARGE_FILES);
-        }
-    }
-}
-
-pub fn tally(root: &Path, skip: &[&Path]) -> Tally {
-    let mut tally = Tally::default();
-    let Ok(top) = fs::symlink_metadata(root) else {
-        return tally;
-    };
-    let device = top.dev();
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(folder) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&folder) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(metadata) = entry.metadata() else {
-                continue;
-            };
-            if metadata.dev() != device || skip.contains(&path.as_path()) {
-                continue;
-            }
-            if metadata.is_dir() {
-                tally.bytes += metadata.blocks() * BLOCK;
-                pending.push(path);
-            } else if metadata.is_file() {
-                tally.add_file(&path, metadata.blocks() * BLOCK);
-            }
-        }
-    }
-    tally
 }
 
 pub(crate) fn disk(root: &Path) -> (u64, u64) {
@@ -132,11 +77,11 @@ fn measure(home: &Path, trash: &Trash, updates: &Updates) {
         return;
     }
     let trash_root = trash.home().root().to_path_buf();
-    let trash_bytes = tally(&trash_root, &[]).bytes;
-    let documents = tally(home, &[&trash_root]);
+    let trash_bytes = tally(&trash_root, &[], 0).bytes;
+    let documents = tally(home, &[&trash_root], LARGE_FILES);
     let apps: u64 = APP_FOLDERS
         .iter()
-        .map(|folder| tally(Path::new(folder), &[]).bytes)
+        .map(|folder| tally(Path::new(folder), &[], 0).bytes)
         .sum();
     storage.categories = Some(categorize(
         storage.used(),

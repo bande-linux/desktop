@@ -7,6 +7,7 @@ use crate::store::Calendar;
 
 pub const DOMAIN: &str = "org.bande.Calendar";
 pub const EVENT_ARGUMENT: &str = "event:";
+pub const DATE_ARGUMENT: &str = "date:";
 
 pub fn offer_to_search(calendars: &[Calendar]) {
     let mut hasher = DefaultHasher::new();

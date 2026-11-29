@@ -710,7 +710,6 @@ impl State {
         }
         self.minimize_sequence += 1;
         self.windows[index].minimized = Some(self.minimize_sequence);
-        self.announce_minimized(index, true);
         self.animate_window(index, Spring::GENTLE, None);
         let root = self.windows[index].surface().clone();
         self.keep_families_together();
@@ -723,7 +722,6 @@ impl State {
         };
         let index = self.root_index(index);
         if self.windows[index].minimized.take().is_some() {
-            self.announce_minimized(index, false);
             self.restore_window(index);
             self.keep_families_together();
         }

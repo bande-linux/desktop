@@ -54,7 +54,6 @@ pub struct AppWindow {
     pub identifier: String,
     pub app_id: String,
     pub title: String,
-    pub minimized: bool,
 }
 
 #[derive(Default)]
@@ -66,7 +65,6 @@ pub(crate) struct Shell {
     toplevels: Vec<Toplevel>,
     processes: Processes,
     windowless: Vec<String>,
-    minimized: Vec<String>,
     token: Option<String>,
     displays: Vec<String>,
     pub(crate) menus_open: Vec<(XdgToplevel, bool)>,
@@ -110,8 +108,8 @@ impl Window {
     }
 
     pub fn app_windows(&self, app_id: &str) -> Vec<AppWindow> {
-        let shell = &self.state.shell;
-        shell
+        self.state
+            .shell
             .toplevels
             .iter()
             .filter(|toplevel| toplevel.app_id == app_id)
@@ -119,7 +117,6 @@ impl Window {
                 identifier: toplevel.identifier.clone(),
                 app_id: toplevel.app_id.clone(),
                 title: toplevel.title.clone(),
-                minimized: shell.minimized.contains(&toplevel.identifier),
             })
             .collect()
     }
@@ -613,17 +610,6 @@ impl Dispatch<BandeShellV1, ()> for State {
                 app_id,
                 responding: responding != 0,
             }),
-            bande_shell_v1::Event::WindowMinimized {
-                identifier,
-                minimized,
-            } => {
-                let known = &mut state.shell.minimized;
-                known.retain(|known| *known != identifier);
-                if minimized != 0 {
-                    known.push(identifier);
-                }
-                state.events.push(WindowEvent::AppsChanged);
-            }
             bande_shell_v1::Event::AttentionRequested { app_id } => {
                 state.events.push(WindowEvent::AttentionRequested(app_id));
             }
@@ -807,10 +793,6 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
             }
             ext_foreign_toplevel_handle_v1::Event::Closed => {
                 let closed = toplevels.remove(index);
-                state
-                    .shell
-                    .minimized
-                    .retain(|identifier| *identifier != closed.identifier);
                 closed.handle.destroy();
                 let shell = &mut state.shell;
                 let toplevels = &shell.toplevels;

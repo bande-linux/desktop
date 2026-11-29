@@ -4,10 +4,8 @@ use std::process::ExitCode;
 
 use bande_secrets::dialog::PROGRAM;
 use bande_secrets::service::{BUS_NAME, Daemon};
-use bande_secrets::store::Store;
 use bande_secrets::{lock, network, pam, queue};
 use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
-use zbus::fdo::RequestNameReply;
 
 fn harden() -> rustix::io::Result<()> {
     set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
@@ -34,22 +32,25 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         pam::follow_changes(data_home, listener).await?;
         return Ok(());
     }
-    let daemon = Daemon::new(Store::load(data_home).await, PathBuf::from(PROGRAM));
+    let daemon = Daemon::new(data_home, PathBuf::from(PROGRAM));
     let connection = zbus::connection::Builder::session()?.build().await?;
     let executor = connection.executor();
-    if daemon.serve(&connection).await? == RequestNameReply::InQueue {
-        let waiting = connection.clone();
-        executor
-            .spawn(
-                async move {
-                    if let Err(error) = queue::wait_for_name(&waiting).await {
-                        tracing::warn!("stopped waiting for {BUS_NAME}: {error}");
-                    }
-                },
-                "bande-secrets queue",
-            )
-            .detach();
-    }
+    let reply = daemon.serve(&connection).await?;
+    let (named, bus, logind) = (
+        daemon.clone(),
+        connection.clone(),
+        system.as_ref().ok().cloned(),
+    );
+    executor
+        .spawn(
+            async move {
+                if let Err(error) = queue::follow_sessions(named, bus, logind, reply).await {
+                    tracing::warn!("stopped following the Bande sessions for {BUS_NAME}: {error}");
+                }
+            },
+            "bande-secrets sessions",
+        )
+        .detach();
     match system {
         Ok(system) => {
             let (agent, locks) = (daemon.clone(), daemon.clone());

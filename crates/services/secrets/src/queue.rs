@@ -1,14 +1,16 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bande_l10n::tr;
 use bande_notify::Urgency;
 use bande_notify::client::{self, Request};
 use futures_lite::StreamExt;
-use zbus::Connection;
-use zbus::fdo::DBusProxy;
+use zbus::fdo::{DBusProxy, RequestNameFlags, RequestNameReply};
 use zbus::names::BusName;
+use zbus::{Connection, Task};
 
-use crate::service::BUS_NAME;
+use crate::lock;
+use crate::service::{BUS_NAME, Daemon};
 
 async fn owner_program(bus: &DBusProxy<'_>) -> zbus::Result<PathBuf> {
     let name = BusName::try_from(BUS_NAME)?;
@@ -24,12 +26,20 @@ fn program_name(program: &Path) -> String {
         .into_owned()
 }
 
-fn tell(connection: &Connection, program: &str) {
+fn tell(connection: &Connection, program: Option<String>) {
     let connection = zbus::blocking::Connection::from(connection.clone());
-    let program = program.to_owned();
     let posted = std::thread::Builder::new()
         .name("bande-secrets notice".to_owned())
         .spawn(move || {
+            let body = match &program {
+                Some(program) => tr!(
+                    "{program} is answering apps in place of your keyring, so the passwords they save go there. Quit {program} to use your keyring, or restart the computer if it comes back.",
+                    program = program
+                ),
+                None => tr!(
+                    "Another program is answering apps in place of your keyring, so the passwords they save go there. Restart the computer to use your keyring."
+                ),
+            };
             let posted = client::notify(
                 &connection,
                 &Request {
@@ -37,10 +47,7 @@ fn tell(connection: &Connection, program: &str) {
                     replaces_id: 0,
                     app_icon: "dialog-password-symbolic",
                     summary: &tr!("Another Program Keeps Your Passwords"),
-                    body: &tr!(
-                        "{program} is answering apps in place of your keyring, so the passwords they save go there until it quits. Sign out and sign in again to use your keyring.",
-                        program = program
-                    ),
+                    body: &body,
                     actions: &[],
                     urgency: Urgency::Normal,
                     sound: None,
@@ -72,24 +79,97 @@ pub async fn wait_for_name(connection: &Connection) -> zbus::Result<()> {
         return Ok(());
     }
     let (program, shown) = match owner_program(&bus).await {
-        Ok(program) => (program.display().to_string(), program_name(&program)),
+        Ok(program) => (program.display().to_string(), Some(program_name(&program))),
         Err(error) => {
             tracing::warn!("cannot tell which program owns {BUS_NAME}: {error}");
             (
                 owner.map_or_else(|error| error.to_string(), |owner| owner.to_string()),
-                tr!("Another program"),
+                None,
             )
         }
     };
     tracing::warn!(
         "{program} owns {BUS_NAME} and does not let it go, so apps keep their secrets there; the keyring waits in the bus queue until it quits"
     );
-    tell(connection, &shown);
+    tell(connection, shown);
     if acquired.next().await.is_none() {
         return Err(zbus::Error::Failure(format!(
             "the bus stopped before {BUS_NAME} was free"
         )));
     }
     tracing::info!("{BUS_NAME} is the keyring's now that {program} left it");
+    Ok(())
+}
+
+fn wait_in_queue(connection: &Connection, reply: RequestNameReply) -> Option<Task<()>> {
+    if reply != RequestNameReply::InQueue {
+        return None;
+    }
+    let waiting = connection.clone();
+    Some(connection.executor().spawn(
+        async move {
+            if let Err(error) = wait_for_name(&waiting).await {
+                tracing::warn!("stopped waiting for {BUS_NAME}: {error}");
+            }
+        },
+        "bande-secrets queue",
+    ))
+}
+
+/// Keeps `org.freedesktop.secrets` while the user has a Bande session: the name is let go, and
+/// a login password kept for the keyring's first use forgotten, when the last one ends, and asked
+/// for again when one starts.
+pub async fn follow_sessions(
+    daemon: Arc<Daemon>,
+    connection: Connection,
+    system: Option<Connection>,
+    reply: RequestNameReply,
+) -> zbus::Result<()> {
+    let mut waiting = wait_in_queue(&connection, reply);
+    let Some(system) = system else {
+        if let Some(waiting) = waiting {
+            waiting.detach();
+        }
+        return Ok(());
+    };
+    let mut changes = lock::session_changes(&system).await?;
+    let mut serving = true;
+    while let Some(change) = changes.next().await {
+        let started_or_ended = change.is_ok_and(|change| {
+            change
+                .header()
+                .member()
+                .is_some_and(|member| member == "SessionNew" || member == "SessionRemoved")
+        });
+        if !started_or_ended {
+            continue;
+        }
+        let bande = match lock::has_bande_session(&system).await {
+            Ok(bande) => bande,
+            Err(error) => {
+                tracing::warn!("cannot tell whether a Bande session is open: {error}");
+                continue;
+            }
+        };
+        if bande == serving {
+            continue;
+        }
+        serving = bande;
+        if bande {
+            tracing::info!("a Bande session started, so the keyring asks for {BUS_NAME} again");
+            let reply = connection
+                .request_name_with_flags(BUS_NAME, RequestNameFlags::ReplaceExisting.into())
+                .await?;
+            drop(std::mem::replace(
+                &mut waiting,
+                wait_in_queue(&connection, reply),
+            ));
+        } else {
+            tracing::info!("the last Bande session ended, so the keyring lets {BUS_NAME} go");
+            drop(waiting.take());
+            daemon.forget_login();
+            connection.release_name(BUS_NAME).await?;
+        }
+    }
     Ok(())
 }

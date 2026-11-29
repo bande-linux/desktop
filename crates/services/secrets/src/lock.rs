@@ -45,7 +45,22 @@ async fn desktop(system: &Connection, session: &str) -> zbus::Result<String> {
     Ok(desktop.try_into()?)
 }
 
-/// Whether logind has a Bande session of this user, whose desktop the login window names `bande`.
+async fn closing(system: &Connection, session: &str) -> zbus::Result<bool> {
+    let reply = system
+        .call_method(
+            Some(LOGIN),
+            session,
+            Some(PROPERTIES),
+            "Get",
+            &(SESSION, "State"),
+        )
+        .await?;
+    let state: OwnedValue = reply.body().deserialize()?;
+    Ok(String::try_from(state)? == "closing")
+}
+
+/// Whether logind has a Bande session of this user that is not closing, whose desktop the login
+/// window names `bande`.
 pub async fn has_bande_session(system: &Connection) -> zbus::Result<bool> {
     let reply = system
         .call_method(Some(LOGIN), LOGIN_PATH, Some(MANAGER), "ListSessions", &())
@@ -58,12 +73,30 @@ pub async fn has_bande_session(system: &Connection) -> zbus::Result<bool> {
             continue;
         }
         match desktop(system, path.as_str()).await {
-            Ok(desktop) if desktop == BANDE_DESKTOP => return Ok(true),
+            Ok(desktop) if desktop == BANDE_DESKTOP => match closing(system, path.as_str()).await {
+                Ok(true) => {}
+                Ok(false) => return Ok(true),
+                Err(error) => {
+                    tracing::debug!("cannot read the state of session {path}: {error}");
+                    return Ok(true);
+                }
+            },
             Ok(_) => {}
             Err(error) => tracing::debug!("cannot read the desktop of session {path}: {error}"),
         }
     }
     Ok(false)
+}
+
+/// Every session logind starts or removes.
+pub async fn session_changes(system: &Connection) -> zbus::Result<MessageStream> {
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(LOGIN)?
+        .path(LOGIN_PATH)?
+        .interface(MANAGER)?
+        .build();
+    MessageStream::for_match_rule(rule, system, None).await
 }
 
 pub async fn revoke_grants_on_lock(daemon: Arc<Daemon>, system: Connection) -> zbus::Result<()> {

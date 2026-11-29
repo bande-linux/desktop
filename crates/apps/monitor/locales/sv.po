@@ -169,6 +169,39 @@ msgstr "Skrivanrop"
 msgid "Only its owner or an administrator can see this."
 msgstr "Bara ägaren eller en administratör kan se detta."
 
+msgid "Find Processes"
+msgstr "Hitta processer"
+
+msgid "Get Processes"
+msgstr "Hämta processer"
+
+msgid "Load"
+msgstr "Belastning"
+
+msgid "Quit Process"
+msgstr "Avsluta process"
+
+msgid "This process has ended"
+msgstr "Processen har avslutats"
+
+msgid "The computer"
+msgstr "Datorn"
+
+msgid "End without asking: {process}"
+msgstr "Avsluta utan att fråga: {process}"
+
+msgid "Quit: {process}"
+msgstr "Avsluta: {process}"
+
+msgid "What is not saved is lost"
+msgstr "Det som inte är sparat går förlorat"
+
+msgid "This process belongs to another user"
+msgstr "Processen tillhör en annan användare"
+
+msgid "The session needs this process. Log out instead."
+msgstr "Sessionen behöver den här processen. Logga ut i stället."
+
 msgid "System Monitor"
 msgstr "Systemövervakare"
 
@@ -423,9 +456,6 @@ msgstr "Sök {filter}"
 
 msgid "No processes match “{text}”"
 msgstr "Inga processer matchar ”{text}”"
-
-msgid "Quit Process"
-msgstr "Avsluta process"
 
 msgid "Do you want to force quit “{name}”?"
 msgid_plural "Do you want to force quit the {count} selected items?"

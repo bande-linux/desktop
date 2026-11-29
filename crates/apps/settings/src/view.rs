@@ -24,6 +24,8 @@ use bande_toolkit::{Appearance, Image, Palette, Rect, SHEET_INSET, Scene, Sessio
 use jiff::Zoned;
 
 use crate::about::{About, AboutCommand};
+use crate::activity::ActivityCommand;
+use crate::agents::{AgentsCommand, AgentsState, NewAgent};
 use crate::backup::{BackupIntent, BackupView};
 use crate::battery::{BatteryCommand, PowerState};
 use crate::defaults::{DefaultApp, DefaultAppCommand};
@@ -177,6 +179,15 @@ pub(crate) enum Intent {
     DefaultApp(&'static str, String),
     Grant(Permission, String, bool),
     KeyboardAccess(String, bool),
+    UndoActivity(String),
+    OpenAgent(String),
+    AskNewAgent(bool),
+    NewAgentName(String),
+    NewAgentCommand(String),
+    NewAgentHost(String),
+    NewAgentSandboxed(bool),
+    AddAgent,
+    Agent(AgentsCommand),
     Spelling(crate::spelling::SpellingCommand),
     Battery(BatteryCommand),
     EditReplacement(Option<String>),
@@ -269,6 +280,7 @@ pub(crate) enum Detail {
     Printer(String),
     Account(String),
     Report(String),
+    Agent(String),
 }
 
 pub(crate) struct Trial {
@@ -368,6 +380,10 @@ pub struct SettingsView {
     pub(crate) refused: Vec<Privilege>,
     pub(crate) default_apps: Option<Vec<DefaultApp>>,
     pub(crate) permissions: Grants,
+    pub(crate) activity: Option<Vec<bande_intents::Receipt>>,
+    pub(crate) agents: AgentsState,
+    pub(crate) new_agent: Option<NewAgent>,
+    pub(crate) agent_wanted: Option<String>,
     pub(crate) keyboard_access: Vec<crate::consent::KeyboardAccess>,
     pub(crate) spelling: crate::spelling::SpellingState,
     pub(crate) replacing: Option<crate::spelling::Replacing>,
@@ -493,6 +509,10 @@ impl SettingsView {
             refused: Vec::new(),
             default_apps: None,
             permissions: Vec::new(),
+            activity: None,
+            agents: AgentsState::default(),
+            new_agent: None,
+            agent_wanted: None,
             keyboard_access: Vec::new(),
             spelling: Default::default(),
             replacing: None,
@@ -746,6 +766,8 @@ impl SettingsView {
                 &[SettingId::StorageUsage, SettingId::LargeFiles],
             ),
             Update::Backup(_) => (Some(PaneId::Backup), &[SettingId::BackupStatus]),
+            Update::Activity(_) => (Some(PaneId::Activity), &[SettingId::Activity]),
+            Update::Agents(_) => (Some(PaneId::Agents), &[SettingId::Agents]),
             Update::Software(_)
             | Update::SoftwareChecked(_)
             | Update::SoftwareHint(_)
@@ -1009,6 +1031,14 @@ impl SettingsView {
                 self.sharing = Some(state);
             }
             Update::KeyboardAccess(access) => self.keyboard_access = access,
+            Update::Activity(receipts) => self.activity = Some(receipts),
+            Update::Agents(state) => {
+                let installed = self.agents.installed;
+                self.take_agents(state);
+                if installed != self.agents.installed {
+                    self.availability_changed();
+                }
+            }
             Update::Spelling(state) => self.spelling = state,
             Update::Security(status) => self.security = status,
             Update::Printers(printers) => {
@@ -1132,6 +1162,7 @@ impl SettingsView {
             PaneId::Sound => self.audio.is_some(),
             PaneId::Displays => !self.displays.is_empty(),
             PaneId::About => self.about.is_some(),
+            PaneId::Agents => self.agents.installed,
             PaneId::Appearance
             | PaneId::Accessibility
             | PaneId::Bar
@@ -1151,6 +1182,7 @@ impl SettingsView {
             | PaneId::Storage
             | PaneId::Diagnostics
             | PaneId::Backup
+            | PaneId::Activity
             | PaneId::Mouse
             | PaneId::Trackpad
             | PaneId::SoftwareUpdate => true,
@@ -1403,6 +1435,13 @@ impl SettingsView {
             Event::Key {
                 key: Key::Escape,
                 modifiers,
+            } if plain(modifiers) && self.new_agent.is_some() => {
+                self.intents.borrow_mut().push(Intent::AskNewAgent(false));
+                true
+            }
+            Event::Key {
+                key: Key::Escape,
+                modifiers,
             } if plain(modifiers) && self.deleting_account => {
                 self.intents
                     .borrow_mut()
@@ -1566,6 +1605,12 @@ impl SettingsView {
                 self.new_account_field(intent);
                 continue;
             }
+            if let Intent::NewAgentName(_) | Intent::NewAgentCommand(_) | Intent::NewAgentHost(_) =
+                intent
+            {
+                self.new_agent_field(intent);
+                continue;
+            }
             if let Intent::OtherName(name) = intent {
                 if let Some(other) = &mut self.other {
                     other.name = name;
@@ -1610,6 +1655,7 @@ impl SettingsView {
                             Detail::Printer(name) => format!("printer:{name}"),
                             Detail::Account(login) => format!("account:{login}"),
                             Detail::Report(id) => format!("report:{id}"),
+                            Detail::Agent(name) => format!("agent:{name}"),
                         }));
                         self.picture_edit = None;
                         self.deleting_account = false;
@@ -1656,6 +1702,15 @@ impl SettingsView {
                 }
                 Intent::Grant(permission, app, on) => self.grant(permission, app, on),
                 Intent::KeyboardAccess(line, on) => self.change_keyboard_access(line, on),
+                Intent::UndoActivity(receipt) => self.undo_activity(receipt),
+                Intent::OpenAgent(name) => self.open_agent(name),
+                Intent::AskNewAgent(asking) => self.ask_new_agent(asking),
+                Intent::AddAgent => self.add_agent(),
+                Intent::Agent(command) => self.agent_command(command),
+                Intent::NewAgentName(_) | Intent::NewAgentCommand(_) | Intent::NewAgentHost(_) => {}
+                Intent::NewAgentSandboxed(on) => {
+                    self.new_agent_field(Intent::NewAgentSandboxed(on));
+                }
                 Intent::Spelling(command) => self.change_spelling(command),
                 Intent::Battery(command) => self.commands.push(Command::Battery(command)),
                 Intent::EditReplacement(original) => self.edit_replacement(original),
@@ -2171,6 +2226,18 @@ impl SettingsView {
                 .commands
                 .push(Command::Storage(StorageCommand::Measure)),
             PaneId::Backup => self.backup_opened(),
+            PaneId::Activity => {
+                self.commands
+                    .push(Command::Activity(ActivityCommand::Refresh));
+                if self.agents.installed {
+                    self.commands.push(Command::Agents(AgentsCommand::Refresh));
+                }
+            }
+            PaneId::Agents => {
+                self.commands.push(Command::Agents(AgentsCommand::Refresh));
+                self.commands
+                    .push(Command::Activity(ActivityCommand::Refresh));
+            }
             PaneId::Apps => {
                 self.commands.push(Command::Login(LoginCommand::Refresh));
                 self.commands

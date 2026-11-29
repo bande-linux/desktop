@@ -6,8 +6,10 @@ agent the person chooses call the same intents. Bande contains no model and no a
 
 This page is the specification. [Agents and the MCP server](intents/agents.md), [adding intents to
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
-and [the plan](../plans/intents.md) says what is built and in which order. **Nothing here is
-implemented yet.**
+and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
+(`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
+approval prompt, the broker with Settings ▸ Agents, the agents' sandbox, and what the domains' pages
+mark `done`; providers, the MCP server, events, times and routines are not.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -37,9 +39,10 @@ The interface has eight words for all this: **Agent**, **Permission**, **Allow**
 Swedish Activity is Historik, since the Taskbar is Aktivitetsfältet.)
 
 - **Adding an agent.** Settings ▸ Agents ▸ Add Agent…: a name; the program or command; *Run in a
-  sandbox* (on), and then the host its model is on, or none; permissions; Connect, which starts it
-  once and says whether it answered. Open in Terminal starts it again; Bande has no chat window of
-  its own. Until then there are no agents, and nothing in Bande mentions one.
+  sandbox* (on, and offered only where this computer has the sandbox), and then the host its model
+  is on, or none; permissions; Connect, which starts it once and says whether it answered. Open in
+  Terminal starts it again; Bande has no chat window of its own. Until then there are no agents,
+  and nothing in Bande mentions one.
 - **Permissions** are the [sets](intents/agents.md#permissions), each Off, Read, or Read and Change,
   with one sentence and an Ask switch: it may ask for what is asked each time. A folder's sentence
   says that whatever copies the folder elsewhere copies what the agent writes. Where a program
@@ -57,9 +60,11 @@ Swedish Activity is Historik, since the Taskbar is Aktivitetsfältet.)
 - **Search** shows what can be done as one typed line: "dark", "timer 10 min", "new note milk",
   "eject stick". An intent with at most one free parameter may declare translated phrases, on its
   domain's page. A placeholder is a parameter's name: a thing (matched by its owner's `find`), an
-  enum word, a time, a duration with a translated unit, a text whose thing has `accepts` (one of
-  those), or one free text at the end; a phrase may fix other arguments, and prose is never
-  interpreted. Return performs it. Nothing `critical` is offered there.
+  enum word, a time (also of a `date_time`, the next one), a duration with a translated unit, a text
+  whose thing has `accepts` (one of those), or one free text or address at the end; a phrase may fix
+  other arguments, and prose is never interpreted. Return performs it. Nothing `critical` is offered
+  there. Other results never wait for an owner: what it offers after they are shown is added below
+  them, and what still fits the next characters is ranked with the rest.
 - **Routines** are Settings ▸ Routines, and may have a key or a Quick Settings tile, which the
   person gives.
 
@@ -151,12 +156,12 @@ references, belongs to the connection that found it, and is taken only by the ow
 
 `files.file` is the only type of a file: photos, documents, workbooks, presentations, recordings and
 archives are views of it: a view's reference is the file's, also where a parameter names the view,
-and its `type` is the view's. A thing is declared in the manifest of the program that serves its
+and its `type` is the view's (`view_of` in its manifest). A thing is declared in the manifest of the program that serves its
 `get`, else its `find`. An account is `accounts.account` everywhere.
 
 | Thing | What the token maps to | Today |
 | :--- | :--- | :--- |
-| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves | `MessageId` is a row id and a move makes a new row; `Store::locate` takes the newest message with a `Message-ID`, so it is not used |
+| `mail.message` | account, mailbox, `UIDVALIDITY` and UID, followed through the person's own moves by its `Message-ID` | |
 | `notes.note` | `NoteId`, which a move keeps | the `uuid` is unique in one folder only and comes from the server |
 | `calendar.event` | calendar id, `UID` and the recurrence instance | search targets carry the `UID` only; some lookups are positions |
 | `contacts.contact` | address book id and card `UID` | |
@@ -169,7 +174,7 @@ and its `type` is the view's. A thing is declared in the manifest of the program
 | Type | Written as | D-Bus |
 | :--- | :--- | :--- |
 | `text` | plain Unicode, with a limit in bytes | `s` |
-| `rich_text` | Markdown (CommonMark) parsed by its owner and written out again with `bande-rich-text`: no images, no raw HTML, no metadata block, links only to `https`, `http` and `mailto` | `s` |
+| `rich_text` | Markdown (CommonMark) parsed by its owner and written out again with `bande-rich-text`: no images (their description stays), no raw HTML (it is text), no metadata block, links only to `https`, `http` and `mailto` (others lose their target) | `s` |
 | `rows` | CSV (RFC 4180) | `s` |
 | `bool`, `integer`, `number` | | `b`, `x`, `d` |
 | `date`, `time` | `2026-11-24`, `07:30` | `s` |
@@ -248,13 +253,16 @@ An intent declares every effect it can have; a plan has the ones its arguments c
 
 ## Declaring an intent
 
-`bande-intents` (traits, values, plans, receipts, interface), with `bande-intents-macros`, depends
-on `zbus`, `serde`, `serde_json` and `bande-l10n`. A declaration is the single source for the bus,
-the manifest, the command line, Search and the tool schema.
+`bande-intents` (traits, values, plans, receipts, interface, client), with `bande-intents-macros`,
+depends on `zbus`, `wayland-client` (for the prompt only), `serde`, `serde_json`, `jiff` and Bande's
+own small libraries, and on no toolkit.
+A declaration is the single source for the bus, the manifest, the command line, Search and the tool
+schema; its `///` comments are the descriptions.
 
 ```rust
+/// Make a draft; it stays on this computer until it is sent.
 #[derive(Intent)]
-#[intent(id = "mail.create_draft", effects = [Change], title = text!("Create Draft"))]
+#[intent(id = "mail.create_draft", title = text!("Create Draft"), effects = [Change], undo)]
 pub struct CreateDraft {
     pub account: Option<Ref<Account>>,
     pub to: List<Address, 100>,
@@ -264,24 +272,116 @@ pub struct CreateDraft {
     pub body: Option<RichText>,
     pub attachments: List<Ref<File>, 50>,
 }
+```
 
-pub trait Perform<O>: Intent {
-    type Prepared: Send + 'static;
-    type Output: Output;
+### Writing an owner
 
-    fn prepare(self, owner: &O, limits: &Limits) -> Result<Plan<Self::Prepared>, Refusal>;
-    fn perform(
-        prepared: Self::Prepared,
-        owner: &O,
-        job: &Job,
-    ) -> Result<Done<Self::Output>, Refusal>;
-}
+A thing is a struct with a `reference` and a `title` (a `Name`, or a `Text` when it is foreign);
+every other field is an `Option`, filled in only when it is wanted. A field
+`foreign: Vec<&'static str>` is no property: it names those that are foreign in this thing only.
+`view_of = ["files.file"]` makes the type a view, whose references are the file's. A thing of another
+program is a unit struct that implements `Referent`. An enum's words come from its variants
+(`#[derive(Words)]`), or from `#[word("90")]` where a name cannot be one.
 
-pub struct Done<T> {
-    pub output: T,
-    pub undo: Option<Undo>,
+```rust
+#[derive(Thing)]
+#[thing(id = "clock.timer", title = text!("Timer"))]
+pub struct Timer {
+    pub reference: Ref<Self>,
+    pub title: Name,
+    #[thing(find)]
+    pub remaining: Option<jiff::Span>,
+    #[thing(foreign, content)]
+    pub notes: Option<RichText>,
 }
 ```
+
+The owner's `Store` is what the things are kept in, opened with the connection the owner serves on,
+which is the one to call other owners with. `Find` lists references and nothing else: the library
+pages them, makes the set, answers `current` and describes what is shown with `Describe`. A `get` is
+declared with its things, plural or singular, or with none, when it gives `:only`; parameters after
+`properties` reach `Describe` as `Wanted::arguments`. A `find` whose arguments can cause more than
+reading is added with `perform` too, and refuses those arguments in `Find`. The library leaves out
+foreign properties a caller may not read, also in results, and refuses a plan with an effect the
+intent does not declare.
+
+```rust
+impl Find<Clock> for FindTimers {
+    type Thing = Timer;
+    fn find(self, clock: &Clock, limits: &Limits) -> Result<Found<Timer>, Refusal> { … }
+}
+
+impl Describe<Timer> for Clock {
+    fn describe(&self, timer: &Ref<Timer>, wanted: &Wanted, limits: &Limits)
+        -> Result<Timer, Refusal> { … }
+}
+
+impl Perform<Clock> for CreateTimer {
+    type Prepared = Span;
+    type Output = Timer;
+
+    fn prepare(self, clock: &Clock, limits: &Limits) -> Result<Plan<Span>, Refusal> {
+        Ok(Plan {
+            effects: vec![Effect::Change],
+            summary: tr!("New timer: {length}", length = shown(&self.length)),
+            rows: vec![Row::new(RowKind::Text, tr!("Length"), shown(&self.length))],
+            references: Vec::new(),
+            prepared: self.length,
+        })
+    }
+
+    fn perform(length: Span, clock: &Clock, job: &Job) -> Result<Done<Timer>, Refusal> {
+        let timer = clock.reserve();
+        let undo = Undo::by(CancelTimer { timer: timer.clone() })?
+            .touching(&timer, &["remaining"]);
+        job.keep(undo.clone())?;
+        clock.start(&timer, length)?;
+        Ok(Done::undone_by(clock.timer(&timer)?, undo))
+    }
+}
+
+impl Store for Clock {
+    fn look(&self, reference: &str, properties: &[String]) -> Result<String, Refusal> { … }
+    fn recover(&self, undo: Undo) -> Result<Option<Undo>, Refusal> { … }
+}
+
+pub fn owner() -> Owner {
+    Owner::new("org.bande.Clock", "/usr/bin/bande-clock").with(
+        Domain::new(Clock::open)
+            .find::<FindTimers>()
+            .get::<GetTimers, Timer>()
+            .perform::<CreateTimer>()
+            .private::<CancelTimer>(),
+    )
+}
+```
+
+`Job::keep` is called **before** each change, with what takes back that one; a crash then leaves what
+was kept to `recover`, which says what is left of it: `None` when nothing was done. `look` gives the
+named properties as text that is equal while they mean the same, which is how undo sees that
+something else changed them, and `NotFound` for a thing that is gone. Many things go through `Job::expect`, `advance`, `failed` and
+`cancelled`, and one or more of them are a step with its own `keep`; a step that fails is taken out
+with `Job::not_done`, and `Job::undo` is what takes back the rest, for `Done`. The steps are undone by
+one intent: its lists are those of the steps, one after another and in the order they were done, and
+its other arguments are the same in each. Its lists therefore take as many as a set (`IN_SET`). A step costs one line
+added to a file. An undo intent
+must stand things that are already as it would leave them, since a step cut short may not have been
+done. `Job::still` compares the effects found again before a step with the plan's. `perform` blocks,
+on a thread of its own.
+
+`Client::passing` with the caller's limits, in Prepare, and with limits kept in `prepared`, in
+Perform, calls another owner; `open_files` and `register_files` are its files. An owner whose things
+are opened by others implements `Files` and adds `Domain::files`. `Undo::elsewhere` is an undo by
+another owner's intent, such as `files.trash`; what that does has a receipt of its own with that
+owner.
+
+An app returns its owner from `Program::intents`. The `MainLoop` it is given runs a closure on the
+program's thread, to change what a window shows, and gives `None` when the process only serves;
+`run_started` first starts the program without a window, for an owner whose store is the program
+itself (Clock, which rings what it missed as at any start); its `launch` opens arguments as a launch
+would, for `show`. A service calls `bande_intents::run(owner())` as
+its `main`, and has a D-Bus service file, a user unit without `[Install]` and the
+[line](#manifest) that installs its manifest. Its test is `bande_test_intents::stands`.
 
 **Undo is an intent**: `Undo` is an intent id, its arguments and what the things should still look
 like. It is prepared like any other, so it has its own effects and guard. An owner may have private
@@ -320,14 +420,15 @@ A program run as `<program> --write-intents <folder>` writes its manifest and ex
 anything; a line `debian/build/intents/<program>/* usr/share/bande/intents/` in a package's
 `.install` is what makes `debian/rules` run it at build. The file is `/usr/share/bande/intents/<bus
 name>.json`, root-owned. The command line, Search and the broker read these files, so no list of
-domains exists in code, and look titles up in the program's catalog. An id is served by one program;
+domains exists in code, and look titles and phrases up in the program's catalog, where they are the
+English text (with its `context`, if it has one). An id is served by one program;
 a second, by file name, is ignored and logged, as is a file that does not parse. They are read again
 when the folder changes.
 
 ```json
 { "bus": "org.bande.Intents.Settings", "program": "/usr/libexec/bande-settings-intents",
   "things": { "settings.setting": { "title": { "en": "Setting" },
-    "properties": { "value": { "type": "text", "foreign": false, "find": true } } } },
+    "properties": { "value": { "type": "text", "limit": 4096, "foreign": false, "find": true } } } },
   "events": { "settings.changed": { "thing": "settings.setting", "effects": ["read"] } },
   "intents": { "settings.set": { "title": { "en": "Change Setting" }, "effects": ["change", "disrupt", "critical"],
     "undo": true, "phrases": [{ "words": { "en": "{setting} {value}" }, "arguments": {} }],
@@ -364,22 +465,29 @@ interface org.bande.Intents.Files      (on the files owner)
   Register (h folder, a(sss) files, a{sv} limits)   -> (as references)
 ```
 
-`access` is `read` or `folder`. Each file opened is its descriptor, its reference, and `name`,
-`media_type` and `size`; each registered is its temporary name, its wanted name, and the reference
-it replaces, or nothing. Mail serves `Open` for its attachments. `Subscribe` and `Event` come with
+`access` is `read` or `folder`, for at most 253 references, as many descriptors as a message holds.
+Each file opened is its descriptor, its reference, and `name`, `media_type` and `size`, if the limits
+allow the effects of opening it; each registered is its temporary name, its wanted name, and the reference
+it replaces, or nothing. With one file whose temporary name is empty, `folder` is the new content
+instead, and it takes the place of the file it replaces, which is all that is reached. Mail serves
+`Open` for its attachments. `Subscribe` and `Event` come with
 routines.
 
 - **Find** and **Get** serve the rows with those verbs whose effects are only `read` and
   `read_foreign`; arguments that cause another effect go through Prepare. `count` is at most 100,
   text at most 64 KiB a property; a thing's `cut` (`as`) names what was shortened. Get returns all
-  of the references or fails. Across domains each owner has two seconds, no more than four start at
+  of the references, a whole set too, or fails; more than 16 MiB of text is `Limited`. Across domains each owner has two seconds, no more than four start at
   once, and the answer names those that did not answer.
 - **Limits** are `agent` (`s`) and `domains` (`a{sa{sv}}`): for each domain its `effects` (`as`)
   and, if it is limited, `within` (`as`). Without `domains` a call is unlimited; a domain missing
   from it is `NotGranted`; an empty `within` contains nothing. They are passed on whole, and each
-  owner reads its own entry. An unknown key is `InvalidArgument`. `within` lists containers,
-  recursive for folders: folders for files and their views; mailboxes or accounts for mail; folders,
-  lists, calendars, books or accounts for notes, tasks, calendar and contacts; panes for settings.
+  owner reads its own entry. `unchanged` (`a(sas)`, at most 10,000 things and their properties) and
+  `program` (`s`) are for one Prepare only, taken only from a caller whose bus name is in a
+  manifest, never passed on: Perform is `Conflict` when, once allowed, one of `unchanged` looks
+  different from when it was prepared, and `program` is the requester it is asked for. An unknown
+  key is `InvalidArgument`. `within` lists containers, recursive for folders: folders for files and their
+  views; mailboxes or accounts for mail; folders, lists, calendars, books or accounts for notes,
+  tasks, calendar and contacts; panes for settings.
   Places is an entry `places` with `read`, which no program serves and the owner of `photos` reads
   too. A permission is stored as these and passed unchanged. What is outside is `NotFound`, not
   matched, counted or offered. `agent` is the registered name; it is accepted only from a caller
@@ -392,7 +500,7 @@ routines.
   `kind`: `text`, `rich_text`, `address`, `path`, `size`, `count`, `thing`, `loss`, `copy`;
   `value`), which is all the prompt knows.
 - **Perform** runs a plan once, within ten minutes not counting the wait for Allow. What ends within
-  100 ms is returned at once with job `/`. `Conflict` means the state is no longer what the plan was
+  100 ms is returned at once with job `/`; at most 16 run per caller, and per agent for the broker. `Conflict` means the state is no longer what the plan was
   made for. A plan with an effect that is asked waits for [approval](#approval).
 - **Nothing happens twice, nothing half.** Before its first change the owner stores the plan's token
   and the undo, and for many things each step as it is done. Started again after a crash it finishes
@@ -408,15 +516,20 @@ routines.
   one side. A job outlives its connection and ends only by itself, Cancel, Stop or the end of the
   session, which the owner delays until the thing in hand is whole.
 - **Undo** is prepared by the owner that holds the receipt; where it is another owner's intent, that
-  one prepares it with the limits and it is performed inside the plan. Private intents cannot be
-  prepared by name (`UnknownIntent`). It is refused while the thing differs from what the plan left
-  in the properties the plan changed, compared by meaning: a server's new tag or rewriting of the
-  same values is no difference. Successive changes undo in order; an undo leaves no receipt.
+  one prepares it with the limits, the touched things as `unchanged` and the requester as `program`,
+  asks the only question about it, and it is performed inside the plan. Private intents cannot be prepared by name
+  (`UnknownIntent`). It is refused, when prepared and again once allowed, while the thing differs
+  from what the plan left in the properties the plan changed, compared by meaning: a server's new
+  tag or rewriting of the same values is no difference. While one undo of a receipt is asked about
+  or runs, another is `Conflict` before anyone is asked. Successive changes undo in order; an undo
+  leaves no receipt, except what another owner's intent leaves there. One that was stopped or left things out can be done
+  again.
 - **A plan belongs to the connection** that made it; at most 16 wait per caller, and per agent for
   the broker. **A receipt belongs to the person**: any of their programs may prepare its undo. It
   has `receipt` (`<domain>:<token>`), `intent` (the one performed), `summary`, `references`, `made`
   (seconds), `agent`, and is stored with its undo and a digest of what was left, mode 0600, for a
-  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. One that a newer build
+  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. They are kept by the
+  program that performs in the domain, not by one that only finds or gets there. One that a newer build
   cannot read is `Expired`. `Receipts` gives the newest first. A finished job can be read until its
   caller leaves the bus, at most ten minutes.
 - A caller whose `ProcessFD` shows another mount namespace, or a `/.flatpak-info`, is refused; the
@@ -462,13 +575,28 @@ changed is marked so in Mail, with every recipient shown.
 ### The prompt
 
 A session client, `bande-approval`, that the compositor starts on demand with a role of its own,
-above every other surface, on the focused output. It is opened at session start like the other
-helpers, so an update does not change it under the session. Owners reach it through
-`bande_approval_v1` on Wayland, for the programs that manifests name, verified; it is not the polkit
-agent, which stays as it is.
+above every other surface, on the focused output. Its program is opened at session start like the
+other helpers, so an update does not change it under the session. Owners reach it through
+`bande_approval_v1` on Wayland (from `WAYLAND_DISPLAY`), offered only to installed programs the
+compositor verified and accepted only from those a manifest names; it is not the polkit agent, which
+stays as it is. `ask(question, channel)` passes one end of a socket pair to a new prompt unread: the
+description goes in as one line of JSON (`agent`, `foreign`, `summary`, `effects`, `rows`), and
+`allow` with the SHA-256 of that line, `deny` or `stop` comes out. One question is shown at a time,
+in the order asked, taking turns between the owners that ask. A question ends when its prompt
+exits (after the answer, at its time limit or killed), when the owner destroys it, which withdraws
+it while shown, or when the owner's connection closes; nothing else holds the next one back, so an
+owner can only keep its own questions waiting. The owner destroys a question as soon as it is
+answered. An owner asks one question of each requester (the calling program, with the agent it
+names) at a time, and after Allow of a critical plan the requester's next question waits until it
+has ended, so the system's own question about it is not followed by another of the same
+requester's; other requesters are asked meanwhile. After any question that is not allowed, or the
+system's No, the requester's next one waits 5 seconds, twice as long after each further one, at
+most 5 minutes. An undo that another owner performs is asked about by that owner only, once for
+each call of at most 1,000 things. While a question an owner asks waits for the person, its job's
+`State` is `waiting`.
 
-It shows who asks (the agent's name, or "a program"), that the agent can read what other people
-wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
+It shows who asks (the agent's name, or "a program"), the program that does it as the compositor
+verified it, that the agent can read what other people wrote if it can, and every row of the plan: for a mail every bare recipient address, the sending
 account, the time, the subject, the whole body and the full path of each attachment; for many things
 the count, size, destination and list; for a disk its name, size, connection and what is on it, and
 "Everything on it is erased". Control and bidirectional characters and link targets are shown as
@@ -477,16 +605,25 @@ digest of the arguments, the frozen content and what was shown. A draft being se
 changed.
 
 The focus starts on the text. Allow works only after the prompt has been visible and still for a
-second and scrolled to its end (Page Down does), and becoming ready is announced. Each requester has
-one question at a time; after a Deny it waits, longer each time, and three stop an agent's run. Deny
-and Stop This Agent are always there. While a question is open no other program's intent changes a
+second and scrolled to its end (Page Down does), with the text and Allow wholly on screen, and
+becoming ready is announced; a key that presses it counts only a second after the key before it,
+so typing that runs on into the prompt cannot allow, and the prompt then asks for a second press.
+Line breaks in the summary, the agent's name and the program's name are shown as code points. Each
+requester has one question at a time; after a Deny it waits, longer each time, and three stop an
+agent's run. Deny and Stop This Agent are always there. While a question is open no other program's intent changes a
 setting, moves a window or opens a prompt; the person's own clicks are not held. It is withdrawn
 after a time the person sets (60 seconds at first, or never), which stops while the session is
 locked, no output is on, or the person is using the prompt. Only a received Allow counts: a closed
 channel, a crash or logout ends the plan undone.
 
-Virtual keyboards, EIS devices, input methods and accessibility clients do not reach Allow, except
-the screen reader the session started. Deny accepts everything. Where no Bande session of the person
+Virtual keyboards, EIS devices, input methods and accessibility clients do not reach Allow. While the
+prompt asks, the compositor gives it the keyboard whatever any other surface asks for, closes its
+own menus, overview and switchers and opens none, refuses popup grabs, and lets no virtual keyboard
+type, no input method write or grab keys, and no EIS sender point, click or type: only the person's
+own keys, pointer and touch arrive, and the shortcuts that work on the lock screen. The prompt
+answers no accessibility action on Allow and moves no focus to it; the screen reader the session
+started reads everything, and the person presses Allow with their own keys. Deny accepts
+everything. The prompt is not dumpable, so no program of the person can trace it. Where no Bande session of the person
 can show the prompt, what must be asked is `Unavailable`; nothing falls back to a terminal.
 
 ### Critical plans
@@ -502,8 +639,8 @@ can show the prompt, what must be asked is `Unavailable`; nothing falls back to 
   for any program. Only a critical plan calls a backend interactively; every other plan calls it
   without interaction, and one the backend would answer with a question is critical. A plan is one
   backend transaction, so one question. For an agent's plan the owner first drops its own temporary
-  authorisations. From Allow until the question has been answered no other critical plan runs and no
-  other prompt opens. A No ends the plan as `Declined` and counts as a Deny; no agent registered is
+  authorisations. From Allow until the plan has ended the same requester is asked nothing more;
+  other requesters' questions are not held back. A No ends the plan as `Declined` and counts as a Deny; no agent registered is
   `Unavailable`. The call has no timeout, so its answer, not the wait, decides. If the session
   locks, the plan ends.
 - **A password a step needs** (an encrypted volume, a network) is asked by its owner through

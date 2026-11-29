@@ -7,6 +7,7 @@ mod imip;
 mod input;
 mod inspector;
 mod naming;
+mod outside;
 mod paint;
 pub mod painter;
 mod panel;
@@ -22,6 +23,7 @@ use std::rc::Rc;
 
 use accesskit::{ActionRequest, TreeUpdate};
 use bande_datetime::DateFormats;
+use bande_dav::offer::Offer;
 use bande_inbox::Outbox;
 use bande_l10n::{tr, trn};
 use bande_toolkit::ui::{Alert, ClipboardRequest, Context, Cursor, FreeLayout, Menu, Ui, WidgetId};
@@ -109,6 +111,7 @@ pub enum Request {
         url: String,
         change: crate::worker::Change,
     },
+    AnswerOffer(Offer, bool),
     Changed,
     Mail(String),
     Read(Vec<std::path::PathBuf>),
@@ -258,6 +261,7 @@ pub(crate) enum Confirm {
     Import(Vec<CalendarObject>, usize),
     DeleteCalendar(usize),
     Welcome(PathBuf),
+    Offer(Offer),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,11 +271,11 @@ struct Snapshot {
     data: Option<String>,
 }
 
-fn keep(stack: &mut Vec<Snapshot>, snapshot: Snapshot) {
+fn keep(stack: &mut Vec<Vec<Snapshot>>, step: Vec<Snapshot>) {
     if stack.len() == UNDO_DEPTH {
         stack.remove(0);
     }
-    stack.push(snapshot);
+    stack.push(step);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,6 +293,7 @@ pub(crate) struct Selection {
 
 pub struct CalendarView {
     library: Library,
+    contacts: bande_address_book::Directory,
     ui: Ui,
     host: WidgetId,
     access: WidgetId,
@@ -332,8 +337,8 @@ pub struct CalendarView {
     scrolled_once: bool,
     grid: Option<geometry::TimeGrid>,
     pending_open: Option<Selection>,
-    undo: Vec<Snapshot>,
-    redo: Vec<Snapshot>,
+    undo: Vec<Vec<Snapshot>>,
+    redo: Vec<Vec<Snapshot>>,
 }
 
 impl CalendarView {
@@ -353,8 +358,9 @@ impl CalendarView {
         let host_id = bande_toolkit::ui::Widget::id(&host);
         let today = now.date();
         let cx = Context::new(text, palette);
-        Self {
+        let mut view = Self {
             library,
+            contacts: bande_address_book::Directory::open(),
             ui: Ui::new(Box::new(host), cx),
             host: host_id,
             access: WidgetId::next(),
@@ -400,7 +406,11 @@ impl CalendarView {
             pending_open: None,
             undo: Vec::new(),
             redo: Vec::new(),
+        };
+        if view.settings.birthdays {
+            view.refresh_birthdays();
         }
+        view
     }
 
     pub fn library(&self) -> &Library {
@@ -470,7 +480,28 @@ impl CalendarView {
         if settings.day_start != self.settings.day_start {
             self.scroll = f32::from(settings.day_start) * self.hour_height;
         }
+        let birthdays = settings.birthdays != self.settings.birthdays;
         self.settings = settings;
+        if birthdays {
+            self.refresh_birthdays();
+        }
+    }
+
+    /// Shows the birthdays of Contacts while the setting is on.
+    pub fn refresh_birthdays(&mut self) {
+        self.contacts.refresh();
+        let people: Vec<_> = match self.settings.birthdays {
+            true => self
+                .contacts
+                .people()
+                .iter()
+                .filter_map(|person| {
+                    Some((person.uid.clone(), person.name.clone(), person.birthday?))
+                })
+                .collect(),
+            false => Vec::new(),
+        };
+        self.library.set_birthdays(&people);
     }
 
     pub(crate) fn first_weekday(&self) -> Weekday {
@@ -542,6 +573,8 @@ impl CalendarView {
     pub fn set_focused(&mut self, focused: bool) {
         if !focused {
             self.press = None;
+        } else if self.settings.birthdays {
+            self.refresh_birthdays();
         }
     }
 
@@ -876,6 +909,7 @@ impl CalendarView {
                             sync_token: None,
                             refreshed: None,
                             opened: false,
+                            shared: false,
                         });
                     }
                 }
@@ -1422,27 +1456,12 @@ impl CalendarView {
     }
 
     pub(crate) fn default_calendar(&self) -> Option<usize> {
-        let usable = |index: &usize| {
-            let info = &self.library.calendars[*index].info;
-            !info.read_only && info.visible
-        };
+        let last = self
+            .selected
+            .as_ref()
+            .map(|selected| selected.calendar.as_str());
         self.library
-            .calendar_index(&self.settings.default_calendar)
-            .filter(usable)
-            .or_else(|| {
-                self.selected
-                    .as_ref()
-                    .and_then(|selected| self.library.calendar_index(&selected.calendar))
-                    .filter(usable)
-            })
-            .or_else(|| {
-                self.library
-                    .writable()
-                    .find(|(index, calendar)| usable(index) && calendar.info.url.is_some())
-                    .map(|(index, _)| index)
-            })
-            .or_else(|| self.library.writable().map(|(index, _)| index).find(usable))
-            .or_else(|| self.library.writable().map(|(index, _)| index).next())
+            .default_calendar(&self.settings.default_calendar, last)
     }
 
     pub(crate) fn selection_of(&self, found: &Found) -> Selection {
@@ -1524,17 +1543,57 @@ impl CalendarView {
             href: stored.href.clone(),
             data: Some(stored.data.clone()),
         };
-        keep(&mut self.undo, snapshot);
+        keep(&mut self.undo, vec![snapshot]);
         self.redo.clear();
     }
 
+    /// Lets undo and redo of events that a sync kept as copies change the copies.
+    pub fn follow(&mut self, calendar: &str, moved: &[(String, String)]) {
+        let Some(index) = self.library.calendar_index(calendar) else {
+            return;
+        };
+        for (from, to) in moved {
+            let Some(uid) = self
+                .stored_at(index, to)
+                .and_then(|object| self.library.object(index, object))
+                .map(|object| object.uid().to_owned())
+            else {
+                continue;
+            };
+            for step in self.undo.iter_mut().chain(&mut self.redo).flatten() {
+                if step.calendar == calendar && step.href == *from {
+                    step.href.clone_from(to);
+                    step.data = step
+                        .data
+                        .take()
+                        .map(|data| crate::sync::copied(&data, &uid).unwrap_or(data));
+                }
+            }
+        }
+    }
+
+    /// Asks whether to sign in at the server of an account Contacts offered; asked again at a
+    /// later sync when another dialog is open.
+    pub fn ask_offer(&mut self, offer: Offer) {
+        if self.ui.has_sheet() || self.confirm.is_some() {
+            return;
+        }
+        let alert = Alert::new(
+            &tr!("Sign in at {host}?", host = offer.host()),
+            &tr!(
+                "The calendars of {address} are on this server. Check that it belongs to your provider before Calendar sends your password to it.",
+                address = offer.address.clone()
+            ),
+            self.choice(),
+        )
+        .cancel(&tr!("Not Now"), "cancel")
+        .primary(&tr!("Sign In"), "accept");
+        self.confirm = Some(Confirm::Offer(offer));
+        self.ui.present_dialog(alert);
+    }
+
     fn stored_at(&self, calendar: usize, href: &str) -> Option<usize> {
-        self.library
-            .calendars
-            .get(calendar)?
-            .objects
-            .iter()
-            .position(|stored| stored.href == href && stored.pending != Some(Pending::Delete))
+        self.library.calendars.get(calendar)?.at_href(href)
     }
 
     pub(crate) fn undo(&mut self) -> bool {
@@ -1550,35 +1609,50 @@ impl CalendarView {
             true => self.undo.pop(),
             false => self.redo.pop(),
         };
-        let Some(snapshot) = taken else {
+        let Some(snapshots) = taken else {
             return false;
         };
         self.close_inspector(false);
-        let Some(calendar) = self.library.calendar_index(&snapshot.calendar) else {
+        let Ok((reverse, day)) = self.library.at_once(|library| {
+            let mut reverse = Vec::new();
+            let mut day = None;
+            let (kept, removed): (Vec<_>, Vec<_>) = snapshots
+                .into_iter()
+                .rev()
+                .partition(|snapshot| snapshot.data.is_some());
+            for snapshot in kept.into_iter().chain(removed) {
+                let Some(calendar) = library.calendar_index(&snapshot.calendar) else {
+                    continue;
+                };
+                let current = library.calendars[calendar].at_href(&snapshot.href);
+                reverse.push(Snapshot {
+                    data: current
+                        .map(|index| library.calendars[calendar].objects[index].data.clone()),
+                    ..snapshot.clone()
+                });
+                let shown = match snapshot.data {
+                    Some(data) => library.restore(calendar, &snapshot.href, data),
+                    None => {
+                        if let Some(index) = current {
+                            library.remove_object(calendar, index);
+                        }
+                        None
+                    }
+                };
+                day = day.or(shown
+                    .and_then(|object| library.object(calendar, object))
+                    .and_then(|object| object.events.first())
+                    .map(|event| event.start.date()));
+            }
+            Ok::<_, std::convert::Infallible>((reverse, day))
+        });
+        if reverse.is_empty() {
             return true;
-        };
-        let current = self.stored_at(calendar, &snapshot.href);
-        let reverse = Snapshot {
-            data: current.map(|index| self.library.calendars[calendar].objects[index].data.clone()),
-            ..snapshot.clone()
-        };
+        }
         match back {
             true => keep(&mut self.redo, reverse),
             false => keep(&mut self.undo, reverse),
         }
-        let shown = match snapshot.data {
-            Some(data) => self.library.restore(calendar, &snapshot.href, data),
-            None => {
-                if let Some(index) = current {
-                    self.library.remove_object(calendar, index);
-                }
-                None
-            }
-        };
-        let day = shown
-            .and_then(|object| self.library.object(calendar, object))
-            .and_then(|object| object.events.first())
-            .map(|event| event.start.date());
         if let Some(day) = day {
             self.go_to(day);
         }
@@ -1597,10 +1671,17 @@ impl CalendarView {
                 self.settle(found.calendar, &object, &mut kept);
                 self.library.put_object(found.calendar, kept);
             }
-            None => self.library.remove_object(found.calendar, found.object),
+            None => self.trash(found.calendar, found.object),
         }
         self.selected = None;
         self.requests.push(Request::Changed);
+    }
+
+    fn trash(&mut self, calendar: usize, object: usize) {
+        if let Err(error) = self.library.trash_object(calendar, object) {
+            tracing::warn!("cannot keep the deleted event: {error}");
+            self.library.remove_object(calendar, object);
+        }
     }
 
     pub(crate) fn apply_reschedule(
@@ -1683,14 +1764,7 @@ impl CalendarView {
     }
 
     pub(crate) fn me(&self, calendar: usize) -> Option<Vec<String>> {
-        let info = &self.library.calendars.get(calendar)?.info;
-        match &self.library.account(&info.account)?.kind {
-            AccountKind::CalDav { addresses, .. } if !addresses.is_empty() => {
-                Some(addresses.clone())
-            }
-            AccountKind::CalDav { user, .. } if user.contains('@') => Some(vec![user.clone()]),
-            _ => None,
-        }
+        self.library.me(calendar)
     }
 
     pub(crate) fn answer(&mut self, found: &Found, index: usize) {

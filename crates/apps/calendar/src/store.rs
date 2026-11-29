@@ -1,7 +1,9 @@
 use std::cell::RefCell;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use bande_address_book::vcard::Birthday;
+use bande_dav::{Cached, Trash, read_or_set_aside};
+pub use bande_dav::{Pending, new_uid};
 use bande_l10n::tr;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -12,6 +14,7 @@ use crate::ical::{CalendarObject, Event, Occurrence};
 pub const ACCOUNTS_FILE: &str = "accounts.json";
 const CALENDARS_DIR: &str = "calendars";
 pub const LOCAL_ACCOUNT: &str = "local";
+pub const BIRTHDAYS_CALENDAR: &str = "birthdays";
 const PROGRAM: &str = "bande-calendar";
 
 pub fn data_dir() -> PathBuf {
@@ -61,13 +64,9 @@ pub struct CalendarInfo {
     pub refreshed: Option<i64>,
     #[serde(default)]
     pub opened: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Pending {
-    Create,
-    Update,
-    Delete,
+    /// Others can read it.
+    #[serde(default)]
+    pub shared: bool,
 }
 
 type Expansion = (Timestamp, Timestamp, TimeZone, Vec<Occurrence>);
@@ -99,6 +98,32 @@ pub struct Stored {
     expanded: Expanded,
 }
 
+impl Cached for Stored {
+    fn fresh(href: String, etag: Option<String>, data: String, pending: Option<Pending>) -> Self {
+        Self::new(href, etag, data, pending)
+    }
+
+    fn href(&self) -> &str {
+        &self.href
+    }
+
+    fn data(&self) -> &str {
+        &self.data
+    }
+
+    fn pending(&self) -> Option<Pending> {
+        self.pending
+    }
+
+    fn set_etag(&mut self, etag: Option<String>) {
+        self.etag = etag;
+    }
+
+    fn set_pending(&mut self, pending: Option<Pending>) {
+        self.pending = pending;
+    }
+}
+
 impl Stored {
     pub fn new(href: String, etag: Option<String>, data: String, pending: Option<Pending>) -> Self {
         let parsed = parse_one(&data);
@@ -121,7 +146,7 @@ impl Stored {
         self.expanded = Expanded::default();
     }
 
-    fn occurrences(&self, from: Timestamp, to: Timestamp, local: &TimeZone) -> Vec<Occurrence> {
+    pub fn occurrences(&self, from: Timestamp, to: Timestamp, local: &TimeZone) -> Vec<Occurrence> {
         let Some(object) = &self.parsed else {
             return Vec::new();
         };
@@ -160,6 +185,12 @@ impl Calendar {
             info,
             objects: Vec::new(),
         }
+    }
+
+    pub fn at_href(&self, href: &str) -> Option<usize> {
+        self.objects
+            .iter()
+            .position(|stored| stored.href == href && stored.pending != Some(Pending::Delete))
     }
 
     pub fn find(&self, uid: &str) -> Option<usize> {
@@ -267,63 +298,13 @@ pub struct Library {
     dir: Option<PathBuf>,
     pub accounts: Vec<Account>,
     pub calendars: Vec<Calendar>,
-}
-
-pub fn new_uid() -> String {
-    let mut bytes = [0u8; 16];
-    let read =
-        std::fs::File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut bytes));
-    if read.is_err() {
-        let now = Timestamp::now().as_nanosecond().to_le_bytes();
-        bytes.copy_from_slice(&now);
-        bytes[0] ^= std::process::id() as u8;
-    }
-    bytes[6] = (bytes[6] & 0x0F) | 0x40;
-    bytes[8] = (bytes[8] & 0x3F) | 0x80;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
-}
-
-fn read_or_set_aside<T: serde::de::DeserializeOwned>(file: &Path) -> Option<T> {
-    let text = std::fs::read_to_string(file).ok()?;
-    match serde_json::from_str(&text) {
-        Ok(value) => Some(value),
-        Err(error) => {
-            let aside = file.with_extension("broken");
-            tracing::warn!(
-                "cannot read {}: {error}; keeping it as {}",
-                file.display(),
-                aside.display()
-            );
-            if let Err(error) = std::fs::rename(file, &aside) {
-                tracing::warn!("cannot keep {}: {error}", aside.display());
-            }
-            None
-        }
-    }
+    pub trash: Trash,
+    unsaved: RefCell<Option<String>>,
+    held: RefCell<Option<Vec<usize>>>,
 }
 
 pub fn href_for(calendar: &CalendarInfo, uid: &str) -> String {
-    let safe: String = uid
-        .chars()
-        .map(
-            |character| match character.is_ascii_alphanumeric() || "-_.".contains(character) {
-                true => character,
-                false => '_',
-            },
-        )
-        .collect();
-    match &calendar.url {
-        Some(url) => format!("{}/{safe}.ics", url.trim_end_matches('/')),
-        None => format!("{safe}.ics"),
-    }
+    bande_dav::href_for(calendar.url.as_deref(), uid, "ics")
 }
 
 fn calendar_file(dir: &Path, id: &str) -> PathBuf {
@@ -367,9 +348,12 @@ impl Library {
         });
         calendars.sort_by(|a, b| a.info.name.cmp(&b.info.name));
         let mut library = Self {
+            trash: Trash::of(&dir),
             dir: Some(dir),
             accounts,
             calendars,
+            unsaved: RefCell::default(),
+            held: RefCell::default(),
         };
         library.ensure_local();
         crate::offer::offer_to_search(&library.calendars);
@@ -386,7 +370,25 @@ impl Library {
                 .filter(|calendar| calendar.info.visible)
                 .cloned()
                 .collect(),
+            ..Self::default()
         }
+    }
+
+    /// Reads everything again, after a change that was not saved; the birthdays, which are never
+    /// saved, stay as they are.
+    pub fn read_again(&mut self) {
+        if let Some(dir) = self.dir.clone() {
+            let birthdays = self
+                .calendar_index(BIRTHDAYS_CALENDAR)
+                .map(|index| self.calendars.remove(index));
+            *self = Self::load(dir);
+            self.calendars.extend(birthdays);
+        }
+    }
+
+    /// Why a calendar could not be saved, if one could not since this was last asked.
+    pub fn take_unsaved(&self) -> Option<String> {
+        self.unsaved.take()
     }
 
     fn ensure_local(&mut self) {
@@ -422,6 +424,7 @@ impl Library {
                 sync_token: None,
                 refreshed: None,
                 opened: false,
+                shared: false,
             });
             self.calendars.push(calendar);
             self.save(self.calendars.len() - 1);
@@ -440,17 +443,102 @@ impl Library {
         }
     }
 
+    /// Shows `people`'s birthdays as a read-only calendar that is made from Contacts each
+    /// time and never saved; none removes it.
+    pub fn set_birthdays(&mut self, people: &[(String, String, Birthday)]) {
+        let shown = self
+            .calendars
+            .iter()
+            .position(|calendar| calendar.info.id == BIRTHDAYS_CALENDAR);
+        if people.is_empty() {
+            if let Some(index) = shown {
+                self.calendars.remove(index);
+            }
+            return;
+        }
+        let mut calendar = Calendar::new(CalendarInfo {
+            id: BIRTHDAYS_CALENDAR.to_owned(),
+            account: LOCAL_ACCOUNT.to_owned(),
+            url: None,
+            name: tr!("Birthdays"),
+            color: "#2B8A3E".to_owned(),
+            read_only: true,
+            visible: shown.is_none_or(|index| self.calendars[index].info.visible),
+            ctag: None,
+            sync_token: None,
+            refreshed: None,
+            opened: false,
+            shared: false,
+        });
+        for (uid, name, birthday) in people {
+            let uid = bande_content_lines::escape(uid);
+            let (rule, year) = match (birthday.month, birthday.day) {
+                (2, 29) => ("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1", 2000),
+                _ => ("FREQ=YEARLY", birthday.year.unwrap_or(2000)),
+            };
+            let start = format!("{year:04}{:02}{:02}", birthday.month, birthday.day);
+            let summary =
+                bande_content_lines::escape(&tr!("{name}’s birthday", name = name.clone()));
+            let data = format!(
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Bande//Calendar//EN\r\nBEGIN:VEVENT\r\n\
+                 UID:birthday-{uid}\r\nDTSTAMP:20000101T000000Z\r\nDTSTART;VALUE=DATE:{start}\r\n\
+                 RRULE:{rule}\r\nSUMMARY:{summary}\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            calendar
+                .objects
+                .push(Stored::new(format!("birthday-{uid}.ics"), None, data, None));
+        }
+        match shown {
+            Some(index) => self.calendars[index] = calendar,
+            None => self.calendars.push(calendar),
+        }
+    }
+
+    /// Makes `change` and then writes each calendar it changed once, in the order it changed them
+    /// and none after one that cannot be written; none at all when `change` fails.
+    pub fn at_once<R, E>(
+        &mut self,
+        change: impl FnOnce(&mut Self) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.held.replace(Some(Vec::new()));
+        let done = change(self);
+        let held = self.held.take().unwrap_or_default();
+        if done.is_ok() {
+            let earlier = self.unsaved.take();
+            for index in held {
+                self.save(index);
+                if self.unsaved.borrow().is_some() {
+                    break;
+                }
+            }
+            if let Some(earlier) = earlier {
+                self.unsaved.borrow_mut().get_or_insert(earlier);
+            }
+        }
+        done
+    }
+
     pub fn save(&self, index: usize) {
+        if let Some(held) = self.held.borrow_mut().as_mut() {
+            if !held.contains(&index) {
+                held.push(index);
+            }
+            return;
+        }
         crate::offer::offer_to_search(&self.calendars);
         let (Some(dir), Some(calendar)) = (&self.dir, self.calendars.get(index)) else {
             return;
         };
+        if calendar.info.id == BIRTHDAYS_CALENDAR {
+            return;
+        }
         let file = calendar_file(dir, &calendar.info.id);
         let written = serde_json::to_string(calendar)
             .map_err(std::io::Error::other)
             .and_then(|text| bande_xdg::replace_private_file(&file, &text));
         if let Err(error) = written {
             tracing::warn!("cannot save {}: {error}", calendar.info.name);
+            self.unsaved.replace(Some(error.to_string()));
         }
     }
 
@@ -479,12 +567,21 @@ impl Library {
             self.remove_calendar(index);
         }
         for info in calendars {
-            if !self
+            match self
                 .calendars
                 .iter()
-                .any(|calendar| calendar.info.account == id && calendar.info.url == info.url)
+                .position(|calendar| calendar.info.account == id && calendar.info.url == info.url)
             {
-                self.add_calendar(info);
+                Some(index) => {
+                    let kept = &mut self.calendars[index].info;
+                    kept.name = info.name;
+                    kept.read_only = info.read_only;
+                    kept.shared = info.shared;
+                    self.save(index);
+                }
+                None => {
+                    self.add_calendar(info);
+                }
             }
         }
     }
@@ -513,6 +610,13 @@ impl Library {
         {
             tracing::warn!("cannot remove {}: {error}", calendar.info.name);
         }
+        self.forget_removed(&calendar.info.id);
+    }
+
+    fn forget_removed(&self, calendar: &str) {
+        if let Err(error) = self.trash.forget_collection(calendar) {
+            tracing::warn!("cannot forget what was removed: {error}");
+        }
     }
 
     pub fn remove_account(&mut self, id: &str) {
@@ -530,6 +634,7 @@ impl Library {
                 if let Err(error) = std::fs::remove_file(&file) {
                     tracing::warn!("cannot remove {}: {error}", file.display());
                 }
+                self.forget_removed(&calendar.info.id);
             }
         }
         self.calendars
@@ -568,6 +673,37 @@ impl Library {
 
     pub fn account(&self, id: &str) -> Option<&Account> {
         self.accounts.iter().find(|account| account.id == id)
+    }
+
+    /// The addresses of the person in a calendar, when events in it can have guests.
+    pub fn me(&self, calendar: usize) -> Option<Vec<String>> {
+        let info = &self.calendars.get(calendar)?.info;
+        match &self.account(&info.account)?.kind {
+            AccountKind::CalDav { addresses, .. } if !addresses.is_empty() => {
+                Some(addresses.clone())
+            }
+            AccountKind::CalDav { user, .. } if user.contains('@') => Some(vec![user.clone()]),
+            _ => None,
+        }
+    }
+
+    /// Where a new event goes: the calendar `chosen` in Settings, else the one last used, else the
+    /// first that syncs.
+    pub fn default_calendar(&self, chosen: &str, last: Option<&str>) -> Option<usize> {
+        let usable = |index: &usize| {
+            let info = &self.calendars[*index].info;
+            !info.read_only && info.visible
+        };
+        self.calendar_index(chosen)
+            .filter(usable)
+            .or_else(|| last.and_then(|id| self.calendar_index(id)).filter(usable))
+            .or_else(|| {
+                self.writable()
+                    .find(|(index, calendar)| usable(index) && calendar.info.url.is_some())
+                    .map(|(index, _)| index)
+            })
+            .or_else(|| self.writable().map(|(index, _)| index).find(usable))
+            .or_else(|| self.writable().map(|(index, _)| index).next())
     }
 
     pub fn calendar_index(&self, id: &str) -> Option<usize> {
@@ -736,6 +872,21 @@ impl Library {
         self.save(calendar);
     }
 
+    /// Removes an event and keeps it in the trash.
+    pub fn trash_object(&mut self, calendar: usize, object: usize) -> std::io::Result<()> {
+        let Some(stored) = self
+            .calendars
+            .get(calendar)
+            .and_then(|calendar| calendar.objects.get(object))
+        else {
+            return Ok(());
+        };
+        let id = &self.calendars[calendar].info.id;
+        self.trash.keep(&[(id, &stored.href, &stored.data)])?;
+        self.remove_object(calendar, object);
+        Ok(())
+    }
+
     pub fn restore(&mut self, calendar: usize, href: &str, data: String) -> Option<usize> {
         let target = self.calendars.get_mut(calendar)?;
         if target.info.read_only {
@@ -747,10 +898,6 @@ impl Library {
                 let stored = &mut target.objects[index];
                 stored.pending = match (local, stored.pending) {
                     (true, _) => None,
-                    (false, Some(Pending::Delete)) => {
-                        stored.etag = None;
-                        Some(Pending::Create)
-                    }
                     (false, Some(Pending::Create)) => Some(Pending::Create),
                     (false, _) => Some(Pending::Update),
                 };

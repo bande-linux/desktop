@@ -17,6 +17,9 @@ fn deleted_on_the_server() -> Outcome {
         removed: vec![HREF.into()],
         conflicts: Vec::new(),
         copies: Vec::new(),
+        refused: Vec::new(),
+        shared: None,
+        error: None,
     }
 }
 
@@ -35,6 +38,7 @@ fn an_undone_delete_comes_back_at_its_own_address_even_while_the_delete_is_being
         sync_token: None,
         refreshed: None,
         opened: false,
+        shared: false,
     });
     calendar.objects.push(Stored::new(
         HREF.into(),

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Recorder
+Name[sv]=Ljudinspelare
+Comment=Record sound from a microphone
+Comment[sv]=Spela in ljud från en mikrofon
+Icon=org.bande.Recorder
+Exec=bande-recorder
+StartupNotify=true
+Categories=AudioVideo;Audio;Recorder;
+Keywords=record;microphone;voice;memo;
+Keywords[sv]=spela in;mikrofon;röst;anteckning;

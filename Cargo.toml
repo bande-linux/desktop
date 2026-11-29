@@ -64,6 +64,7 @@ naga = { version = "30.0.1", features = ["wgsl-in", "spv-out"] }
 nettle = "7.5.0"
 oo7 = { version = "0.7.0-beta", default-features = false, features = ["async-std", "native_crypto", "unstable"] }
 parley = { version = "0.12.0", features = ["complex-scripts"] }
+parley_data = "0.12.0"
 pipewire = "0.10.1"
 png = "0.18.1"
 proc-macro2 = "1.0.107"
@@ -102,8 +103,10 @@ tracing-journald = "0.3.2"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "fmt", "registry", "std", "tracing-log"] }
 udev = "0.9.3"
 ureq = { version = "3.4.2", default-features = false, features = ["gzip", "platform-verifier", "rustls-no-provider"] }
+vello_common = "0.3.0"
 vello_cpu = "0.3.0"
-vello_gpu = { version = "0.3.0", default-features = false, features = ["wgpu", "text"] }
+vello_gpu = { version = "0.3.0", default-features = false, features = ["wgpu"] }
+vte = { version = "0.15.0", default-features = false }
 wayland-backend = { version = "0.3.17", features = ["log"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
@@ -118,8 +121,10 @@ xkbcommon = "0.9"
 zbus = "5.19.0"
 zeroize = { version = "1.8.1", features = ["serde"] }
 zip = { version = "9.1.3", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2", "deflate64", "lzma"] }
+bande-agentd = { path = "crates/services/agentd" }
 bande-app = { path = "crates/libs/app" }
 bande-app-menu = { path = "crates/libs/app-menu" }
+bande-address-book = { path = "crates/libs/address-book" }
 bande-app-settings = { path = "crates/libs/app-settings" }
 bande-audio = { path = "crates/libs/audio" }
 bande-automount = { path = "crates/services/automount" }
@@ -128,19 +133,23 @@ bande-bar = { path = "crates/shell/bar" }
 bande-bench = { path = "crates/testing/bench" }
 bande-bluetooth = { path = "crates/libs/bluetooth" }
 bande-bus = { path = "crates/libs/bus" }
+bande-cli = { path = "crates/services/cli" }
 bande-clipboard = { path = "crates/services/clipboard" }
 bande-colour = { path = "crates/libs/colour" }
 bande-compositor = { path = "crates/platform/compositor" }
 bande-config = { path = "crates/services/config" }
 bande-content = { path = "crates/libs/content" }
+bande-content-lines = { path = "crates/libs/content-lines" }
 bande-crash-reports = { path = "crates/services/crash-reports" }
 bande-datetime = { path = "crates/libs/datetime" }
+bande-dav = { path = "crates/libs/dav" }
 bande-design = { path = "crates/toolkit/design" }
 bande-desktop-surface = { path = "crates/shell/desktop" }
 bande-dict = { path = "crates/libs/dict" }
 bande-discovery = { path = "crates/libs/discovery" }
 bande-edid = { path = "crates/libs/edid" }
 bande-files = { path = "crates/apps/files" }
+bande-files-intents = { path = "crates/services/files-intents" }
 bande-fs = { path = "crates/libs/fs" }
 bande-glance = { path = "crates/libs/glance" }
 bande-graphics = { path = "crates/toolkit/graphics" }
@@ -148,6 +157,14 @@ bande-greeter = { path = "crates/shell/greeter" }
 bande-https = { path = "crates/libs/https" }
 bande-inbox = { path = "crates/libs/inbox" }
 bande-indexer = { path = "crates/services/index" }
+bande-intents = { path = "crates/libs/intents" }
+bande-intents-lookup = { path = "crates/libs/intents-lookup" }
+bande-intents-session = { path = "crates/libs/intents-session" }
+bande-intents-macros = { path = "crates/libs/intents-macros" }
+bande-intents-backups = { path = "crates/libs/intents-backups" }
+bande-intents-devices = { path = "crates/libs/intents-devices" }
+bande-intents-media = { path = "crates/libs/intents-media" }
+bande-intents-network = { path = "crates/libs/intents-network" }
 bande-keyboard = { path = "crates/libs/keyboard" }
 bande-keyring = { path = "crates/libs/keyring" }
 bande-l10n = { path = "crates/libs/l10n" }
@@ -160,8 +177,10 @@ bande-login = { path = "crates/services/login" }
 bande-lookup = { path = "crates/apps/lookup" }
 bande-mail-core = { path = "crates/libs/mail-core" }
 bande-media = { path = "crates/libs/media" }
+bande-media-mpris = { path = "crates/libs/media-mpris" }
 bande-media-view = { path = "crates/libs/media-view" }
 bande-network = { path = "crates/libs/network" }
+bande-notes = { path = "crates/apps/notes" }
 bande-notifications = { path = "crates/shell/notifications" }
 bande-notify = { path = "crates/services/notify" }
 bande-packages = { path = "crates/libs/packages" }
@@ -183,6 +202,8 @@ bande-screenshot = { path = "crates/shell/screenshot" }
 bande-search = { path = "crates/libs/search" }
 bande-secrets = { path = "crates/services/secrets" }
 bande-settings = { path = "crates/apps/settings" }
+bande-settings-client = { path = "crates/libs/settings-client" }
+bande-settings-intents = { path = "crates/services/settings-intents" }
 bande-settings-panes = { path = "crates/libs/settings-panes" }
 bande-shell = { path = "crates/shell/shell" }
 bande-screen-sharing = { path = "crates/services/screen-sharing", default-features = false }
@@ -193,6 +214,7 @@ bande-status = { path = "crates/libs/status" }
 bande-taskbar-model = { path = "crates/libs/taskbar-model" }
 bande-terminal-view = { path = "crates/libs/terminal-view" }
 bande-test-bus = { path = "crates/testing/test-bus" }
+bande-test-intents = { path = "crates/testing/test-intents" }
 bande-test-wayland = { path = "crates/testing/test-wayland" }
 bande-thumbnails = { path = "crates/libs/thumbnails" }
 bande-toolkit = { path = "crates/toolkit/toolkit" }

@@ -131,6 +131,7 @@ struct Entry {
     sequence: u64,
     banner: Banner,
     expires_at: Option<Instant>,
+    made: jiff::Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -242,9 +243,14 @@ impl Center {
                 sequence: self.sequence,
                 banner,
                 expires_at,
+                made: jiff::Timestamp::now(),
             },
         );
         id
+    }
+
+    pub fn made(&self, id: u32) -> Option<jiff::Timestamp> {
+        self.entries.get(&id).map(|entry| entry.made)
     }
 
     pub fn plays_sound(&self, id: u32) -> bool {
@@ -413,6 +419,10 @@ impl Center {
 
     pub fn set_hide_previews(&mut self, hidden: bool) {
         self.hide_previews = hidden;
+    }
+
+    pub fn hides_previews(&self) -> bool {
+        self.hide_previews
     }
 
     pub fn presentation(&self) -> Presentation {

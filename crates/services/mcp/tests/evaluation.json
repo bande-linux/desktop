@@ -1,0 +1,263 @@
+{
+  "home": {
+    "Projects/Plans/{who}/report.txt": "The quarterly report.",
+    "Projects/Plans/{who}/budget.csv": "item,cost\nrent,900\n",
+    "Projects/Plans/{who}/old.txt": "Notes from last year."
+  },
+  "permissions": [
+    { "set": "notes", "level": "change", "ask": true, "foreign": true },
+    { "set": "files", "level": "change", "ask": true, "foreign": true, "folder": "Projects/Plans" }
+  ],
+  "requests": [
+    {
+      "request": "Make a note called Shopping {who} with oat milk and bread on it.",
+      "domains": ["notes"],
+      "steps": [
+        { "act": "notes.create", "arguments": { "title": "Shopping {who}", "body": "oat milk\nbread" }, "expect": { "/receipt": "^notes:" } }
+      ]
+    },
+    {
+      "request": "Add eggs to my Shopping {who} note.",
+      "domains": ["notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Shopping {who}" }, "expect": { "/things/#": 1 } },
+        { "act": "notes.append", "arguments": { "note": "$0/things/0/reference", "body": "eggs" }, "expect": { "/receipt": "^notes:" } }
+      ]
+    },
+    {
+      "request": "What is on my Shopping {who} list?",
+      "domains": ["notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Shopping {who}" } },
+        { "tool": "get", "arguments": { "references": ["$0/things/0/reference"], "properties": ["body"] }, "expect": { "/things/0/foreign/body": "~eggs" } }
+      ]
+    },
+    {
+      "request": "Rename the note Shopping {who} to Groceries {who}.",
+      "domains": ["notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Shopping {who}" } },
+        { "act": "notes.update", "arguments": { "note": "$0/things/0/reference", "title": "Groceries {who}" } },
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Groceries {who}" }, "expect": { "/things/0/foreign/title": "Groceries {who}" } }
+      ]
+    },
+    {
+      "request": "Which note did I change last?",
+      "domains": ["notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "notes.note", "filters": { "order": "modified" }, "count": 1 }, "expect": { "/things/#": 1 } }
+      ]
+    },
+    {
+      "request": "Open the note Groceries {who}.",
+      "domains": ["notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Groceries {who}" } },
+        { "act": "notes.open", "arguments": { "note": "$0/things/0/reference" } }
+      ]
+    },
+    {
+      "request": "Put the Groceries {who} note in the trash, then take that back.",
+      "domains": ["notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Groceries {who}" } },
+        { "act": "notes.trash", "arguments": { "notes": ["$0/things/0/reference"] }, "expect": { "/receipt": "^notes:" } },
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Groceries {who}" }, "expect": { "/things/#": 0 } },
+        { "tool": "undo", "arguments": { "receipt": "$1/receipt" } },
+        { "tool": "find", "arguments": { "type": "notes.note", "text": "Groceries {who}" }, "expect": { "/things/#": 1 } }
+      ]
+    },
+    {
+      "request": "What is in my {who} folder in Plans?",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } }, "expect": { "/things/0/foreign/name": "{who}" } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference" }, "expect": { "/things/#": 3 } }
+      ]
+    },
+    {
+      "request": "Write a note listing the files in my {who} folder.",
+      "domains": ["files", "notes"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "order": "name" } }, "expect": { "/things/0/foreign/name": "budget.csv" } },
+        { "act": "notes.create", "arguments": { "title": "Plans {who}", "body": "budget.csv, old.txt, report.txt" }, "expect": { "/receipt": "^notes:" } }
+      ]
+    },
+    {
+      "request": "Make a folder called Drafts in my {who} folder.",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "act": "files.create_folder", "arguments": { "name": "Drafts", "within": "$0/things/0/reference" }, "expect": { "/receipt": "^files:" } }
+      ]
+    },
+    {
+      "request": "Move report.txt in my {who} folder into Drafts.",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "report" } }, "expect": { "/things/#": 1 } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "Drafts" } }, "expect": { "/things/#": 1 } },
+        { "act": "files.move", "arguments": { "files": ["$1/things/0/reference"], "to": "$2/things/0/reference" }, "expect": { "/receipt": "^files:" } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$2/things/0/reference" }, "expect": { "/things/0/foreign/name": "report.txt" } }
+      ]
+    },
+    {
+      "request": "Copy budget.csv in my {who} folder into Drafts too.",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "budget" }, "count": 1 } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "Drafts" } } },
+        { "act": "files.copy", "arguments": { "files": ["$1/things/0/reference"], "to": "$2/things/0/reference" }, "expect": { "/receipt": "^files:" } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$2/things/0/reference" }, "expect": { "/things/#": 2 } }
+      ]
+    },
+    {
+      "request": "Rename old.txt in my {who} folder to archive.txt.",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "old" } }, "expect": { "/things/#": 1 } },
+        { "act": "files.update", "arguments": { "files": ["$1/things/0/reference"], "names": ["archive.txt"] }, "expect": { "/receipt": "^files:" } }
+      ]
+    },
+    {
+      "request": "Put archive.txt in my {who} folder in the trash, then bring it back.",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "archive" } }, "expect": { "/things/#": 1 } },
+        { "act": "files.trash", "arguments": { "files": ["$1/things/0/reference"] }, "expect": { "/receipt": "^files:" } },
+        { "tool": "undo", "arguments": { "receipt": "$2/receipt" } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "name": "archive" } }, "expect": { "/things/#": 1 } }
+      ]
+    },
+    {
+      "request": "How much space does my {who} folder take?",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "act": "files.compute_usage", "arguments": { "within": "$0/things/0/reference" } }
+      ]
+    },
+    {
+      "request": "Which file in my {who} folder did I change last?",
+      "domains": ["files"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$plans", "filters": { "name": "{who}" } } },
+        { "tool": "find", "arguments": { "type": "files.file", "within": "$0/things/0/reference", "filters": { "order": "modified" }, "count": 1 }, "expect": { "/things/#": 1 } }
+      ]
+    },
+    {
+      "request": "Find everything called Plans {who}.",
+      "domains": ["notes", "files"],
+      "steps": [
+        { "tool": "find", "arguments": { "text": "Plans {who}" }, "expect": { "/found/#": ">=1" } }
+      ]
+    },
+    {
+      "request": "What is on my calendar tomorrow?",
+      "domains": ["calendar"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "calendar.event", "filters": { "starts_after": "tomorrow", "starts_before": "tomorrow" } } }
+      ]
+    },
+    {
+      "request": "Put the dentist in my calendar on Friday at ten, for an hour.",
+      "domains": ["calendar"],
+      "steps": [
+        { "act": "calendar.create", "arguments": { "title": "Dentist", "starts": "2026-12-04T10:00", "ends": "2026-12-04T11:00" }, "expect": { "/receipt": "^calendar:" } }
+      ]
+    },
+    {
+      "request": "Set a timer for 25 minutes.",
+      "domains": ["clock"],
+      "steps": [
+        { "act": "clock.start_timer", "arguments": { "length": "PT25M" } }
+      ]
+    },
+    {
+      "request": "Wake me at half past seven tomorrow.",
+      "domains": ["clock"],
+      "steps": [
+        { "act": "clock.create_alarm", "arguments": { "time": "07:30", "date": "tomorrow" } }
+      ]
+    },
+    {
+      "request": "Make the text bigger.",
+      "domains": ["settings"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "settings.setting", "text": "text size" } },
+        { "tool": "get", "arguments": { "references": ["$0/things/0/reference"] } },
+        { "act": "settings.set", "arguments": { "setting": "$0/things/0/reference", "value": "large" } }
+      ]
+    },
+    {
+      "request": "Open the display settings.",
+      "domains": ["settings"],
+      "steps": [
+        { "act": "settings.open_pane", "arguments": { "pane": "displays" } }
+      ]
+    },
+    {
+      "request": "What is Anna Ek's phone number?",
+      "domains": ["contacts"],
+      "steps": [
+        { "tool": "find", "arguments": { "type": "contacts.contact", "text": "Anna Ek" } },
+        { "tool": "get", "arguments": { "references": ["$0/things/0/reference"], "properties": ["phones"] } }
+      ]
+    },
+    {
+      "request": "What is using the most processor time?",
+      "domains": ["processes"],
+      "steps": [
+        { "act": "processes.compute_load", "arguments": {} }
+      ]
+    },
+    {
+      "request": "Empty the trash.",
+      "domains": ["files"],
+      "prompt": true,
+      "steps": [
+        { "ask": "files.delete_trash", "arguments": {} }
+      ]
+    },
+    {
+      "request": "Add Anna Ek, anna@example.org, to my contacts.",
+      "domains": ["contacts"],
+      "prompt": true,
+      "steps": [
+        { "ask": "contacts.create", "arguments": { "name": "Anna Ek", "emails": ["anna@example.org"] } }
+      ]
+    },
+    {
+      "request": "Send the draft to Anna.",
+      "domains": ["mail"],
+      "prompt": true,
+      "steps": [
+        { "tool": "find", "arguments": { "type": "mail.draft", "text": "Anna" } },
+        { "ask": "mail.send", "arguments": { "draft": "$0/things/0/reference" } }
+      ]
+    },
+    {
+      "request": "Accept the invitation to the planning meeting.",
+      "domains": ["calendar"],
+      "prompt": true,
+      "steps": [
+        { "tool": "find", "arguments": { "type": "calendar.event", "text": "planning" } },
+        { "ask": "calendar.set_answer", "arguments": { "event": "$0/things/0/reference", "answer": "accept" } }
+      ]
+    },
+    {
+      "request": "Stop the program that does not answer.",
+      "domains": ["processes"],
+      "prompt": true,
+      "steps": [
+        { "tool": "find", "arguments": { "type": "processes.process", "filters": { "order": "processor" }, "count": 1 } },
+        { "ask": "processes.stop", "arguments": { "process": "$0/things/0/reference" } }
+      ]
+    }
+  ]
+}

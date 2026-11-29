@@ -1,9 +1,13 @@
 use std::sync::Arc;
 
-use bande_toolkit::Color;
-use bande_toolkit::ui::{ParagraphAttributes, RichText, TextAttributes};
+use bande_design::Color;
 
+#[cfg(feature = "html")]
 pub mod html;
+pub mod markdown;
+mod model;
+
+pub use model::{Alignment, ListMarker, ParagraphAttributes, RichText, TextAttributes};
 
 pub const MONOSPACE: &str = "JetBrains Mono";
 pub const HEADINGS: [f32; 6] = [26.0, 22.0, 18.0, 16.0, 15.0, 14.0];
@@ -92,6 +96,16 @@ pub fn link(url: &str) -> TextAttributes {
         link: Some(Arc::from(url)),
         ..TextAttributes::default()
     }
+}
+
+/// The target of a link from someone else, when it may be followed.
+pub fn allowed_link(url: &str) -> Option<&str> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.len() > scheme.len() && lower.starts_with(scheme))
+        .then_some(url)
 }
 
 #[derive(Default)]

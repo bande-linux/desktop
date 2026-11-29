@@ -1,4 +1,3 @@
-use bande_protocols::server::bande_shell_v1::BandeShellV1;
 use bande_spring::Spring;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, Resource};
@@ -118,25 +117,6 @@ impl State {
         };
         let surface = self.windows[index].surface().clone();
         self.bring_forward(&surface);
-    }
-
-    pub(crate) fn announce_minimized(&self, index: usize, minimized: bool) {
-        let Some(handle) = &self.windows[index].foreign else {
-            return;
-        };
-        self.each_shell(|shell| shell.window_minimized(handle.identifier(), u32::from(minimized)));
-    }
-
-    pub(crate) fn announce_minimized_windows(&self, shell: &BandeShellV1) {
-        for window in self
-            .windows
-            .iter()
-            .filter(|window| window.is_minimized() && window.toplevel.parent().is_none())
-        {
-            if let Some(handle) = &window.foreign {
-                shell.window_minimized(handle.identifier(), 1);
-            }
-        }
     }
 
     pub(crate) fn request_attention(&self, app_id: String) {

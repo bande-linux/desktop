@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use bande_l10n::{Text, text, tr, trn};
 
-use crate::compose::{Draft, Original, Outgoing, forward, reply, signed};
+use crate::compose::{
+    Draft, Original, Outgoing, attribution, forward, forward_heading, reply, signed,
+};
 use crate::discover::Settings;
 use crate::error::Result;
 use crate::imap::{Flag, Role};
@@ -20,7 +22,7 @@ use crate::store::{
 };
 use crate::ui::Mode;
 use crate::ui::compose_view::attachable;
-use crate::ui::format::{day_group, full_date, list_date};
+use crate::ui::format::{day_group, list_date};
 use crate::ui::reader::{Entry, Reading, Respond, Target, Thread};
 use crate::ui::reader_pane::{
     ReaderPane, address_menu, attachment_menu, fetch_remote, link_alert, link_menu,
@@ -30,6 +32,7 @@ use crate::ui::symbols::Symbols;
 use crate::ui::toolbar::{ACTIONS_WIDTH, Signal, Signals, Toolbar};
 use crate::worker::{Command, Event as MailEvent, MailboxChange, Mailroom, Status, Worker};
 use accesskit::{ActionRequest, TreeUpdate};
+use bande_address_book::Directory;
 use bande_app::{Dropping, FileDrop};
 use bande_app_settings::{Stored, settings_folder};
 use bande_datetime::DateFormats;
@@ -121,6 +124,7 @@ pub enum Request {
     OpenSettings,
     Attach(Vec<PathBuf>),
     OpenMessage(PathBuf),
+    AddContact(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +245,7 @@ struct Moved {
 pub struct MailView {
     drop: FileDrop,
     pub(crate) store: Store,
+    contacts: Directory,
     store_path: PathBuf,
     pub(crate) accounts: Vec<(Account, Vec<Mailbox>)>,
     workers: Vec<Worker>,
@@ -304,6 +309,7 @@ pub struct MailView {
     moved_in: HashMap<(MailboxId, String), Instant>,
     pub(crate) drag: Option<Drag>,
     pub(crate) conversations: Conversations,
+    quiet: Option<MessageId>,
 }
 
 fn is_mine(accounts: &[(Account, Vec<Mailbox>)], sender: &Address) -> bool {
@@ -333,6 +339,7 @@ impl MailView {
         let mut view = Self {
             drop: FileDrop::default(),
             store,
+            contacts: Directory::open(),
             store_path,
             accounts: Vec::new(),
             workers: Vec::new(),
@@ -396,6 +403,7 @@ impl MailView {
             moved_in: HashMap::new(),
             drag: None,
             conversations: Conversations::default(),
+            quiet: None,
         };
         view.insert_toolbar();
         view.ui.set_sheet_top(TOOLBAR_HEIGHT);
@@ -548,12 +556,26 @@ impl MailView {
             .collect()
     }
 
-    pub fn correspondents(&self) -> Vec<crate::message::Address> {
-        let mut found = self
+    pub fn correspondents(&mut self) -> Vec<crate::message::Address> {
+        self.contacts.refresh();
+        let mut found: Vec<crate::message::Address> = self
+            .contacts
+            .addresses()
+            .map(|(name, email)| crate::message::Address {
+                name: name.to_owned(),
+                email: email.to_owned(),
+            })
+            .collect();
+        let senders = self
             .store
             .correspondents(CORRESPONDENTS_READ)
             .inspect_err(|error| tracing::warn!("cannot read known addresses: {error}"))
             .unwrap_or_default();
+        found.extend(
+            senders
+                .into_iter()
+                .filter(|sender| !self.contacts.knows(&sender.email)),
+        );
         found.retain(|address| {
             !self
                 .accounts
@@ -1046,6 +1068,8 @@ impl MailView {
             )
             .inspect_err(|error| tracing::warn!("cannot list the messages: {error}"))
             .unwrap_or_default();
+        self.contacts.refresh();
+        let all = self.with_contact_names(all);
         self.listed_all = all.len() < self.listed;
         self.messages = match self.settings.conversations {
             true => self.conversations.group(all),
@@ -1109,14 +1133,24 @@ impl MailView {
     }
 
     fn conversation_of(&self, summary: &Summary) -> Vec<Summary> {
-        match self.settings.conversations {
+        let conversation = match self.settings.conversations {
             true => self
                 .store
                 .conversation(summary)
                 .inspect_err(|error| tracing::warn!("cannot read a conversation: {error}"))
                 .unwrap_or_else(|_| vec![summary.clone()]),
             false => vec![summary.clone()],
+        };
+        self.with_contact_names(conversation)
+    }
+
+    fn with_contact_names(&self, mut summaries: Vec<Summary>) -> Vec<Summary> {
+        for summary in &mut summaries {
+            if let Some(name) = self.contacts.name_for(&summary.sender.email) {
+                name.clone_into(&mut summary.sender.name);
+            }
         }
+        summaries
     }
 
     fn refresh_thread(&mut self) {
@@ -1231,6 +1265,13 @@ impl MailView {
         }
     }
 
+    /// Shows a message as `show_message` does, but loads nothing from elsewhere for it until the
+    /// person asks.
+    pub fn show_message_quietly(&mut self, id: MessageId) {
+        self.quiet = Some(id);
+        self.show_message(id);
+    }
+
     fn reveal_listed(&mut self, id: MessageId) -> bool {
         self.messages.iter().any(|listed| listed.id == id) || self.toggle_conversation(id)
     }
@@ -1253,6 +1294,9 @@ impl MailView {
         else {
             return;
         };
+        if self.quiet != Some(id) {
+            self.quiet = None;
+        }
         self.selected = Some(id);
         self.also.clear();
         self.focus = Pane::List;
@@ -1410,7 +1454,7 @@ impl MailView {
             return;
         };
         let reading = self.reading_of(&summary);
-        let remote = self.loads_remote(&reading);
+        let remote = self.quiet != Some(id) && self.loads_remote(&reading);
         let pending = reading.content.security.pending;
         if let Some(entry) = self
             .reader
@@ -1957,6 +2001,7 @@ impl MailView {
             answering: None,
             replaces: None,
             unsent: None,
+            by_agent: None,
         })));
     }
 
@@ -1972,14 +2017,7 @@ impl MailView {
             return false;
         };
         let envelope = &reading.content.envelope;
-        let attribution = tr!(
-            "On {date}, {name} wrote:",
-            date = envelope
-                .date
-                .map(|date| full_date(date, &self.zone, &self.formats))
-                .unwrap_or_default(),
-            name = envelope.sender().shown().to_owned()
-        );
+        let attribution = attribution(envelope, &self.zone, &self.formats);
         let quote = self.settings.quote.then_some(attribution.as_str());
         let mut draft = reply(&reading.content, &Address::from(account), all, quote);
         draft.body = signed(&format!("{text}{}", draft.body), &account.signature);
@@ -1992,6 +2030,7 @@ impl MailView {
             }),
             replaces: None,
             unsent: None,
+            by_agent: None,
         })));
         true
     }
@@ -2059,6 +2098,7 @@ impl MailView {
                 message_id: envelope.message_id.clone().unwrap_or_default(),
             }),
             unsent: None,
+            by_agent: None,
         })));
     }
 
@@ -2069,24 +2109,7 @@ impl MailView {
         let Some(account) = self.account(summary.account) else {
             return;
         };
-        let envelope = &reading.content.envelope;
-        let names = |addresses: &[crate::message::Address]| {
-            addresses
-                .iter()
-                .map(crate::message::Address::full)
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let heading = tr!(
-            "Begin forwarded message:\n\nFrom: {from}\nSubject: {subject}\nDate: {date}\nTo: {to}",
-            from = names(&envelope.from),
-            date = envelope
-                .date
-                .map(|date| full_date(date, &self.zone, &self.formats))
-                .unwrap_or_default(),
-            subject = envelope.subject.clone(),
-            to = names(&envelope.to)
-        );
+        let heading = forward_heading(&reading.content.envelope, &self.zone, &self.formats);
         let mut draft = forward(&reading.content, &Address::from(account), &heading);
         draft.body = signed(&draft.body, &account.signature);
         draft.sign = self.signs(account.id);
@@ -2095,6 +2118,7 @@ impl MailView {
             answering: None,
             replaces: None,
             unsent: None,
+            by_agent: None,
         })));
     }
 
@@ -3674,8 +3698,11 @@ impl MailView {
             }
             Target::Link(url, claimed, _) => self.open_link(url, claimed),
             Target::Address(address) => {
-                self.requests
-                    .push(Request::ShowMenu(address_menu(&address), pointer.position));
+                self.contacts.refresh();
+                self.requests.push(Request::ShowMenu(
+                    address_menu(&address, &self.contacts),
+                    pointer.position,
+                ));
             }
             Target::Attachment(id, index) if secondary => {
                 self.reader.focus_entry(id);
@@ -4126,6 +4153,9 @@ impl MailView {
                 let claimed = self.reader.claimed_host(&url);
                 self.open_link(url, claimed);
             }
+            action if action.starts_with("add-contact:") => self.requests.push(
+                Request::AddContact(action["add-contact:".len()..].to_owned()),
+            ),
             action if action.starts_with("compose-to:") => self.compose(Draft {
                 to: parse_addresses(&action["compose-to:".len()..]),
                 ..Draft::default()

@@ -13,7 +13,7 @@ use crate::{
     WIRELESS, WIRELESS_SECURITY,
 };
 
-const ETHERNET: &str = "802-3-ethernet";
+pub(crate) const ETHERNET: &str = "802-3-ethernet";
 const RELOAD_EVERYTHING: u32 = 0;
 const MANAGED_WAIT: Duration = Duration::from_millis(250);
 const MANAGED_TRIES: u32 = 40;

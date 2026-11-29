@@ -2,7 +2,7 @@ mod session;
 pub mod utf7;
 pub mod wire;
 
-pub use session::{Fetched, Folder, Selected, Session, uid_sets};
+pub use session::{Fetched, Folder, Namespaces, Selected, Session, uid_sets};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Role {

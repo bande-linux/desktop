@@ -235,14 +235,13 @@ impl Window {
         let scale = self.scale();
         let handle = self.queue.handle();
         if let Some(menus) = &mut self.menus {
-            menus.draw(
-                &mut self.state,
-                &handle,
-                &mut self.cpu,
-                appearance,
-                scale,
-                now,
-            )?;
+            let opening = Opening {
+                state: &mut self.state,
+                handle: &handle,
+                text: menu_text(&mut self.text, appearance),
+                palette: appearance.palette(),
+            };
+            menus.draw(opening, &mut self.cpu, appearance, scale, now)?;
         }
         self.accessibility.request_tree();
         self.flush()
@@ -281,6 +280,9 @@ impl Window {
                 .is_some_and(|menus| menus.tracker().is_flashing());
         for (outcome, keyboard) in outcomes {
             redraw |= self.apply_menu_outcome(outcome, keyboard);
+        }
+        if let Some(menus) = &mut self.menus {
+            redraw |= menus.follow_tooltip(Instant::now().max(now));
         }
         if redraw
             && self.menus.is_some()

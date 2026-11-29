@@ -90,6 +90,47 @@ fn the_browser_row_gives_the_well_to_the_compositor_and_the_rest_to_the_browser(
 }
 
 #[test]
+fn a_client_drawn_window_resizes_from_the_rounded_corner_it_shows() {
+    let mut server = headless(560, 520);
+    let bytes = RED.repeat(320 * 200);
+    let mut app = TestClient::connect(&mut server);
+    app.use_seat(&mut server);
+    app.show_window(
+        &mut server,
+        &ShmImage {
+            width: 320,
+            height: 200,
+            stride: 1280,
+            format: Format::Xrgb8888,
+            bytes: &bytes,
+        },
+    );
+    app.set_app_id(&mut server, 0, "org.example.Plain");
+    roundtrip(&mut server, &mut [&mut app]);
+    let shown = server.windows()[0].geometry().expect("mapped");
+    let corner = (f64::from(shown.loc.x), f64::from(shown.loc.y));
+    let drag = |server: &mut Compositor, from: (f64, f64)| {
+        server.move_pointer_to(from.into(), 0);
+        server.press_button(BTN_LEFT, true, 0);
+        server.move_pointer_to((from.0 - 40.0, from.1 - 30.0).into(), 10);
+        server.press_button(BTN_LEFT, false, 20);
+    };
+    drag(&mut server, (corner.0 + 2.0, corner.1 + 2.0));
+    roundtrip(&mut server, &mut [&mut app]);
+    assert!(
+        app.buttons().is_empty(),
+        "the clipped corner reached the app"
+    );
+    app.fill_configured_size(&mut server, 0);
+    let resized = server.windows()[0].geometry().expect("mapped");
+    assert_eq!((resized.size.w, resized.size.h), (360, 230));
+    let corner = (f64::from(resized.loc.x), f64::from(resized.loc.y));
+    drag(&mut server, (corner.0 - 30.0, corner.1 - 30.0));
+    app.fill_configured_size(&mut server, 0);
+    assert_eq!(server.windows()[0].geometry(), Some(resized));
+}
+
+#[test]
 fn while_locked_no_popup_grab_input_method_or_virtual_keyboard_takes_keys_from_the_lock_surface() {
     let (mut server, mut editor) = focused_app();
     let _consent = grant_consent(
@@ -266,6 +307,7 @@ fn only_the_screen_reader_may_grab_the_keyboard_and_it_lets_go_when_it_leaves() 
     let (mut server, mut app) = focused_app();
     let handle = serve_keyboard_monitor(&bus.connect().expect("connection")).expect("monitor");
     server.monitor_keyboard(handle);
+    server.follow_screen_reader(std::process::id());
     let grab = |connection: &zbus::blocking::Connection| {
         connection.call_method(
             Some(KEYBOARD_MONITOR_NAME),
@@ -800,6 +842,90 @@ fn a_screen_sharing_viewer_only_watches_while_the_session_is_locked() {
         "no remote click reaches the lock screen"
     );
     assert!(!editor.keys().contains(&(KEY_A, true)));
+}
+
+#[test]
+fn while_the_person_is_asked_only_their_own_keys_and_clicks_reach_the_prompt() {
+    let (mut server, mut editor) = focused_app();
+    let _consent = grant_consent(
+        &mut server,
+        "read-keys sandboxed org.example.Ime\ntype-keys sandboxed org.example.Typist\n",
+    );
+    let mut input_method = TestClient::connect_sandboxed(&mut server, "org.example.Ime");
+    input_method.use_seat(&mut server);
+    input_method.become_input_method(&mut server);
+    editor.enable_text_input(&mut server);
+    input_method.grab_keyboard(&mut server);
+    let mut typist = TestClient::connect_sandboxed(&mut server, "org.example.Typist");
+    typist.use_seat(&mut server);
+    assert!(typist.create_virtual_keyboard(&mut server).is_ok());
+    let mut screenshot = TestClient::connect_as_screenshot_tool(&mut server);
+    let remote = screenshot.connect_remote_input(&mut server);
+    let card = BLUE.repeat(200 * 200);
+    let card = ShmImage {
+        width: 200,
+        height: 200,
+        stride: 800,
+        format: Format::Xrgb8888,
+        bytes: &card,
+    };
+    let mut prompt = TestClient::connect_as_approval_prompt(&mut server);
+    prompt.use_seat(&mut server);
+    let asking = prompt.show_overlay(&mut server, &card);
+    let mut rival = TestClient::connect(&mut server);
+    rival.use_seat(&mut server);
+    let covering = rival.show_overlay(&mut server, &card);
+    let mut everyone = [
+        &mut prompt,
+        &mut rival,
+        &mut editor,
+        &mut input_method,
+        &mut typist,
+        &mut screenshot,
+    ];
+    roundtrip(&mut server, &mut everyone);
+    assert!(
+        prompt.has_keyboard_on(&asking),
+        "a newer overlay does not take the keyboard"
+    );
+    assert!(!rival.has_keyboard_on(&covering));
+
+    typist.type_on_virtual_keyboard(&mut server, KEY_Q);
+    let viewer = thread::spawn(move || act_as_a_remote_viewer(remote));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !viewer.is_finished() {
+        assert!(Instant::now() < deadline, "the viewer never finished");
+        roundtrip(&mut server, &mut [&mut prompt, &mut screenshot]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    viewer.join().unwrap();
+    chord(&mut server, &[KEY_A]);
+    server.move_pointer_to((280.0, 260.0).into(), 7);
+    server.press_button(BTN_LEFT, true, 8);
+    server.press_button(BTN_LEFT, false, 9);
+    let mut everyone = [
+        &mut prompt,
+        &mut rival,
+        &mut editor,
+        &mut input_method,
+        &mut typist,
+        &mut screenshot,
+    ];
+    roundtrip(&mut server, &mut everyone);
+
+    assert_eq!(
+        prompt.keys(),
+        [(KEY_A, true), (KEY_A, false)],
+        "only the person's key"
+    );
+    assert_eq!(
+        prompt.buttons(),
+        [(BTN_LEFT, true), (BTN_LEFT, false)],
+        "only the person's click"
+    );
+    assert!(input_method.grabbed_keys().is_empty());
+    assert!(editor.keys().is_empty());
+    assert!(rival.keys().is_empty() && rival.buttons().is_empty());
 }
 
 #[test]
@@ -1355,6 +1481,31 @@ fn memory_of_large_uploads_is_freed_once_they_stop() {
     output.vulkan.wait_idle().expect("the GPU finishes");
     let held = output.vulkan.memory_use().staging.1;
     assert!(held < 1900 * 1400 * 4, "{held} bytes are still held");
+}
+
+#[test]
+fn a_renderer_at_rest_keeps_no_memory_that_drawing_makes_again() {
+    let mut server = headless(1000, 700);
+    let Some(mut output) = DrawnOutput::new(&server) else {
+        println!("skipped: no hardware Vulkan device with a DRM render node");
+        return;
+    };
+    let mut below = PatternWindow::show(&mut server, "org.bande.Below", (700, 500), u8::MAX);
+    let mut glass = PatternWindow::show(&mut server, "org.bande.Glass", (600, 400), 60);
+    glass.client.blur_behind(&mut server, 0, (600, 400));
+    for _ in 0..4 {
+        below.commit(&mut server, (0, 0, 700, 500));
+        output.draw(&mut server);
+    }
+    let held = output.vulkan.memory_use();
+    assert!(held.blur_levels.1 > 0 && held.staging.1 > 0, "{held}");
+    output.vulkan.wait_idle().expect("the GPU finishes");
+    output.vulkan.rest();
+    let held = output.vulkan.memory_use();
+    assert_eq!((held.blur_levels.1, held.staging.1), (0, 0), "{held}");
+    below.commit(&mut server, (0, 0, 700, 500));
+    output.draw(&mut server);
+    output.assert_matches_a_full_redraw(&mut server, "awake");
 }
 
 #[test]

@@ -1,26 +1,15 @@
 use bande_l10n::tr;
 
 use crate::online;
-use bande_dict::{Choices, Hit, Pack};
+use bande_dict::Hit;
 use bande_inbox::Outbox;
 use bande_toolkit::Spacing;
 use bande_toolkit::ui::{Axis, Label, Stack, Widget};
 
 pub type Answer = Result<Vec<Hit>, String>;
 
-pub fn enabled_sources() -> (Vec<Pack>, Vec<String>) {
-    let languages = bande_dict::user_languages();
-    let choices = Choices::load();
-    let sources = choices
-        .arrange(bande_dict::installed(), &languages)
-        .into_iter()
-        .filter(|source| choices.enabled(source, &languages))
-        .collect();
-    (sources, languages)
-}
-
 pub fn find(word: &str, hint: Option<String>, online: bool, answers: &Outbox<Answer>) {
-    let (sources, languages) = enabled_sources();
+    let (sources, languages) = bande_dict::enabled();
     if sources.is_empty() {
         answers.send(Err(tr!(
             "No sources are turned on. Choose them in Dictionary Settings."

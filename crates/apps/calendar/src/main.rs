@@ -5,18 +5,20 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use bande_app::{
-    Cx, Dropping, FileDrop, Info, Keys, Kind, Menus, Program, Settings, View, WindowId,
+    Cx, Dropping, FileDrop, Info, Keys, Kind, MainLoop, Menus, Program, Settings, View, WindowId,
     choose_file, choose_save_file,
 };
 use bande_app_menu::{Entry, edit_submenu};
 use bande_app_settings::{SettingsWatch, Stored, settings_folder};
 use bande_calendar::alerts::{Due, due_between, last_checked, save_checked};
-use bande_calendar::caldav::{Discovered, RemoteCalendar};
-use bande_calendar::ical::{CalendarObject, read_file};
+use bande_calendar::ical::CalendarObject;
+use bande_calendar::intents::{self, EVENT, Held, Names, Work, owner};
 use bande_calendar::notice::{Notice, Notices, OPEN, SNOOZE as SNOOZE_ACTION, Subject};
+use bande_calendar::offer::{DATE_ARGUMENT, EVENT_ARGUMENT};
 use bande_calendar::online::System;
+use bande_calendar::service::{KEEPER, start_worker};
 use bande_calendar::settings::{CalendarSettings, Change, listen};
-use bande_calendar::store::{Account, AccountKind, CalendarInfo, Library, data_dir, new_uid};
+use bande_calendar::store::{Account, AccountKind, CalendarInfo, Library, new_uid};
 use bande_calendar::sync::{apply, subscription_outcome};
 use bande_calendar::ui::painter::{color_text, parse_color};
 use bande_calendar::ui::setup::{Done, Reply as SetupReply};
@@ -25,9 +27,13 @@ use bande_calendar::ui::{
 };
 use bande_calendar::wake::WallAlarm;
 use bande_calendar::worker::{Job, Reply, Worker};
+use bande_content_lines::read_file;
 use bande_datetime::DateFormats;
+use bande_dav::offer::{self, Answer, Offer};
+use bande_dav::{Discovered, Lock, RemoteCalendar, Service};
 use bande_design::{Accent, Scheme};
 use bande_inbox::Inbox;
+use bande_intents::{Owner, Refusal, reference_token};
 use bande_l10n::{Text, text, tr, trn};
 use bande_toolkit::{
     Appearance, FrameRegions, MenuPlacement, Rect, Scene, TextSystem, Window, WindowEvent,
@@ -168,6 +174,9 @@ struct CalendarApp {
     main: Option<WindowId>,
     parked: Option<Pane>,
     worker: Worker,
+    replies: Inbox<Reply>,
+    _lock: Lock,
+    names: Option<Names>,
     alarm: WallAlarm,
     changes: Inbox<Change>,
     chosen: Inbox<Chosen>,
@@ -207,13 +216,6 @@ fn later(at: Timestamp, by: Duration) -> Timestamp {
         .ok()
         .and_then(|by| at.checked_add(by).ok())
         .unwrap_or(Timestamp::MAX)
-}
-
-fn load_settings() -> CalendarSettings {
-    settings_folder()
-        .as_deref()
-        .map(CalendarSettings::load)
-        .unwrap_or_default()
 }
 
 fn entry(label: Text, action: &str) -> Entry {
@@ -321,6 +323,7 @@ fn remote_calendars(account: &str, found: &[RemoteCalendar]) -> Vec<CalendarInfo
             sync_token: None,
             refreshed: None,
             opened: false,
+            shared: remote.shared,
         })
         .collect()
 }
@@ -346,6 +349,24 @@ fn host_of(url: &str) -> &str {
         .nth(1)
         .and_then(|rest| rest.split(['/', ':']).next())
         .unwrap_or(url)
+}
+
+fn refreshed(library: &mut Library, calendar: &str, data: &str) -> bool {
+    let Some(index) = library.calendar_index(calendar) else {
+        return false;
+    };
+    let account = library.account(&library.calendars[index].info.account);
+    let alerts = matches!(
+        account.map(|account| &account.kind),
+        Some(AccountKind::Subscription { alerts: true, .. })
+    );
+    let info = &mut library.calendars[index].info;
+    info.refreshed = Some(Timestamp::now().as_second());
+    let Some(outcome) = subscription_outcome(info, data, alerts) else {
+        return false;
+    };
+    apply(library, outcome, true);
+    true
 }
 
 impl CalendarApp {
@@ -434,6 +455,9 @@ impl CalendarApp {
             self.next_push = None;
             self.synced = Some(now);
         }
+        if caldav || !offer::waiting(Service::CalDav).is_empty() {
+            self.worker.send(Job::Adopt);
+        }
         if calendars.is_empty() {
             return;
         }
@@ -496,12 +520,25 @@ impl CalendarApp {
     fn setup_done(&mut self, view: &mut CalendarView, done: Done) {
         let (account, user, password) = match done {
             Done::Added {
+                address,
                 server,
                 user,
                 password,
                 found,
+                also_contacts,
             } => {
                 let id = new_uid();
+                if also_contacts {
+                    self.worker.send(Job::Offer {
+                        offer: Offer {
+                            id: id.clone(),
+                            address,
+                            server: server.clone(),
+                            user: user.clone(),
+                        },
+                        password: password.clone(),
+                    });
+                }
                 let name = match user.contains('@') {
                     true => user.clone(),
                     false => format!("{user}@{}", host_of(&found.principal)),
@@ -582,6 +619,7 @@ impl CalendarApp {
             sync_token: None,
             refreshed: Some(Timestamp::now().as_second()),
             opened: false,
+            shared: false,
         };
         let outcome = subscription_outcome(&info, data, false);
         view.library_mut().add_account(
@@ -611,12 +649,22 @@ impl CalendarApp {
     }
 
     fn replies(&mut self, view: &mut CalendarView) -> bool {
-        let replies = self.worker.take();
+        let replies = self.replies.drain();
         let changed = !replies.is_empty();
         for reply in replies {
             match reply {
                 Reply::Synced(outcome) => {
-                    for title in apply(view.library_mut(), outcome, false) {
+                    for (title, status) in &outcome.refused {
+                        self.errors.push(tr!(
+                            "The server did not accept “{title}” ({status}). Your change is kept on this computer and sent again at the next sync.",
+                            title = title.clone(),
+                            status = *status
+                        ));
+                    }
+                    let calendar = outcome.calendar.clone();
+                    let applied = view.change_library(|library| apply(library, outcome, false));
+                    view.follow(&calendar, &applied.moved);
+                    for title in applied.conflicts {
                         self.sync_again = true;
                         self.errors.push(tr!(
                             "“{title}” was changed elsewhere; both versions are kept.",
@@ -625,24 +673,9 @@ impl CalendarApp {
                     }
                 }
                 Reply::Refreshed { calendar, data } => {
-                    let library = view.library_mut();
-                    let outcome = library.calendar_index(&calendar).and_then(|index| {
-                        let alerts = matches!(
-                            library
-                                .account(&library.calendars[index].info.account)
-                                .map(|account| &account.kind),
-                            Some(AccountKind::Subscription { alerts: true, .. })
-                        );
-                        let info = &mut library.calendars[index].info;
-                        info.refreshed = Some(Timestamp::now().as_second());
-                        subscription_outcome(info, &data, alerts)
-                    });
                     self.retry.remove(&calendar);
-                    match outcome {
-                        Some(outcome) => {
-                            apply(library, outcome, true);
-                        }
-                        None => tracing::warn!("{calendar} did not answer with a calendar"),
+                    if !view.change_library(|library| refreshed(library, &calendar, &data)) {
+                        tracing::warn!("{calendar} did not answer with a calendar");
                     }
                 }
                 Reply::SignInFailed { account } => {
@@ -679,6 +712,7 @@ impl CalendarApp {
                         sync_token: None,
                         refreshed: None,
                         opened: false,
+                        shared: false,
                     });
                 }
                 Reply::Availability(answers) => view.show_availability(answers),
@@ -725,12 +759,54 @@ impl CalendarApp {
                     };
                     view.set_status(Some(status));
                 }
+                Reply::Adopted { offer, answer } => match answer {
+                    Answer::Ask => {
+                        if self.main.is_some() {
+                            view.ask_offer(offer);
+                        }
+                    }
+                    Answer::Found(credentials, found)
+                        if view.library().accounts.iter().any(|account| {
+                            matches!(&account.kind, AccountKind::CalDav { user, home, .. }
+                                if *user == credentials.user && *home == found.home)
+                        }) =>
+                    {
+                        tracing::info!("Calendar already has the offered account");
+                    }
+                    Answer::Found(credentials, found) => self.setup_done(
+                        view,
+                        Done::Added {
+                            address: offer.address,
+                            server: offer.server,
+                            user: credentials.user,
+                            password: credentials.password,
+                            found,
+                            also_contacts: false,
+                        },
+                    ),
+                    Answer::Failed(error) => {
+                        tracing::warn!("cannot use {} for Calendar: {error}", offer.address);
+                        view.set_status(Some(tr!(
+                            "{address} could not be used for Calendar: {error}",
+                            address = offer.address,
+                            error = error.to_string()
+                        )));
+                    }
+                },
+                Reply::OfferFailed(error) => {
+                    tracing::warn!("cannot offer the account to Contacts: {error}");
+                    view.set_status(Some(tr!(
+                        "The account could not be offered to Contacts: {error}",
+                        error = error
+                    )));
+                }
                 Reply::ChangeFailed(error) => {
                     tracing::warn!("cannot change a calendar: {error}");
                     view.set_status(Some(error));
                 }
                 Reply::Finished => {
                     self.syncing = false;
+                    view.refresh_birthdays();
                     let now = Zoned::now().with_time_zone(self.zone.clone());
                     let status = self.errors.first().cloned().unwrap_or_else(|| {
                         tr!("Updated {time}", time = clock(&self.formats, &now))
@@ -770,6 +846,15 @@ impl CalendarApp {
                 Request::RemoveAccount(id) => {
                     view.library_mut().remove_account(&id);
                     self.worker.send(Job::Forget(id));
+                }
+                Request::AnswerOffer(offer, accepted) => {
+                    self.worker.send(match accepted {
+                        true => Job::Accept(offer),
+                        false => Job::Decline(offer),
+                    });
+                    if accepted {
+                        self.worker.send(Job::Adopt);
+                    }
                 }
                 Request::Changed => {
                     self.push_soon(PUSH_DELAY);
@@ -1090,7 +1175,7 @@ impl CalendarApp {
         if let Some(watch) = &mut self.settings_watch {
             watch.drain();
         }
-        let settings = load_settings();
+        let settings = CalendarSettings::current();
         if settings == self.settings {
             return;
         }
@@ -1106,6 +1191,44 @@ impl CalendarApp {
             work(self, &mut pane.0);
             self.parked = Some(pane);
         }
+    }
+}
+
+struct Running(MainLoop<CalendarApp>);
+
+fn closing() -> Refusal {
+    Refusal::unavailable(tr!("Calendar is closing"))
+}
+
+impl intents::Program for Running {
+    fn read(&self, work: Work) -> Result<(), Refusal> {
+        self.0
+            .run(move |app, cx| {
+                app.with_view(cx, |_, view| {
+                    work(view.library_mut());
+                })
+            })?
+            .ok_or_else(closing)
+    }
+
+    fn change(&self, held: Vec<Held>, work: Work) -> Result<(), Refusal> {
+        let changed = self
+            .0
+            .run(move |app, cx| {
+                let mut changed = false;
+                app.with_view(cx, |_, view| changed = view.change_for_program(&held, work));
+                app.settle(cx);
+                changed
+            })?
+            .ok_or_else(closing)?;
+        match changed {
+            true => Ok(()),
+            false => Err(Refusal::conflict(tr!("The event is being edited"))),
+        }
+    }
+
+    fn launch(&self, arguments: Vec<String>) -> Result<(), Refusal> {
+        self.0.launch(arguments)
     }
 }
 
@@ -1126,13 +1249,20 @@ impl Program for CalendarApp {
     fn start(cx: &mut Cx<Self>, arguments: Vec<String>) -> Result<Self, bande_app::Error> {
         let (new_event, arguments) = new_event_asked(arguments);
         let zone = bande_datetime::local_zone();
-        let library = Library::load(data_dir());
+        let replies = Inbox::new()?;
+        let outbox = replies.outbox();
+        let service = KEEPER.lend(move |reply| {
+            outbox.send(reply);
+        })?;
+        let names = Names::open()
+            .inspect_err(|error| tracing::warn!("cannot name events to programs: {error}"))
+            .ok();
         let formats = DateFormats::from_env();
-        let settings = load_settings();
+        let settings = CalendarSettings::current();
         let now = Zoned::now().with_time_zone(zone.clone());
         let setups = Inbox::new()?;
         let mut view = CalendarView::new(
-            library,
+            service.library,
             Appearance::default().palette(),
             TextSystem::new(),
             formats.clone(),
@@ -1144,11 +1274,16 @@ impl Program for CalendarApp {
         view.set_mode(mode);
         let title = view.title();
         let directory = std::env::current_dir().unwrap_or_default();
-        open_arguments(&mut view, &arguments, &directory);
-        if let Some(file) = cx.state_file(WELCOME_FILE) {
+        open_arguments(&mut view, names.as_ref(), &arguments, &directory);
+        if offer::waiting(Service::CalDav).is_empty()
+            && let Some(file) = cx.state_file(WELCOME_FILE)
+        {
             view.welcome(file);
         }
-        let worker = Worker::start()?;
+        let worker = match service.worker {
+            Some(worker) => worker,
+            None => start_worker()?,
+        };
         let changes = Inbox::new()?;
         listen(changes.outbox());
         let online = Inbox::new()?;
@@ -1168,6 +1303,9 @@ impl Program for CalendarApp {
             main,
             parked,
             worker,
+            replies,
+            _lock: service.lock,
+            names,
             alarm: WallAlarm::new()?,
             changes,
             chosen: Inbox::new()?,
@@ -1190,8 +1328,8 @@ impl Program for CalendarApp {
             notices: Notices::start()?,
             shown: HashMap::new(),
             snoozed: Vec::new(),
-            syncing: false,
-            sync_again: false,
+            syncing: service.syncing,
+            sync_again: service.sync_again,
             title,
             errors: Vec::new(),
             mode,
@@ -1241,8 +1379,8 @@ impl Program for CalendarApp {
 
     fn open(&mut self, cx: &mut Cx<Self>, arguments: Vec<String>, directory: &Path) {
         let (new_event, arguments) = new_event_asked(arguments);
-        self.with_view(cx, |_, view| {
-            open_arguments(view, &arguments, directory);
+        self.with_view(cx, |app, view| {
+            open_arguments(view, app.names.as_ref(), &arguments, directory);
         });
         self.reopen(cx);
         self.settle(cx);
@@ -1284,7 +1422,7 @@ impl Program for CalendarApp {
 
     fn sources(&self) -> Vec<BorrowedFd<'_>> {
         [
-            self.worker.fd(),
+            self.replies.fd(),
             self.alarm.fd(),
             self.changes.fd(),
             self.chosen.fd(),
@@ -1376,8 +1514,23 @@ impl Program for CalendarApp {
         self.follow_clock(cx);
         self.settle(cx);
     }
+
+    fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
+        Some(owner(Running(main_loop.clone())))
+    }
+
+    fn current(&self, cx: &Cx<Self>, kind: &str) -> Vec<String> {
+        let shown = self.main.filter(|_| kind == EVENT);
+        shown
+            .and_then(|main| cx.view(main))
+            .zip(self.names.as_ref())
+            .and_then(|(Pane(view, _), names)| view.selected_reference(names))
+            .into_iter()
+            .collect()
+    }
+
     fn runs_in_background() -> bool {
-        load_settings().alerts_when_closed
+        CalendarSettings::current().alerts_when_closed
     }
 }
 
@@ -1388,11 +1541,29 @@ fn new_event_asked(arguments: Vec<String>) -> (bool, Vec<String>) {
     (!flags.is_empty(), arguments)
 }
 
-fn open_arguments(view: &mut CalendarView, arguments: &[String], directory: &Path) {
+fn open_arguments(
+    view: &mut CalendarView,
+    names: Option<&Names>,
+    arguments: &[String],
+    directory: &Path,
+) {
     let mut files = Vec::new();
     for argument in arguments {
-        if let Some(uid) = argument.strip_prefix(bande_calendar::offer::EVENT_ARGUMENT) {
+        if let Some(uid) = argument.strip_prefix(EVENT_ARGUMENT) {
             view.show_event(uid);
+            continue;
+        }
+        if let Some(day) = argument.strip_prefix(DATE_ARGUMENT) {
+            match day.parse() {
+                Ok(day) => view.go_to(day),
+                Err(error) => tracing::warn!("cannot show {argument}: {error}"),
+            }
+            continue;
+        }
+        if reference_token(argument, EVENT).is_some() {
+            if let Some(names) = names {
+                view.show_reference(names, argument);
+            }
             continue;
         }
         let lower = argument.to_ascii_lowercase();

@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::time::Duration;
 
-use bande_search::{Restored, Stamp};
+use bande_search::{Restored, Stamp, fold};
 use rusqlite::{Connection, OptionalExtension, Result, params};
 
 use crate::background::Offered;
 use crate::tokens::{indexed, stands_alone, words};
 
 const DATABASE: &str = "index.sqlite";
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const SCHEMA: &str = "
 CREATE TABLE entries (
@@ -38,6 +38,15 @@ CREATE VIRTUAL TABLE words USING fts5 (
     contentless_delete = 1,
     tokenize = \"unicode61 remove_diacritics 2 categories 'L* N* Co M*'\"
 );
+CREATE TABLE photos (
+    file INTEGER PRIMARY KEY,
+    taken INTEGER,
+    camera TEXT NOT NULL,
+    lens TEXT NOT NULL,
+    latitude REAL,
+    longitude REAL
+);
+CREATE INDEX photos_by_taken ON photos (taken);
 CREATE TRIGGER texts_removed AFTER DELETE ON texts BEGIN
     DELETE FROM words WHERE rowid = old.id;
 END;
@@ -65,6 +74,32 @@ pub struct Item {
     pub detail: String,
     pub target: String,
     pub relevance: f32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Photo {
+    pub taken: Option<i64>,
+    pub camera: String,
+    pub lens: String,
+    pub place: Option<(f64, f64)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhotoQuery {
+    pub taken: std::ops::RangeInclusive<i64>,
+    pub camera: String,
+    pub lens: String,
+    pub near: Option<(f64, f64, f64)>,
+}
+
+const EARTH_RADIUS: f64 = 6_371_000.0;
+
+fn distance((latitude, longitude): (f64, f64), (to_latitude, to_longitude): (f64, f64)) -> f64 {
+    let (first, second) = (latitude.to_radians(), to_latitude.to_radians());
+    let across = (to_latitude - latitude).to_radians() / 2.0;
+    let along = (to_longitude - longitude).to_radians() / 2.0;
+    let half = across.sin().powi(2) + first.cos() * second.cos() * along.sin().powi(2);
+    2.0 * EARTH_RADIUS * half.sqrt().min(1.0).asin()
 }
 
 pub struct Store {
@@ -146,6 +181,46 @@ impl Store {
             .inspect_err(|error| tracing::warn!("cannot read the search index: {error}"))
             .ok()
             .flatten()
+    }
+
+    pub fn photos(
+        &self,
+        query: &PhotoQuery,
+        limit: usize,
+        within: Option<&[bool]>,
+    ) -> Result<Vec<(u32, Option<i64>)>> {
+        let bounded = *query.taken.start() > i64::MIN || *query.taken.end() < i64::MAX;
+        let mut statement = self.connection.prepare_cached(
+            "SELECT file, taken, latitude, longitude, camera, lens FROM photos
+             WHERE (?1 = 0 OR taken BETWEEN ?2 AND ?3)
+             ORDER BY taken IS NULL, taken DESC, file",
+        )?;
+        let mut rows = statement.query(params![bounded, query.taken.start(), query.taken.end()])?;
+        let (camera, lens) = (fold(&query.camera), fold(&query.lens));
+        let has_words = |text: String, words: &str| {
+            let text = fold(&text);
+            words.split_whitespace().all(|word| text.contains(word))
+        };
+        let mut found = Vec::new();
+        while found.len() < limit
+            && let Some(row) = rows.next()?
+        {
+            let file: u32 = row.get(0)?;
+            let allowed = within.is_none_or(|allowed| {
+                usize::try_from(file)
+                    .ok()
+                    .and_then(|at| allowed.get(at).copied())
+                    .unwrap_or(false)
+            });
+            let place: Option<(f64, f64)> = row.get::<_, Option<f64>>(2)?.zip(row.get(3)?);
+            let near = query.near.is_none_or(|(latitude, longitude, metres)| {
+                place.is_some_and(|place| distance(place, (latitude, longitude)) <= metres)
+            });
+            if allowed && near && has_words(row.get(4)?, &camera) && has_words(row.get(5)?, &lens) {
+                found.push((file, row.get(1)?));
+            }
+        }
+        Ok(found)
     }
 
     pub fn search(&self, text: &str, limit: usize, within: Option<&[bool]>) -> Result<Vec<Hit>> {
@@ -234,7 +309,35 @@ impl Writer {
         self.connection
             .prepare_cached("DELETE FROM entries WHERE id = ?1")?
             .execute([id])?;
+        self.forget_photo(id)?;
         self.forget_text(id)
+    }
+
+    pub fn put_photo(&self, file: u32, photo: &Photo) -> Result<()> {
+        self.begin()?;
+        let (latitude, longitude) = photo.place.unzip();
+        self.connection
+            .prepare_cached(
+                "INSERT OR REPLACE INTO photos (file, taken, camera, lens, latitude, longitude)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?
+            .execute(params![
+                file,
+                photo.taken,
+                photo.camera,
+                photo.lens,
+                latitude,
+                longitude
+            ])?;
+        Ok(())
+    }
+
+    pub fn forget_photo(&self, file: u32) -> Result<()> {
+        self.begin()?;
+        self.connection
+            .prepare_cached("DELETE FROM photos WHERE file = ?1")?
+            .execute([file])?;
+        Ok(())
     }
 
     pub fn forget_text(&self, file: u32) -> Result<()> {
@@ -389,5 +492,48 @@ mod tests {
         writer.remove_entry(3).unwrap();
         writer.commit().unwrap();
         assert_eq!(found(&store, "stree"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn photos_are_found_by_when_camera_and_place_newest_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, writer) = open(folder.path()).unwrap();
+        let photo = |taken, camera: &str, place| Photo {
+            taken,
+            camera: camera.to_owned(),
+            lens: String::new(),
+            place,
+        };
+        writer
+            .put_photo(1, &photo(Some(100), "Fujifilm X-T5", Some((59.33, 18.07))))
+            .unwrap();
+        writer
+            .put_photo(2, &photo(Some(300), "Pixel 9", Some((59.34, 18.06))))
+            .unwrap();
+        writer
+            .put_photo(3, &photo(None, "fujifilm x100", Some((48.86, 2.35))))
+            .unwrap();
+        writer.commit().unwrap();
+        let query = |taken: std::ops::RangeInclusive<i64>, camera: &str, near| PhotoQuery {
+            taken,
+            camera: camera.to_owned(),
+            lens: String::new(),
+            near,
+        };
+        let all = i64::MIN..=i64::MAX;
+        let found = |query: &PhotoQuery, within: Option<&[bool]>| -> Vec<u32> {
+            let found = store.photos(query, 10, within).unwrap();
+            found.into_iter().map(|(file, _)| file).collect()
+        };
+        assert_eq!(found(&query(all.clone(), "", None), None), [2, 1, 3]);
+        assert_eq!(found(&query(all.clone(), "FUJI", None), None), [1, 3]);
+        assert_eq!(found(&query(0..=200, "", None), None), [1]);
+        let stockholm = Some((59.335, 18.065, 2_000.0));
+        assert_eq!(found(&query(all.clone(), "", stockholm), None), [2, 1]);
+        let within = [false, false, true, true];
+        assert_eq!(found(&query(all.clone(), "", None), Some(&within)), [2, 3]);
+        writer.remove_entry(2).unwrap();
+        writer.commit().unwrap();
+        assert_eq!(found(&query(all, "", stockholm), None), [1]);
     }
 }

@@ -12,6 +12,7 @@ use crate::encoding::{LineEnding, TextEncoding};
 use crate::file::{MAX_FILE_BYTES, Stamp, read_bounded, stamp};
 use crate::find::{self, Query};
 use crate::formats::{heading, markdown, rtf};
+use crate::owner::Edit;
 use crate::session::seconds_now;
 use crate::session::{Record, Session};
 use crate::worker::{Message, WriteError, spawn};
@@ -193,6 +194,7 @@ pub struct DocumentView {
     outbox: Outbox<Message>,
     session: Option<Session>,
     versions: Vec<u64>,
+    composing: bool,
 }
 
 fn editor_of(ui: &mut Ui, id: WidgetId) -> Option<&mut TextView> {
@@ -272,6 +274,7 @@ impl DocumentView {
             outbox,
             session,
             versions: Vec::new(),
+            composing: false,
         };
         view.apply_settings();
         view.saved = Some(view.revision());
@@ -332,6 +335,30 @@ impl DocumentView {
             || self.untitled.clone(),
             |name| name.to_string_lossy().into_owned(),
         )
+    }
+
+    pub fn is_composing(&self) -> bool {
+        self.composing && self.ui.focus() == Some(self.editor)
+    }
+
+    /// Makes `edit` in the text as one step to undo, unless the text is rich; whether it did.
+    pub fn change(&mut self, edit: &Edit) -> bool {
+        if self.rich || self.loading || self.saving {
+            return false;
+        }
+        let text = self.text();
+        let (changed, count) = edit.apply_plain(&text);
+        if count == 0 {
+            return false;
+        }
+        let Some(editor) = self.editor() else {
+            return false;
+        };
+        editor.select(0..text.len());
+        editor.insert(&changed);
+        editor.select(changed.len()..changed.len());
+        self.after_edit();
+        true
     }
 
     pub fn is_edited(&self) -> bool {
@@ -1626,6 +1653,12 @@ impl View for DocumentView {
             window.request_redraw();
             return handled;
         }
+        let composing = match &event {
+            WindowEvent::Input(Event::Preedit { text, .. }) => Some(!text.is_empty()),
+            WindowEvent::Input(Event::Commit(_) | Event::PointerDown(_)) => Some(false),
+            _ => None,
+        };
+        self.composing = composing.unwrap_or(self.composing);
         let handled = window
             .drive(&mut self.ui, event)
             .inspect_err(|error| tracing::warn!("{error}"))

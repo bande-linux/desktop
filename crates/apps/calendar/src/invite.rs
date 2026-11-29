@@ -242,6 +242,30 @@ pub fn invite(event: &mut Event, me: &[String], addresses: &[String]) {
     }
 }
 
+/// Makes `addresses` the guests of an event, keeping what is known of those who stay.
+pub fn set_guests(event: &mut Event, me: &[String], addresses: &[String]) {
+    event.component.properties.retain(|property| {
+        !property.name.eq_ignore_ascii_case("ATTENDEE")
+            || !addresses.is_empty() && (same(property, addresses) || same(property, me))
+    });
+    if addresses.is_empty() {
+        event
+            .component
+            .properties
+            .retain(|property| !property.name.eq_ignore_ascii_case("ORGANIZER"));
+    }
+    invite(event, me, addresses);
+}
+
+/// Whether other people are part of an event.
+pub fn has_guests(object: &CalendarObject) -> bool {
+    object.events.iter().any(|event| {
+        ["ORGANIZER", "ATTENDEE"]
+            .iter()
+            .any(|name| event.component.property(name).is_some())
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Publish,

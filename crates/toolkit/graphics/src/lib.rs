@@ -1,8 +1,10 @@
+mod colr;
 mod cpu;
 mod damage;
 #[cfg(feature = "gpu")]
 mod dmabuf;
 mod draw;
+mod emoji;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod input;
@@ -24,6 +26,7 @@ pub use cpu::CpuRenderer;
 pub use damage::{Region, damage};
 #[cfg(feature = "gpu")]
 pub use dmabuf::{SHARED_FOURCC, SharedImage, SharedPlane};
+pub use emoji::push_emoji;
 #[cfg(feature = "gpu")]
 pub use gpu::{GpuDevice, GpuRenderer};
 pub use input::{
@@ -33,8 +36,7 @@ pub use input::{
 pub use parley::FontData;
 pub use render::{DrawError, Snapshot, pixels};
 pub use scene::{
-    Blend, Image, Item, Paint, Path, PathElement, Picture, Point, Rect, Scene, Shape, Stop,
-    Transform,
+    Image, Item, Paint, Path, PathElement, Picture, Point, Rect, Scene, Shape, Stop, Transform,
 };
 pub use surface::{PlacedSurface, SurfaceId, SurfaceScaling, placed_surfaces, surface_area};
 pub use text::{

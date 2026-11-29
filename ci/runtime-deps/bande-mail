@@ -1,0 +1,4 @@
+gpgconf gpgconf optional
+gpg gpg optional
+gpgsm gpgsm optional
+/usr/bin/bande-mail bande-mail depends

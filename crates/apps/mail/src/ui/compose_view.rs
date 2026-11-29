@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use bande_address_book::completes;
 use bande_app::{Dropping, FileDrop, local_files};
 use bande_l10n::{Text, text, tr, trn};
 
@@ -110,6 +111,7 @@ pub struct ComposeView {
     closed: bool,
     discarded: Option<Original>,
     unsent: Option<PathBuf>,
+    by_agent: Option<String>,
     recovered: bool,
     autosaved: Option<Draft>,
     autosave_at: Option<Instant>,
@@ -129,18 +131,6 @@ fn joined(addresses: &[Address]) -> String {
         .map(Address::full)
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-fn completes(candidate: &str, token: &str) -> Option<String> {
-    let mut rest = candidate.char_indices();
-    for typed in token.chars() {
-        let (_, known) = rest.next()?;
-        if !known.to_lowercase().eq(typed.to_lowercase()) {
-            return None;
-        }
-    }
-    let rest = rest.as_str();
-    (!rest.is_empty()).then(|| rest.to_owned())
 }
 
 fn rows(from: bool, bcc: bool) -> Vec<Text> {
@@ -175,6 +165,7 @@ impl ComposeView {
             answering,
             replaces,
             unsent,
+            by_agent,
         } = outgoing;
         let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
         let recovered = unsent.is_some();
@@ -296,6 +287,7 @@ impl ComposeView {
             closed: false,
             discarded: None,
             unsent,
+            by_agent,
             recovered,
             autosaved: None,
             autosave_at: None,
@@ -323,10 +315,23 @@ impl ComposeView {
             .widget_ref::<TextField>(self.subject)
             .map(TextField::text)
             .unwrap_or_default();
-        match subject.trim() {
+        let subject = match subject.trim() {
             "" => tr!("New Message"),
             subject => subject.to_owned(),
+        };
+        match &self.by_agent {
+            Some(agent) => tr!(
+                "{subject} — written by {agent}",
+                subject = subject,
+                agent = agent.clone()
+            ),
+            None => subject,
         }
+    }
+
+    /// Where the message is kept while it is written.
+    pub fn kept_at(&self) -> Option<&Path> {
+        self.unsent.as_deref()
     }
 
     pub fn set_bcc_field(&mut self, shown: bool) {
@@ -824,13 +829,15 @@ impl ComposeView {
             self.typed.push((field, text));
             return;
         };
-        let before = std::mem::replace(&mut self.typed[at].1, text.clone());
-        if let Some(completion) = completion
-            && let Some(separator) = text.strip_prefix(completion.typed.as_str())
-            && [",", ";"].contains(&separator)
-        {
-            self.set_field(field, &format!("{}, ", completion.shown), None);
-            return;
+        let mut before = std::mem::replace(&mut self.typed[at].1, text.clone());
+        if let Some(completion) = completion {
+            if let Some(separator) = text.strip_prefix(completion.typed.as_str())
+                && [",", ";"].contains(&separator)
+            {
+                self.set_field(field, &format!("{}, ", completion.shown), None);
+                return;
+            }
+            before = completion.typed;
         }
         let selection = self
             .ui
@@ -1097,6 +1104,7 @@ impl ComposeView {
             answering: self.answering.clone(),
             replaces: self.replaces.clone(),
             unsent: self.unsent.clone(),
+            by_agent: self.by_agent.clone(),
         }
     }
 

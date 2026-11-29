@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use bande_config::SoftwareUpdates;
 use bande_config::{Config, ConfigService, ConfigStore};
+use bande_intents::Receipt;
 use bande_settings::{
-    Command, Display, Mode, PaneId, Problem, ScreenSharing, SettingId, SettingsClient,
-    SettingsView, SharingCommand, SharingState, Update, Value,
+    ActivityCommand, Agent, AgentPermission, AgentsCommand, AgentsState, Command, Display, Logged,
+    Mode, PaneId, Problem, ScreenSharing, SettingId, SettingsClient, SettingsView, SharingCommand,
+    SharingState, Update, Value,
 };
 use bande_test_bus::SessionBus;
 use bande_toolkit::ui::{Event, Key, Modifiers};
@@ -322,4 +324,201 @@ fn two_displays_of_one_model_are_told_apart_and_arranged_from_the_keyboard() {
         .map(|placement| (placement.x, placement.y, placement.main))
         .collect();
     assert_eq!(places, [(0, 0, true), (0, 1080, false)]);
+}
+
+#[test]
+fn what_was_changed_is_listed_in_activity_and_undone_from_the_keyboard() {
+    let mut view = SettingsView::new(Palette::for_scheme(Scheme::Light), TextSystem::new());
+    view.scene(SIZE.0, SIZE.1);
+    view.select_pane(PaneId::Activity);
+    assert!(
+        view.take_commands()
+            .contains(&Command::Activity(ActivityCommand::Refresh))
+    );
+    view.apply(vec![Update::Activity(vec![Receipt {
+        receipt: "settings:1".to_owned(),
+        intent: "settings.set".to_owned(),
+        summary: "Appearance: Dark to Light".to_owned(),
+        references: Vec::new(),
+        made: 1_800_000_000,
+        agent: String::new(),
+    }])]);
+    view.scene(SIZE.0, SIZE.1);
+    assert!(shows(&view, "Appearance: Dark to Light"));
+    let (undo, _) = node_labelled(&view, "Undo").expect("Undo");
+    view.perform(&accesskit::ActionRequest {
+        action: accesskit::Action::Focus,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: undo,
+        data: None,
+    });
+    press(&mut view, Key::Space);
+    assert_eq!(
+        view.take_commands(),
+        [Command::Activity(ActivityCommand::Undo(
+            "settings:1".to_owned()
+        ))]
+    );
+}
+
+fn focus(view: &mut SettingsView, label: &str) {
+    let (node, _) = node_labelled(view, label).unwrap_or_else(|| panic!("{label}"));
+    view.perform(&accesskit::ActionRequest {
+        action: accesskit::Action::Focus,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: node,
+        data: None,
+    });
+}
+
+fn typed(view: &mut SettingsView, text: &str) {
+    for character in text.chars() {
+        press(view, Key::Character(character));
+    }
+}
+
+fn permission(set: &str, title: &str, level: &str, folders: bool) -> AgentPermission {
+    AgentPermission {
+        set: set.to_owned(),
+        title: title.to_owned(),
+        reads: format!("May read your {title}."),
+        changes: Some(format!("May also change {title}.")),
+        folders,
+        level: level.to_owned(),
+        ask: false,
+        foreign: false,
+        given: Vec::new(),
+    }
+}
+
+const NOT_SHOWN: [&str; 12] = [
+    "intent", "receipt", "plan", "broker", "grant", "mandate", "effect", "domain", "token",
+    "owner", "mcp", "foreign",
+];
+
+#[test]
+fn an_agent_is_added_given_notes_and_a_folder_and_undone_from_the_keyboard_in_its_own_words() {
+    let mut view = SettingsView::new(Palette::for_scheme(Scheme::Light), TextSystem::new());
+    view.scene(SIZE.0, SIZE.1);
+    view.apply(vec![Update::Agents(AgentsState {
+        installed: true,
+        sandbox: true,
+        ..AgentsState::default()
+    })]);
+    view.select_pane(PaneId::Agents);
+    assert!(
+        view.take_commands()
+            .contains(&Command::Agents(AgentsCommand::Refresh))
+    );
+    view.scene(SIZE.0, SIZE.1);
+    focus(&mut view, "Add Agent…");
+    press(&mut view, Key::Space);
+    typed(&mut view, "Organiser");
+    press(&mut view, Key::Tab);
+    typed(&mut view, "organiser --tools bande");
+    press(&mut view, Key::Tab);
+    press(&mut view, Key::Space);
+    press(&mut view, Key::Tab);
+    press(&mut view, Key::Tab);
+    press(&mut view, Key::Space);
+    assert_eq!(
+        view.take_commands(),
+        [Command::Agents(AgentsCommand::Add {
+            name: "Organiser".to_owned(),
+            command: "organiser --tools bande".to_owned(),
+            sandboxed: false,
+            host: String::new(),
+        })]
+    );
+
+    let mut agent = Agent {
+        name: "Organiser".to_owned(),
+        command: "organiser --tools bande".to_owned(),
+        sandboxed: false,
+        host: String::new(),
+        connected: true,
+        stopped: false,
+        permissions: vec![
+            permission("files", "Files", "off", true),
+            permission("notes", "Notes", "off", false),
+        ],
+    };
+    view.apply(vec![Update::Agents(AgentsState {
+        installed: true,
+        agents: vec![agent.clone()],
+        ..AgentsState::default()
+    })]);
+    view.scene(SIZE.0, SIZE.1);
+    focus(&mut view, "Notes");
+    press(&mut view, Key::Space);
+    assert!(view.ui().take_menu_request().is_some());
+    view.ui().menu_action("2");
+    view.settle();
+    assert_eq!(
+        view.take_commands(),
+        [Command::Agents(AgentsCommand::Permit {
+            agent: "Organiser".to_owned(),
+            set: "notes".to_owned(),
+            level: "change".to_owned(),
+            ask: false,
+            foreign: false,
+        })]
+    );
+    agent.permissions[0].level = "read".to_owned();
+    agent.permissions[1].level = "change".to_owned();
+    view.apply(vec![
+        Update::Agents(AgentsState {
+            installed: true,
+            agents: vec![agent.clone()],
+            log: vec![Logged {
+                id: "1".to_owned(),
+                agent: "Organiser".to_owned(),
+                made: 1_800_000_000,
+                summary: "New note: Milk".to_owned(),
+                asked: false,
+                outcome: "done".to_owned(),
+                receipt: "notes:1".to_owned(),
+            }],
+            said: None,
+            sandbox: true,
+        }),
+        Update::Activity(vec![Receipt {
+            receipt: "notes:1".to_owned(),
+            intent: "notes.create".to_owned(),
+            summary: "New note: Milk".to_owned(),
+            references: Vec::new(),
+            made: 1_800_000_000,
+            agent: "Organiser".to_owned(),
+        }]),
+    ]);
+    view.scene(SIZE.0, SIZE.1);
+    focus(&mut view, "Add Folder…");
+    press(&mut view, Key::Space);
+    assert_eq!(
+        view.take_commands(),
+        [Command::Agents(AgentsCommand::AddFolder(
+            "Organiser".to_owned()
+        ))]
+    );
+    assert!(shows(&view, "New note: Milk"));
+    assert!(shows(&view, "Files, not text from strangers"));
+    for (_, node) in view.accessibility().nodes {
+        for shown in [node.label(), node.value(), node.description()]
+            .into_iter()
+            .flatten()
+        {
+            let shown = shown.to_lowercase();
+            for word in NOT_SHOWN {
+                assert!(!shown.contains(word), "“{shown}” says {word}");
+            }
+        }
+    }
+    focus(&mut view, "Undo");
+    press(&mut view, Key::Space);
+    assert_eq!(
+        view.take_commands(),
+        [Command::Activity(ActivityCommand::Undo(
+            "notes:1".to_owned()
+        ))]
+    );
 }

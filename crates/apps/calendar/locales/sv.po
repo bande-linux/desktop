@@ -7,8 +7,176 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Event"
+msgstr "Händelse"
+
 msgid "Calendar"
 msgstr "Kalender"
+
+msgid "Find Events"
+msgstr "Sök händelser"
+
+msgid "Get Events"
+msgstr "Hämta händelser"
+
+msgid "Find Calendars"
+msgstr "Sök kalendrar"
+
+msgid "Create Event"
+msgstr "Skapa händelse"
+
+msgid "Change Event"
+msgstr "Ändra händelse"
+
+msgid "Remove Event"
+msgstr "Ta bort händelse"
+
+msgid "Bring Back Event"
+msgstr "Återställ händelse"
+
+msgid "Answer Invitation"
+msgstr "Svara på inbjudan"
+
+msgid "Show in Calendar"
+msgstr "Visa i Kalender"
+
+msgid "show event {event}"
+msgstr "visa händelse {event}"
+
+msgid "The event was changed by something else"
+msgstr "Händelsen har ändrats av något annat"
+
+msgid "The calendar “{calendar}” cannot be changed"
+msgstr "Kalendern ”{calendar}” kan inte ändras"
+
+msgid "The earlier event cannot be read"
+msgstr "Den tidigare händelsen kan inte läsas"
+
+msgid "event"
+msgstr "händelse"
+
+msgid "Starts"
+msgstr "Börjar"
+
+msgid "Ends"
+msgstr "Slutar"
+
+msgid "Guest"
+msgstr "Gäst"
+
+msgid "No longer a guest"
+msgstr "Inte längre gäst"
+
+msgid "after it starts"
+msgstr "efter att den börjar"
+
+msgid "People can be invited only to events in the calendar of an account"
+msgstr "Personer kan bara bjudas in till händelser i ett kontos kalender"
+
+msgid "Place"
+msgstr "Plats"
+
+msgid "Link"
+msgstr "Länk"
+
+msgid "Repeats"
+msgstr "Upprepas"
+
+msgid "Notes"
+msgstr "Anteckningar"
+
+msgid "Alerts"
+msgstr "Påminnelser"
+
+msgid "New event: {title}, {start}"
+msgstr "Ny händelse: {title}, {start}"
+
+msgid "The event is in that calendar already"
+msgstr "Händelsen finns redan i den kalendern"
+
+msgid "New title"
+msgstr "Ny titel"
+
+msgid "New start"
+msgstr "Ny början"
+
+msgid "New end"
+msgstr "Nytt slut"
+
+msgid "Whole days"
+msgstr "Hela dagar"
+
+msgid "None"
+msgstr "Ingen"
+
+msgid "{length} before"
+msgstr "{length} före"
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid "No"
+msgstr "Nej"
+
+msgid "Only this event"
+msgstr "Bara den här händelsen"
+
+msgid "This and all following events"
+msgstr "Den här och alla följande händelser"
+
+msgid "All events of the series"
+msgstr "Alla händelser i serien"
+
+msgid "Which"
+msgstr "Vilka"
+
+msgid "New calendar"
+msgstr "Ny kalender"
+
+msgid "Change “{title}”"
+msgstr "Ändra ”{title}”"
+
+msgid "Remove “{title}”"
+msgstr "Ta bort ”{title}”"
+
+msgid "Bring back “{title}”"
+msgstr "Återställ ”{title}”"
+
+msgid "Change “{title}” back"
+msgstr "Ändra tillbaka ”{title}”"
+
+msgid "This event is not an invitation"
+msgstr "Händelsen är ingen inbjudan"
+
+msgid "Accept"
+msgstr "Tacka ja"
+
+msgid "Maybe"
+msgstr "Kanske"
+
+msgid "Decline"
+msgstr "Tacka nej"
+
+msgid "Answer"
+msgstr "Svar"
+
+msgid "{answer}: {title}"
+msgstr "{answer}: {title}"
+
+msgid "Show {title} in Calendar"
+msgstr "Visa {title} i Kalender"
+
+msgid "Shows"
+msgstr "Visar"
+
+msgid "There is no such event"
+msgstr "Det finns ingen sådan händelse"
+
+msgid "There is no such calendar"
+msgstr "Det finns ingen sådan kalender"
+
+msgid "Calendar is closing"
+msgstr "Kalender håller på att stängas"
 
 msgid "Calendar Settings"
 msgstr "Kalenderinställningar"
@@ -94,6 +262,9 @@ msgstr "Visa"
 msgid "Updating…"
 msgstr "Uppdaterar…"
 
+msgid "The server did not accept “{title}” ({status}). Your change is kept on this computer and sent again at the next sync."
+msgstr "Servern tog inte emot ”{title}” ({status}). Ändringen finns kvar på den här datorn och skickas igen vid nästa synkning."
+
 msgid "“{title}” was changed elsewhere; both versions are kept."
 msgstr "”{title}” ändrades på annat håll. Båda versionerna har sparats."
 
@@ -111,11 +282,20 @@ msgstr[1] "La till {count} kalendrar från {owner}."
 msgid "Can’t open the calendars of {owner}: {error}"
 msgstr "Kan inte öppna kalendrarna för {owner}: {error}"
 
+msgid "{address} could not be used for Calendar: {error}"
+msgstr "{address} kunde inte användas för Kalender: {error}"
+
+msgid "The account could not be offered to Contacts: {error}"
+msgstr "Kontot kunde inte erbjudas till Kontakter: {error}"
+
 msgid "Updated {time}"
 msgstr "Uppdaterad {time}"
 
 msgid "Can’t open Mail to send the answer."
 msgstr "Det gick inte att öppna E-post för att skicka svaret."
+
+msgid "The event is being edited"
+msgstr "Händelsen redigeras just nu"
 
 msgid "Snooze"
 msgstr "Snooza"
@@ -125,6 +305,12 @@ msgstr "Det gick inte att logga in på ”{name}”"
 
 msgid "The server refused the password. Click to enter it again."
 msgstr "Servern avvisade lösenordet. Klicka för att ange det igen."
+
+msgid "Birthdays"
+msgstr "Födelsedagar"
+
+msgid "{name}’s birthday"
+msgstr "{name} fyller år"
 
 msgid "{date}, {count} event"
 msgid_plural "{date}, {count} events"
@@ -317,9 +503,6 @@ msgstr "{when} i stället för {current}"
 msgid "{name} proposes a new time for “{title}”"
 msgstr "{name} föreslår en ny tid för ”{title}”"
 
-msgid "Decline"
-msgstr "Tacka nej"
-
 msgid "Accept Proposal"
 msgstr "Godta förslaget"
 
@@ -416,9 +599,6 @@ msgstr "Varje år"
 msgid "Custom…"
 msgstr "Anpassa…"
 
-msgid "None"
-msgstr "Ingen"
-
 msgid "Custom"
 msgstr "Anpassad"
 
@@ -445,12 +625,6 @@ msgstr "1 dag före ({time})"
 
 msgid "1 week before ({time})"
 msgstr "1 vecka före ({time})"
-
-msgid "Accept"
-msgstr "Tacka ja"
-
-msgid "Maybe"
-msgstr "Kanske"
 
 msgid "No Reply"
 msgstr "Inget svar"
@@ -625,6 +799,18 @@ msgstr "Kontots kalendrar tas bort från den här datorn. Inget raderas på serv
 msgid "Do you want to delete only this event, or all events in the series?"
 msgstr "Vill du radera bara den här händelsen eller alla händelser i serien?"
 
+msgid "Sign in at {host}?"
+msgstr "Vill du logga in på {host}?"
+
+msgid "The calendars of {address} are on this server. Check that it belongs to your provider before Calendar sends your password to it."
+msgstr "Kalendrarna för {address} finns på den här servern. Kontrollera att den tillhör din leverantör innan Kalender skickar ditt lösenord till den."
+
+msgid "Not Now"
+msgstr "Inte nu"
+
+msgid "Sign In"
+msgstr "Logga in"
+
 msgid "New Calendar"
 msgstr "Ny kalender"
 
@@ -684,6 +870,9 @@ msgstr "Regionens standard"
 
 msgid "Show week numbers"
 msgstr "Visa veckonummer"
+
+msgid "Show birthdays from Contacts"
+msgstr "Visa födelsedagar från Kontakter"
 
 msgid "General"
 msgstr "Allmänt"
@@ -754,9 +943,6 @@ msgstr "Kalender fungerar med CalDAV-servrar och med publicerade kalendrar (webc
 msgid "As in Settings"
 msgstr "Som i Inställningar"
 
-msgid "Alerts"
-msgstr "Påminnelser"
-
 msgid "Calendar could not reach the server. Check the address, and that this computer is online."
 msgstr "Kalender kunde inte nå servern. Kontrollera adressen, och att datorn är ansluten till internet."
 
@@ -787,6 +973,9 @@ msgstr "Det finns ingen CalDAV-kalender på den här adressen. Kontrollera serve
 msgid "Password:"
 msgstr "Lösenord:"
 
+msgid "Also use this account for Contacts"
+msgstr "Använd också det här kontot för Kontakter"
+
 msgid "Add a Calendar Account"
 msgstr "Lägg till ett kalenderkonto"
 
@@ -801,9 +990,6 @@ msgstr "Logga in på ”{name}”"
 
 msgid "Subscribe to a Calendar"
 msgstr "Prenumerera på en kalender"
-
-msgid "Sign In"
-msgstr "Logga in"
 
 msgid "CalDAV account"
 msgstr "CalDAV-konto"

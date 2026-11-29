@@ -1,0 +1,87 @@
+.TH "BANDE" "1" "" "bande" "User Commands"
+.SH NAME
+bande \- what the installed Bande programs can do
+.SH SYNOPSIS
+.B bande
+.RI [ domain
+.RI [ verb
+.RI [ arguments ...]]]
+.RB [ \-\-json ]
+.br
+.B bande undo
+.RI [ receipt ]
+.br
+.B bande agent add
+.I name
+.RB [ \-\-sandbox ]
+.RB [ \-\-host
+.IR host:port ]
+.RB [ \-\-client
+.IR id ]
+.RI [ command ...]
+.br
+.B bande agent test
+.I name
+.br
+.B bande agent skill
+.I folder
+.SH DESCRIPTION
+Carries out the intents of the installed programs, which it finds in
+.IR /usr/share/bande/intents .
+Without a verb it lists what can be done. A verb on something other than the domain's main noun is
+written with a hyphen, as in
+.BR "bande mail create\-draft" .
+.PP
+Required arguments follow in the order
+.B \-\-help
+shows; the others are given as
+.BI \-\- name " value"
+and may be repeated where a list is taken. Words that are left are the text to find.
+.PP
+.B bande undo
+takes back the change of a receipt, or the newest one of all programs.
+.PP
+.B bande agent add
+adds an agent, as Settings does under Agents, with the command that starts it, and prints how its
+program connects: the
+.B bande\-mcp
+command, the same as MCP server JSON, and where the Agent Skill is.
+.B \-\-sandbox
+runs it in the sandbox and
+.B \-\-host
+names the host and port of its model.
+.B \-\-client
+.I id
+reads
+.IR bande/agents.d/ id .json
+in the data folders, a JSON object whose
+.B command
+starts the client with only these tools,
+.B config
+names the client's JSON configuration file (\(ti/ for the home folder) and
+.B key
+the object of its servers there, with dots between keys. Without a command the client's is used;
+the change to its file is shown, and written after a yes, keeping the rest of it.
+.PP
+.B bande agent test
+starts the agent's server as its program would, lists its tools, finds, makes a note and undoes
+it.
+.B bande agent skill
+copies the Agent Skill into
+.IR folder .
+.SH OPTIONS
+.TP
+.B \-\-json
+Print the answer or the error as JSON.
+.TP
+.B \-\-help
+Show what a command takes.
+.SH EXIT STATUS
+0 when it was done, else 1.
+.SH EXAMPLES
+.nf
+bande settings find "dark mode"
+bande settings get appearance text\-size
+bande settings set appearance light
+bande undo
+.fi

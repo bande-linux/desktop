@@ -19,6 +19,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::cx::Content;
 use crate::instance::{self, Claim, Instance, Request};
+use crate::intents::Intents;
 use crate::menus::assemble;
 use crate::resume::{ReopenPrompt, Resume};
 use crate::{Cx, Error, Info, Program, Saved, WindowId};
@@ -28,6 +29,8 @@ enum Source {
     Menu,
     Instance,
     Installs,
+    Intents,
+    Idle,
     Program(usize),
     View(WindowId, usize),
 }
@@ -37,27 +40,33 @@ struct Runner<P: Program> {
     cx: Cx<P>,
     menu: Option<AppMenu>,
     instance: Option<Instance>,
+    intents: Option<Intents<P>>,
     sources: RefCell<Vec<Source>>,
+    leaves_when_idle: bool,
 }
 
-const BACKGROUND_FLAG: &str = "--background";
+pub(crate) const BACKGROUND_FLAG: &str = "--background";
 const NO_WINDOW_FLAG: &str = "--no-window";
+const INTENTS_FLAG: &str = "--intents";
+
+fn take_flag(arguments: &mut Vec<String>, flag: &str) -> bool {
+    let given = arguments.len();
+    arguments.retain(|argument| argument != flag);
+    arguments.len() < given
+}
 
 pub(crate) fn run<P: Program>(
     info: &'static Info,
     mut arguments: Vec<String>,
     display: Option<UnixStream>,
 ) -> Result<(), Error> {
-    let given = arguments.len();
-    arguments.retain(|argument| argument != BACKGROUND_FLAG);
-    let background = arguments.len() < given;
+    let mut background = take_flag(&mut arguments, BACKGROUND_FLAG);
     if background && !P::runs_in_background() {
         return Ok(());
     }
-    let given = arguments.len();
-    arguments.retain(|argument| argument != NO_WINDOW_FLAG);
-    let windowless = arguments.len() < given;
-    if !background && !windowless {
+    let windowless = take_flag(&mut arguments, NO_WINDOW_FLAG);
+    let serves_only = take_flag(&mut arguments, INTENTS_FLAG);
+    if !background && !windowless && !serves_only {
         TextSystem::preload();
     }
     let session = bande_bus::session()
@@ -65,6 +74,15 @@ pub(crate) fn run<P: Program>(
             tracing::warn!("no session bus, so no app menus and no single instance: {error}");
         })
         .ok();
+    let mut intents = session.as_ref().and_then(|session| {
+        Intents::<P>::serve(session)
+            .inspect_err(|error| tracing::warn!("cannot serve intents: {error}"))
+            .ok()
+            .flatten()
+    });
+    if serves_only && intents.is_none() {
+        return Ok(());
+    }
     let claimed = session
         .as_ref()
         .map(|session| instance::claim(session, info.id))
@@ -72,14 +90,43 @@ pub(crate) fn run<P: Program>(
         .inspect_err(|error| tracing::warn!("cannot claim {}: {error}", info.id))
         .ok()
         .flatten();
-    let instance = match (claimed, &session) {
-        (Some(Claim::Running), _) if background || windowless => return Ok(()),
+    let mut instance = match (claimed, &session) {
+        (Some(Claim::Running), Some(session)) if background => {
+            let request = Request::opening(vec![BACKGROUND_FLAG.to_owned()]);
+            return instance::forward(session, info.id, request);
+        }
+        (Some(Claim::Running), _) if background || windowless || serves_only => return Ok(()),
         (Some(Claim::Running), Some(session)) => {
             return instance::forward(session, info.id, Request::from_launch(arguments)?);
         }
         (Some(Claim::First(instance)), _) => Some(instance),
         _ => None,
     };
+    let mut activation = None;
+    if serves_only {
+        let (Some(intents), Some(session), Some(instance)) =
+            (&mut intents, &session, &mut instance)
+        else {
+            return Ok(());
+        };
+        let Some(request) = intents.wait_for_launch(session, info.id, instance)? else {
+            return Ok(());
+        };
+        if let Some(directory) = request.directory
+            && let Err(error) = std::env::set_current_dir(&directory)
+        {
+            tracing::warn!("cannot start in {}: {error}", directory.display());
+        }
+        arguments = request.arguments;
+        activation = request.token;
+        background = take_flag(&mut arguments, BACKGROUND_FLAG);
+        if !background {
+            TextSystem::preload();
+        }
+    }
+    if let Some(intents) = &intents {
+        intents.begin();
+    }
     let link = match display {
         Some(display) => AppConnection::connect_on(display, info.id)?,
         None => AppConnection::connect(info.id)?,
@@ -92,6 +139,7 @@ pub(crate) fn run<P: Program>(
         link.keep_running();
     }
     let mut cx = Cx::new(info, link, session, background, resume);
+    cx.activation = activation;
     let mut program = match P::start(&mut cx, arguments) {
         Ok(program) => program,
         Err(error) => {
@@ -107,6 +155,11 @@ pub(crate) fn run<P: Program>(
     let prompted = !background && !windowless && reopen_saved_windows(&mut program, &mut cx);
     if plain_launch && !prompted && !cx.resume.has_main_window() {
         program.reopen(&mut cx);
+    }
+    if let Some(token) = cx.activation.take()
+        && let Some(window) = cx.views.last().map(|(id, _)| *id)
+    {
+        cx.raise(window, Some(token));
     }
     if cx.windows.is_empty() && !background && !windowless && !P::waits_for_activation() {
         cx.resume.discard(&mut cx.link);
@@ -131,12 +184,16 @@ pub(crate) fn run<P: Program>(
         cx,
         menu,
         instance,
+        intents,
         sources: RefCell::new(Vec::new()),
+        leaves_when_idle: serves_only && background,
     };
+    runner.run_errands();
     let ran = runner.run();
     if ran.is_err() {
         runner.cx.resume.finish_writing();
     }
+    runner.finish_intents();
     ran
 }
 
@@ -298,7 +355,7 @@ impl<P: Program> Runner<P> {
                 bande_toolkit::run_surfaces(self)?;
             }
             self.reap_closed();
-            if self.cx.quitting && !self.cx.resume.session_ending && P::runs_in_background() {
+            if self.cx.quitting && !self.cx.resume.session_ending && self.program.keeps_running() {
                 self.run_in_background();
             }
             let served = P::waits_for_activation()
@@ -316,6 +373,69 @@ impl<P: Program> Runner<P> {
                 self.wait_without_windows()?;
             }
         }
+    }
+
+    fn run_errands(&mut self) {
+        let launches = match &mut self.intents {
+            Some(intents) => intents.run_errands(&mut self.program, &mut self.cx),
+            None => Vec::new(),
+        };
+        for request in launches {
+            self.activated(request);
+        }
+        self.watch_idle();
+    }
+
+    fn watch_idle(&self) {
+        if let Some(intents) = &self.intents
+            && self.leaves_when_idle
+            && !self.cx.has_opened_a_window()
+        {
+            intents.watch_idle();
+        }
+    }
+
+    fn leave_if_idle(&mut self) {
+        let Some(intents) = &mut self.intents else {
+            return;
+        };
+        let Some(connected) = intents.take_idle_on_bus() else {
+            return;
+        };
+        if !self.leaves_when_idle
+            || self.cx.has_opened_a_window()
+            || self.program.deadline().is_some()
+            || self.program.keeps_running()
+        {
+            return;
+        }
+        if connected && intents.is_busy() {
+            return intents.watch_idle();
+        }
+        let Some(session) = self.cx.session().cloned() else {
+            return self.cx.quit();
+        };
+        let id = self.cx.info.id;
+        let called = connected
+            && intents.let_go(&session, id).unwrap_or_else(|error| {
+                tracing::warn!("cannot let a new start of {id} take its calls: {error}");
+                false
+            });
+        let launches = self
+            .instance
+            .as_mut()
+            .map(Instance::take_requests)
+            .unwrap_or_default();
+        if !called && launches.is_empty() {
+            return self.cx.quit();
+        }
+        if let Err(error) = session.request_name(id) {
+            tracing::warn!("cannot take {id} back: {error}");
+        }
+        for request in launches {
+            self.activated(request);
+        }
+        self.run_errands();
     }
 
     fn run_in_background(&mut self) {
@@ -339,15 +459,37 @@ impl<P: Program> Runner<P> {
     }
 
     fn leave(&mut self) {
-        if self.cx.resume.session_ending || bande_xdg::own_code_replaced() {
+        let in_session = !self.leaves_when_idle || self.cx.has_opened_a_window();
+        if in_session && (self.cx.resume.session_ending || bande_xdg::own_code_replaced()) {
             self.save_windows();
             self.cx.resume.finish_writing();
-        } else {
+        } else if in_session {
             self.cx.resume.discard(&mut self.cx.link);
         }
         if let Err(error) = self.cx.link.flush() {
             tracing::warn!("cannot say goodbye to the compositor: {error}");
         }
+    }
+
+    fn finish_intents(&mut self) {
+        let Some(mut intents) = self.intents.take() else {
+            return;
+        };
+        if !intents.is_working() {
+            return;
+        }
+        if let (Some(instance), Some(session)) = (self.instance.take(), self.cx.session()) {
+            instance.release(session, self.cx.info.id);
+        }
+        let shown: Vec<WindowId> = self.cx.views.iter().map(|(window, _)| *window).collect();
+        for window in shown {
+            self.cx.close(window);
+        }
+        self.reap_closed();
+        if let Err(error) = self.cx.link.flush() {
+            tracing::debug!("cannot close the windows: {error}");
+        }
+        intents.finish(self.cx.resume.session_ending);
     }
 
     fn save_windows(&mut self) {
@@ -613,6 +755,9 @@ impl<P: Program> Runner<P> {
     }
 
     fn activated(&mut self, request: Request) {
+        if request.arguments == [BACKGROUND_FLAG] {
+            return;
+        }
         self.cx.resume.touch();
         self.cx.activation = request.token;
         self.cx.raised = false;
@@ -709,6 +854,12 @@ impl<P: Program> Surfaces for Runner<P> {
             fds.push(instance.fd());
             sources.push(Source::Instance);
         }
+        if let Some(intents) = &self.intents {
+            fds.push(intents.fd());
+            sources.push(Source::Intents);
+            fds.push(intents.idle_fd());
+            sources.push(Source::Idle);
+        }
         if let Some(Some(installs)) = self.cx.installs.get() {
             fds.push(installs.fd());
             sources.push(Source::Installs);
@@ -753,6 +904,8 @@ impl<P: Program> Surfaces for Runner<P> {
                     self.activated(request);
                 }
             }
+            Some(Source::Intents) => self.run_errands(),
+            Some(Source::Idle) => self.leave_if_idle(),
             Some(Source::Installs) => {
                 if self
                     .cx
@@ -768,6 +921,7 @@ impl<P: Program> Surfaces for Runner<P> {
             Some(Source::Program(index)) => {
                 self.program.source_ready(&mut self.cx, index);
                 self.cx.resume.touch();
+                self.watch_idle();
             }
             Some(Source::View(window, source)) => {
                 if let Some(index) = self.cx.index(window)
@@ -808,6 +962,7 @@ impl<P: Program> Surfaces for Runner<P> {
             .is_some_and(|deadline| deadline <= now)
         {
             self.program.tick(&mut self.cx, now);
+            self.watch_idle();
         }
         let due: Vec<WindowId> = self
             .cx

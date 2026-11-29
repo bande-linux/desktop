@@ -29,6 +29,7 @@ bande-sound.workspace = true
 bande-graphics.workspace = true
 resvg.workspace = true
 bande-inbox.workspace = true
+bande-intents.workspace = true
 bande-keyboard.workspace = true
 bande-l10n.workspace = true
 bande-log.workspace = true
@@ -43,6 +44,7 @@ drm-ffi.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 bande-test-bus.workspace = true
 bande-test-wayland.workspace = true
 wayland-client.workspace = true

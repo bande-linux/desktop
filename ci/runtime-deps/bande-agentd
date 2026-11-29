@@ -1,0 +1,5 @@
+/bin/sh dash required
+/usr/bin/bande-agent bande-agent optional
+/usr/bin/bande-terminal bande-terminal optional
+/usr/bin/bwrap bubblewrap optional
+/usr/bin/systemd-run systemd depends

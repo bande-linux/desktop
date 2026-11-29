@@ -1,0 +1,44 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Backup"
+msgstr "Säkerhetskopia"
+
+msgid "Get Backup"
+msgstr "Hämta säkerhetskopia"
+
+msgid "Back Up Now"
+msgstr "Säkerhetskopiera nu"
+
+msgid "back up now"
+msgstr "säkerhetskopiera nu"
+
+msgid "Stop Backup"
+msgstr "Stoppa säkerhetskopiering"
+
+msgid "Backups are not installed"
+msgstr "Säkerhetskopiering är inte installerad"
+
+msgid "Backups aren’t set up. Choose a disk in Settings ▸ Backup."
+msgstr "Säkerhetskopiering är inte inställd. Välj en skiva i Inställningar ▸ Säkerhetskopia."
+
+msgid "{disk} can’t be reached"
+msgstr "Det går inte att nå {disk}"
+
+msgid "{disk} isn’t connected"
+msgstr "{disk} är inte ansluten"
+
+msgid "A backup cannot be started at a later time yet"
+msgstr "En säkerhetskopiering kan ännu inte startas vid en senare tidpunkt"
+
+msgid "Back up to {disk} now"
+msgstr "Säkerhetskopiera till {disk} nu"
+
+msgid "Stop the running backup to {disk}"
+msgstr "Stoppa den pågående säkerhetskopieringen till {disk}"

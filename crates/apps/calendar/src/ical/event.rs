@@ -1,15 +1,19 @@
 use std::collections::HashSet;
 
-use jiff::civil::Date;
+use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-use super::lines::{self, Component, ParseError, Property, escape, split_list, unescape};
 use super::rule::Rule;
 use super::tz::{Zones, vtimezone};
 use super::value::{Duration, InstanceKey, Moment};
+use bande_content_lines::{
+    self as lines, Component, ParseError, Property, escape, split_list, unescape,
+};
 
 pub(super) const PRODUCT: &str = "-//Bande//Calendar 0.1//EN";
+const FROM_OUTSIDE: &str = "-//Bande//Calendar 0.1 import//EN";
+const PRODUCT_PROPERTY: &str = "PRODID";
 
 const MANAGED: [&str; 15] = [
     "UID",
@@ -54,6 +58,13 @@ impl Alarm {
             description: String::new(),
             component: Component::new("VALARM"),
         }
+    }
+
+    /// Whether it tells the person here, and is not a mail.
+    pub fn is_shown(&self) -> bool {
+        ["DISPLAY", "AUDIO"]
+            .iter()
+            .any(|action| self.action.eq_ignore_ascii_case(action))
     }
 
     fn parse(component: &Component) -> Option<Self> {
@@ -349,10 +360,62 @@ impl CalendarObject {
     pub fn new(event: Event) -> Self {
         let mut calendar = Component::new("VCALENDAR");
         calendar.push(Property::new("VERSION", "2.0"));
-        calendar.push(Property::new("PRODID", PRODUCT));
+        calendar.push(Property::new(PRODUCT_PROPERTY, PRODUCT));
         Self {
             calendar,
             events: vec![event],
+        }
+    }
+
+    /// Whether the person wrote it in Calendar.
+    pub fn made_here(&self) -> bool {
+        self.calendar.value(PRODUCT_PROPERTY).map(str::trim) == Some(PRODUCT)
+    }
+
+    /// Its first occurrence that was not taken out.
+    pub fn first_key(&self, local: &TimeZone) -> Option<InstanceKey> {
+        let Some(master) = self.master() else {
+            return self.events.first().map(|event| event.start.key());
+        };
+        let is_out = |moment: &Moment| master.exdates.iter().any(|out| out.key() == moment.key());
+        let mut first = None;
+        match &master.rule {
+            Some(rule) => rule.expand(&master.start, local, DateTime::MAX, |moment| {
+                let goes_on = is_out(moment);
+                if !goes_on {
+                    first = Some(moment.clone());
+                }
+                goes_on
+            }),
+            None => first = Some(master.start.clone()).filter(|start| !is_out(start)),
+        }
+        let added = master.rdates.iter().filter(|moment| !is_out(moment));
+        let changed = self
+            .events
+            .iter()
+            .filter_map(|it| it.recurrence_id.as_ref());
+        first
+            .iter()
+            .chain(added)
+            .chain(changed)
+            .min_by_key(|moment| moment.timestamp(local))
+            .map(Moment::key)
+    }
+
+    /// Marks it as written by someone else.
+    pub fn mark_from_outside(&mut self) {
+        if self.made_here() {
+            self.calendar
+                .properties
+                .retain(|property| property.name != PRODUCT_PROPERTY);
+            self.calendar
+                .push(Property::new(PRODUCT_PROPERTY, FROM_OUTSIDE));
+        }
+    }
+
+    pub fn set_uid(&mut self, uid: &str) {
+        for event in &mut self.events {
+            uid.clone_into(&mut event.uid);
         }
     }
 
@@ -387,7 +450,7 @@ impl CalendarObject {
         calendar
             .components
             .extend(self.events.iter().map(|event| event.to_component(stamp)));
-        calendar.to_ics()
+        calendar.to_text()
     }
 
     pub fn occurrences(&self, from: Timestamp, to: Timestamp, local: &TimeZone) -> Vec<Occurrence> {

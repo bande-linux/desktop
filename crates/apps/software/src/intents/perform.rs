@@ -969,6 +969,9 @@ fn update_all(
         for (_, reference) in &flatpaks {
             job.failed(reference.as_str(), refusal.clone());
         }
+        if debs.is_empty() {
+            return Ok(());
+        }
     } else {
         job.advance(flatpaks.len() as u64);
     }

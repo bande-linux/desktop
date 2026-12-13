@@ -213,6 +213,12 @@ impl Transaction {
         ids: Vec<String>,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) {
+        if flags & SIMULATE != 0 {
+            let pulled_in = lock(&self.0).pulled_in.clone();
+            for id in ids.iter().chain(&pulled_in) {
+                let _ = Self::package(&emitter, INFO_INSTALLING, id, "").await;
+            }
+        }
         record(&self.0, "InstallPackages", flags, ids);
         let _ = Self::finished(&emitter, EXIT_SUCCESS, 1).await;
     }

@@ -376,6 +376,9 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
                     .map(|name| owner.remember(&Key::Deb(name.clone()))),
             )
             .collect();
+        if job.cancelled() {
+            return Ok(());
+        }
         let undo = Remove {
             packages: Refs(references.clone()),
             keep_data: true,
@@ -570,6 +573,9 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
             .chain(&also)
             .map(|name| owner.remember(&Key::Deb(name.clone())))
             .collect();
+        if job.cancelled() {
+            return Ok(());
+        }
         let undo = Install {
             packages: Refs(references.clone()),
         };
@@ -854,10 +860,11 @@ impl Perform<Packages> for InstallUpdate {
             .filter(|update| update.class != Class::Offline)
             .map(|update| update.id.clone())
             .collect();
+        let pulls_offline = update::pulls_offline(&queries, &live).map_err(unanswered)?;
         let restart = classes
             .iter()
             .any(|update| matches!(update.class, Class::Offline | Class::Boot))
-            || update::pulls_offline(&queries, &live).unwrap_or(false);
+            || pulls_offline;
         let then = self.then.unwrap_or(Then::Nothing);
         match (restart, then) {
             (_, Then::Restart) => rows.push(Row::new(
@@ -937,6 +944,9 @@ fn update_all(
     if debs.is_empty() && flatpaks.is_empty() {
         return Ok(());
     }
+    if job.cancelled() {
+        return Ok(());
+    }
     let flatpak_references: Vec<String> = flatpaks
         .iter()
         .map(|(update, _)| update.reference.clone())
@@ -969,6 +979,9 @@ fn update_all(
             .map_err(|failed| refused(&failed.error, Task::Update, &named));
         step(job, installed)?;
         job.advance(debs.len() as u64);
+    }
+    if job.cancelled() {
+        return Ok(());
     }
     match updates.then {
         Then::Nothing => {}

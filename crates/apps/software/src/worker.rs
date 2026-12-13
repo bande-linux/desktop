@@ -245,7 +245,7 @@ pub(crate) fn unused() -> Result<Vec<String>, String> {
                         && name.chars().all(|character| {
                             character.is_ascii_lowercase()
                                 || character.is_ascii_digit()
-                                || matches!(character, '+' | '-' | '.' | ':')
+                                || matches!(character, '+' | '-' | '.')
                         });
                     named.then(|| name.to_owned())
                 }));

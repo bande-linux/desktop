@@ -45,7 +45,6 @@ fn an_update_names_its_package_whose_removal_lists_what_goes_with_it_and_waits_f
     let folder = tempfile::tempdir().unwrap();
     let program = folder.path().join("software");
     write_program(&program, &owner_script(&system, ""));
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let owned = Owned::start(program);
     let client = owned.client();
 

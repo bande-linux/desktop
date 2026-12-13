@@ -963,6 +963,7 @@ fn update_all(
         .iter()
         .map(|(update, _)| update.reference.clone())
         .collect();
+    let mut installed_flatpaks = 0;
     if let Err(error) = update::update_flatpaks(&flatpak_references, false, &|_, _| {}) {
         let refusal = flatpak_refused(error);
         job.not_done()?;
@@ -973,6 +974,7 @@ fn update_all(
             return Ok(());
         }
     } else {
+        installed_flatpaks = flatpaks.len();
         job.advance(flatpaks.len() as u64);
     }
     if !debs.is_empty() {
@@ -990,8 +992,14 @@ fn update_all(
             debs.iter().map(|(package, _)| package.clone()).collect(),
         )
         .map_err(unanswered)?;
-        let installed = update::apply(&owner.system, client, &classes, flatpaks.len(), &|_, _| {})
-            .map_err(|failed| refused(&failed.error, Task::Update, &named));
+        let installed = update::apply(
+            &owner.system,
+            client,
+            &classes,
+            installed_flatpaks,
+            &|_, _| {},
+        )
+        .map_err(|failed| refused(&failed.error, Task::Update, &named));
         step(job, installed)?;
         job.advance(debs.len() as u64);
     }

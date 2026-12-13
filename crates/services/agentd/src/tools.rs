@@ -1133,8 +1133,9 @@ impl Tools<'_> {
             .unwrap_or(true)
     }
 
+    /// Waits for one job, or tells where it stands without waiting.
     fn job(&self, arguments: &Map<String, Json>) -> Answer {
-        accept(arguments, &["job"])?;
+        accept(arguments, &["job", "wait"])?;
         let handle = text(arguments, "job")?.ok_or_else(|| invalid(tr!("Name the “job”")))?;
         let call = self
             .broker
@@ -1146,7 +1147,14 @@ impl Tools<'_> {
                     tr!("There is no such job any more"),
                 ))
             })?;
-        self.waited(handle, &call)
+        match arguments.get("wait") {
+            Some(Json::Bool(false)) => match call.wait(Duration::ZERO, &|_, _| {}) {
+                Some(Ok(answer)) => Ok(answer),
+                Some(Err(refusal)) => Err(refusal.into()),
+                None => Ok(pending(handle, &call)),
+            },
+            _ => self.waited(handle, &call),
+        }
     }
 
     /// The agent's calls of the last hour, as tasks tell them: live and ended.

@@ -59,13 +59,8 @@ impl Server {
     /// Whether the client says, in `_meta` or in the request that still initialises, that it has
     /// the tasks extension.
     fn tasks_capable(params: &Json) -> bool {
-        ["_meta", "clientCapabilities"]
-            .iter()
-            .any(|at| matches!(params[at]["tasks"], Json::Object(_) | Json::Bool(true)))
-            || matches!(
-                params["clientCapabilities"]["tasks"],
-                Json::Object(_) | Json::Bool(true)
-            )
+        let says = |of: &Json| matches!(of["tasks"], Json::Object(_) | Json::Bool(true));
+        says(&params["_meta"]["clientCapabilities"]) || says(&params["clientCapabilities"])
     }
 
     fn capabilities(params: &Json) -> Json {
@@ -210,7 +205,7 @@ impl Server {
             return;
         };
         let answer = match self.broker.connect() {
-            Ok(mut connection) => connection.call("job", json!({ "job": handle })),
+            Ok(mut connection) => connection.call("job", json!({ "job": handle, "wait": false })),
             Err(error) => {
                 self.broker_lost(id, &error);
                 return;

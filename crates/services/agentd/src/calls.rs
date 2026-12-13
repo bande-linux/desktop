@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,7 @@ pub struct Call {
     made: Instant,
     ended: Mutex<Option<Answered>>,
     job: Mutex<Option<JobHandle>>,
+    stopping: AtomicBool,
     come: Mutex<(u64, u64)>,
     done: Condvar,
 }
@@ -59,6 +61,7 @@ impl Call {
             made,
             ended: Mutex::new(None),
             job: Mutex::new(None),
+            stopping: AtomicBool::new(false),
             come: Mutex::new((0, 0)),
             done: Condvar::new(),
         })
@@ -69,9 +72,17 @@ impl Call {
         self.done.notify_all();
     }
 
-    /// The plan's job, which can be stopped while it runs.
+    /// The plan's job, which can be stopped while it runs; a stop that came before it was
+    /// named stops it now.
     pub fn started(&self, job: JobHandle) {
-        *locked(&self.job) = Some(job);
+        let mut held = locked(&self.job);
+        *held = Some(job);
+        if self.stopping.load(Ordering::Acquire)
+            && let Some(job) = held.as_ref()
+            && let Err(refusal) = job.cancel()
+        {
+            tracing::warn!("a job could not be stopped: {refusal}");
+        }
     }
 
     /// How far the plan has come.
@@ -84,14 +95,13 @@ impl Call {
         *locked(&self.come)
     }
 
-    /// Stops the plan's job; `false` when it has none that runs, so nothing could be stopped.
-    pub fn stop(&self) -> bool {
-        match locked(&self.job).as_ref() {
-            Some(job) => job
-                .cancel()
-                .inspect_err(|refusal| tracing::warn!("a job could not be stopped: {refusal}"))
-                .is_ok(),
-            None => false,
+    /// Stops the plan's job: one that comes before the job is named stops it as soon as it is.
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+        if let Some(job) = locked(&self.job).as_ref()
+            && let Err(refusal) = job.cancel()
+        {
+            tracing::warn!("a job could not be stopped: {refusal}");
         }
     }
 

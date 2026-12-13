@@ -13,7 +13,7 @@ use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_toolkit::ui::{Ui, WidgetId};
 use bande_toolkit::{Appearance, Rect, Scene, Window, WindowEvent};
-use bande_viewer::owner::{Desk, Identity, domain};
+use bande_viewer::owner::{Desk, domain};
 use bande_viewer::{
     FileView, InfoPanel, PageEdit, Request, Row, Saving, SidebarMode, WORKER_FLAG, Zoom,
     argument_path, document_rows, file_rows, info_ui, picture_rows,
@@ -82,23 +82,24 @@ enum PagesTo {
 struct Viewer {
     chosen: Option<Inbox<PathBuf>>,
     copies: Option<Inbox<(WindowId, PathBuf)>>,
-    pages_to: Option<Inbox<(WindowId, PagesTo, PathBuf)>>,
+    pages_to: Option<Inbox<(WindowId, PathBuf, PagesTo, PathBuf)>>,
     info: Option<WindowId>,
 }
 
 impl Viewer {
-    fn open_window(&mut self, cx: &mut Cx<Self>, paths: Vec<PathBuf>) {
+    fn open_window(&mut self, cx: &mut Cx<Self>, paths: Vec<PathBuf>) -> Option<WindowId> {
         let title = paths
             .first()
             .map(|path| bande_viewer::file_name(path))
             .unwrap_or_else(|| tr!("Viewer"));
-        let opened = cx.open(Kind::Main, &title, WINDOW_SIZE, |appearance| {
-            Pane::Main(Box::new(FileView::new(appearance, paths)))
-        });
-        if let Err(error) = opened {
-            tracing::warn!("cannot open a window: {error}");
-        }
+        let opened = cx
+            .open(Kind::Main, &title, WINDOW_SIZE, |appearance| {
+                Pane::Main(Box::new(FileView::new(appearance, paths)))
+            })
+            .inspect_err(|error| tracing::warn!("cannot open a window: {error}"))
+            .ok();
         cx.refresh_menus();
+        opened
     }
 
     fn open_paths(&mut self, cx: &mut Cx<Self>, paths: Vec<PathBuf>) {
@@ -216,8 +217,11 @@ impl Viewer {
         let Some(session) = cx.session().cloned() else {
             return;
         };
-        let name = match cx.view(window) {
-            Some(Pane::Main(view)) => view.page_copy_name(),
+        let (document, name) = match cx.view(window) {
+            Some(Pane::Main(view)) => match view.path() {
+                Some(path) => (path.to_path_buf(), view.page_copy_name()),
+                None => return,
+            },
             _ => return,
         };
         if self.pages_to.is_none() {
@@ -245,7 +249,7 @@ impl Viewer {
                 };
                 match chosen {
                     Ok(Some(path)) => {
-                        outbox.send((window, to, path));
+                        outbox.send((window, document, to, path));
                     }
                     Ok(None) => {}
                     Err(error) => tracing::warn!("cannot choose a file: {error}"),
@@ -351,29 +355,33 @@ impl Viewer {
         path: PathBuf,
         page: Option<usize>,
         text: Option<String>,
-    ) {
+    ) -> bool {
         let showing = cx.windows().find(|window| {
             matches!(cx.view(*window), Some(Pane::Main(view)) if view.path() == Some(path.as_path()))
         });
-        let window = match showing {
-            Some(window) => window,
-            None => {
-                self.open_window(cx, vec![path.clone()]);
-                match cx.windows().last() {
-                    Some(window) => window,
-                    None => return,
-                }
-            }
+        let Some(window) = showing.or_else(|| self.open_window(cx, vec![path.clone()])) else {
+            return false;
         };
         if let Some((shown, Pane::Main(view))) = cx.window(window) {
             view.reveal(page, text);
             shown.request_redraw();
         }
         cx.raise(window, None);
+        true
     }
 
-    fn file_changed(cx: &mut Cx<Self>, identity: Identity) {
-        let windows: Vec<WindowId> = cx.windows().collect();
+    fn file_changed(cx: &mut Cx<Self>, path: &Path, except: Option<WindowId>) {
+        let identity = match std::fs::metadata(path) {
+            Ok(metadata) => (metadata.dev(), metadata.ino()),
+            Err(error) => {
+                tracing::warn!("cannot show {} again: {error}", path.display());
+                return;
+            }
+        };
+        let windows: Vec<WindowId> = cx
+            .windows()
+            .filter(|window| Some(*window) != except)
+            .collect();
         for window in windows {
             if let Some((shown, Pane::Main(view))) = cx.window(window)
                 && view
@@ -401,6 +409,7 @@ impl Viewer {
                 }
                 Request::Changed => {}
                 Request::Open(paths) => self.open_paths(cx, paths),
+                Request::Rewrote(path) => Self::file_changed(cx, &path, Some(window)),
             }
         }
         cx.refresh_menus();
@@ -736,9 +745,9 @@ impl Program for Viewer {
             .paths
             .iter()
             .position(|path| Some(path) == window.selected.as_ref());
-        self.open_window(cx, window.paths);
+        let opened = self.open_window(cx, window.paths);
         if let Some(selected) = selected
-            && let Some(opened) = cx.windows().last()
+            && let Some(opened) = opened
             && let Some((_, Pane::Main(view))) = cx.window(opened)
         {
             view.select(selected);
@@ -779,8 +788,11 @@ impl Program for Viewer {
             }
         }
         let pages_to = self.pages_to.as_mut().map(Inbox::drain).unwrap_or_default();
-        for (window, to, path) in pages_to {
-            if let Some((shown, Pane::Main(view))) = cx.window(window) {
+        for (window, document, to, path) in pages_to {
+            if let Some((shown, Pane::Main(view))) = cx.window(window)
+                && view.path() == Some(document.as_path())
+                && view.editable_page().is_some()
+            {
                 view.edit_pages(match to {
                     PagesTo::Insert(at) => PageEdit::Insert { at, from: path },
                     PagesTo::Extract(at) => PageEdit::Extract { at, to: path },
@@ -883,11 +895,18 @@ impl Desk for OpenWindows {
         let shown = self
             .0
             .run_started(move |viewer, cx| viewer.reveal(cx, path, page, text))?;
-        shown.ok_or_else(|| Refusal::unavailable(tr!("Viewer is closing. Try again.")))
+        match shown {
+            Some(true) => Ok(()),
+            Some(false) => Err(Refusal::failed(tr!("The document could not be shown"))),
+            None => Err(Refusal::unavailable(tr!("Viewer is closing. Try again."))),
+        }
     }
 
-    fn changed(&self, identity: Identity) {
-        if let Err(refusal) = self.0.run(move |_, cx| Viewer::file_changed(cx, identity)) {
+    fn changed(&self, path: PathBuf) {
+        if let Err(refusal) = self
+            .0
+            .run(move |_, cx| Viewer::file_changed(cx, &path, None))
+        {
             tracing::warn!("cannot show the changed document again: {refusal}");
         }
     }

@@ -301,6 +301,9 @@ msgstr "Gå"
 msgid "Tools"
 msgstr "Verktyg"
 
+msgid "The document could not be shown"
+msgstr "Dokumentet kunde inte visas"
+
 msgid "Viewer is closing. Try again."
 msgstr "Visare stängs. Försök igen."
 
@@ -355,6 +358,9 @@ msgstr "multiplar av 90 grader, en eller en för varje post i pages"
 msgid "Document"
 msgstr "Dokument"
 
+msgid "at most {count} documents"
+msgstr "högst {count} dokument"
+
 msgid "Make the PDF document {name} of {count} pages"
 msgstr "Skapa PDF-dokumentet {name} med {count} sidor"
 
@@ -400,11 +406,11 @@ msgstr "Dokumentet är skadat eller inte ett PDF-dokument."
 msgid "The file to insert is damaged or is not a PDF document."
 msgstr "Filen som ska infogas är skadad eller inte ett PDF-dokument."
 
-msgid "The file to insert is locked with a password."
-msgstr "Filen som ska infogas är låst med ett lösenord."
-
 msgid "Viewer does not change encrypted PDF documents."
 msgstr "Visare ändrar inte krypterade PDF-dokument."
+
+msgid "The file to insert is locked with a password."
+msgstr "Filen som ska infogas är låst med ett lösenord."
 
 msgid "The document is damaged, so Viewer cannot add to it. Save its pages as a new document instead."
 msgstr "Dokumentet är skadat, så Visare kan inte lägga till i det. Spara dess sidor som ett nytt dokument i stället."

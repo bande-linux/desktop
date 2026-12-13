@@ -132,11 +132,11 @@ fn failure_text(failure: EditFailure) -> String {
         EditFailure::Refused(Refused::Unreadable(_)) => {
             tr!("The file to insert is damaged or is not a PDF document.")
         }
+        EditFailure::Refused(Refused::Locked(0) | Refused::Encrypted) => {
+            tr!("Viewer does not change encrypted PDF documents.")
+        }
         EditFailure::Refused(Refused::Locked(_)) => {
             tr!("The file to insert is locked with a password.")
-        }
-        EditFailure::Refused(Refused::Encrypted) => {
-            tr!("Viewer does not change encrypted PDF documents.")
         }
         EditFailure::Refused(Refused::Damaged) => tr!(
             "The document is damaged, so Viewer cannot add to it. Save its pages as a new document instead."

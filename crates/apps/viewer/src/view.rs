@@ -69,6 +69,7 @@ pub enum Request {
     ShowInfo,
     Changed,
     Open(Vec<PathBuf>),
+    Rewrote(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -793,6 +794,7 @@ impl FileView {
                         self.wanted = Some((Some(edited.page), None));
                         self.load_current();
                     }
+                    self.requests.push(Request::Rewrote(edited.path));
                 }
                 Err(detail) => {
                     let alert =

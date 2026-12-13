@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bande_intents::{Manifests, Owner, Refusal};
 use bande_test_bus::SessionBus;
-use bande_viewer::owner::{Desk, Identity, domain};
+use bande_viewer::owner::{Desk, domain};
 use zbus::blocking::Connection;
 
 const WORKER: &str = env!("CARGO_BIN_EXE_bande-viewer");
@@ -18,7 +18,7 @@ impl Desk for WithoutWindows {
         Ok(())
     }
 
-    fn changed(&self, _: Identity) {}
+    fn changed(&self, _: PathBuf) {}
 }
 
 fn serve(bus: &SessionBus, owner: Owner, manifests: &Path) -> Connection {

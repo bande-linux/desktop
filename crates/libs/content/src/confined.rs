@@ -23,7 +23,8 @@ use crate::{confine, worker_program};
 const PICTURE_FLAG: &str = "--picture-worker";
 const EDIT_FLAG: &str = "--pdf-edit-worker";
 const EDIT_TIME: Duration = Duration::from_secs(120);
-const EDIT_SOURCES: usize = 64;
+/// The most PDF documents one edit reads.
+pub const EDIT_SOURCES: usize = 64;
 const EDIT_GROWTH: u64 = 64 << 20;
 const FACTS_FLAG: &str = "--facts-worker";
 const FACTS_TIME: Duration = Duration::from_secs(15);

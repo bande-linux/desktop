@@ -439,19 +439,27 @@ impl Client {
 
     /// Undoes `receipt`, with the owner that keeps it found in `manifests`.
     pub fn undo(&self, manifests: &Manifests, receipt: &str) -> Result<String, Refusal> {
-        let mut prepared = Err(Refusal::not_found(bande_l10n::tr!(
-            "There is nothing to undo"
-        )));
+        let mut refused: Option<Refusal> = None;
         for owner in manifests.performing(receipt) {
-            prepared = self.prepare_undo(&owner.bus, receipt);
-            if !matches!(&prepared, Err(refusal) if refusal.reason == Reason::Expired) {
-                break;
+            match self.prepare_undo(&owner.bus, receipt) {
+                Ok(prepared) => {
+                    let summary = prepared.summary.clone();
+                    self.perform(prepared)?;
+                    return Ok(summary);
+                }
+                Err(refusal) => {
+                    tracing::debug!("{} does not undo {receipt}: {refusal}", owner.bus);
+                    if refused
+                        .as_ref()
+                        .is_none_or(|kept| kept.reason == Reason::Expired)
+                    {
+                        refused = Some(refusal);
+                    }
+                }
             }
         }
-        let prepared = prepared?;
-        let summary = prepared.summary.clone();
-        self.perform(prepared)?;
-        Ok(summary)
+        Err(refused
+            .unwrap_or_else(|| Refusal::not_found(bande_l10n::tr!("There is nothing to undo"))))
     }
 
     /// What can be undone in every domain, the newest first; owners that do not answer are left

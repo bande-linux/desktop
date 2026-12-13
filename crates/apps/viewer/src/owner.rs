@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bande_content::pdf::edit::{Change, Made, Pages, Refused};
-use bande_content::{EditFailure, MAX_FILE_BYTES, edit_confined};
+use bande_content::{EDIT_SOURCES, EditFailure, MAX_FILE_BYTES, edit_confined};
 use bande_intents::{
     Access, Client, Dict, Domain, Done, Effect, Job, Limits, Manifests, Perform, Plan, Ref,
     Refusal, Row, RowKind, Text, Undo, Written,
@@ -28,8 +28,7 @@ const PLACE: &str = "place";
 const PDF_MAGIC: &[u8] = b"%PDF-";
 const MAGIC_WITHIN: usize = 1024;
 
-/// The identity of a file: its device and inode.
-pub type Identity = (u64, u64);
+type Identity = (u64, u64);
 
 /// The program's windows, reached from the threads intents are performed on.
 pub trait Desk: Send + Sync + 'static {
@@ -37,8 +36,8 @@ pub trait Desk: Send + Sync + 'static {
     fn show(&self, path: PathBuf, page: Option<usize>, text: Option<String>)
     -> Result<(), Refusal>;
 
-    /// Opens again the windows that show the file `identity`, after it was changed.
-    fn changed(&self, identity: Identity);
+    /// Opens again the windows that show the file at `path`, after it was changed.
+    fn changed(&self, path: PathBuf);
 }
 
 /// The PDF documents Viewer makes and changes, through the owner of the person's files.
@@ -323,9 +322,13 @@ impl Documents {
         if identity(&opened)? != editing.identity || read_all(&opened)? != editing.earlier {
             return Err(changed());
         }
+        let shown = fs::read_link(format!("/proc/self/fd/{}", opened.as_raw_fd()));
         let content = holding(bytes)?;
         client.replace_file(&self.manifests, content.as_fd(), &editing.file)?;
-        self.desk.changed(editing.identity);
+        match shown {
+            Ok(path) => self.desk.changed(path),
+            Err(error) => tracing::warn!("cannot find the changed document's windows: {error}"),
+        }
         Ok(())
     }
 }
@@ -336,6 +339,12 @@ impl Perform<Documents> for CreateFromPages {
 
     fn prepare(self, owner: &Documents, limits: &Limits) -> Result<Plan<Making>, Refusal> {
         let name = pdf_name(&self.name.0)?;
+        if self.documents.0.len() > EDIT_SOURCES {
+            return Err(Refusal::invalid(
+                "documents",
+                vec![tr!("at most {count} documents", count = EDIT_SOURCES)],
+            ));
+        }
         let items: Vec<String> = self.pages.0.into_iter().map(|item| item.0).collect();
         let rotations: Vec<i64> = self.rotations.0.into_iter().map(|turn| turn.0).collect();
         let ranges = page_ranges(&items, &rotations, self.documents.0.len())?;

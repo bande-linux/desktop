@@ -1,15 +1,17 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bande_l10n::tr;
 use serde_json::{Value as Json, json};
 
 use crate::agents::{handle, private_folder};
-use crate::{Broker, Caller, Run, tools};
+use crate::tools::Request;
+use crate::{Broker, Caller, Run, locked, tools};
 
 /// The longest line a client may send: a whole note or draft, and what names it.
 const LINE: u64 = 2 * 1024 * 1024;
@@ -142,6 +144,44 @@ fn send(stream: &mut UnixStream, answer: &Json) -> bool {
     stream.write_all(&line).is_ok()
 }
 
+/// Everything the requests of one connection write with: their answers and the progress its
+/// calls report while a caller waits.
+#[derive(Clone)]
+struct Answering(Arc<Mutex<UnixStream>>);
+
+impl Answering {
+    fn says(&self, answer: &Json) -> bool {
+        send(&mut locked(&self.0), answer)
+    }
+}
+
+/// The requests of one connection that are being answered, by their id, so that a later line can
+/// stop one.
+#[derive(Default)]
+struct Open(std::sync::Mutex<HashMap<String, Arc<Request>>>);
+
+impl Open {
+    fn key(id: &Json) -> String {
+        id.to_string()
+    }
+
+    /// Answers a request and stops remembering it.
+    fn done(&self, id: &Json, answer: &Json, answering: &Answering) {
+        locked(&self.0).remove(&Self::key(id));
+        if !answering.says(answer) {
+            tracing::debug!("a connection had gone before its answer was written");
+        }
+    }
+
+    /// Stops the job of the request another line on the connection names.
+    fn stopped(&self, id: &Json) {
+        match locked(&self.0).get(&Self::key(id)) {
+            Some(request) => request.stop(),
+            None => tracing::debug!("a request that was asked to stop had already ended"),
+        }
+    }
+}
+
 fn read_line(reader: &mut BufReader<UnixStream>) -> Option<Vec<u8>> {
     let mut line = Vec::new();
     match reader.by_ref().take(LINE + 1).read_until(b'\n', &mut line) {
@@ -255,13 +295,56 @@ fn serve(broker: &Arc<Broker>, stream: UnixStream, run: Option<Caller>) {
             }
         }
     }
+    let answering = Answering(Arc::new(Mutex::new(writer)));
+    let open: Arc<Open> = Arc::new(Open::default());
     while let Some(line) = pending.take().or_else(|| read_line(&mut reader)) {
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let answer = tools::answer(broker, &caller, &line);
-        if !send(&mut writer, &answer) {
-            break;
+        let message: Json = match serde_json::from_slice(&line) {
+            Ok(message) => message,
+            Err(_) => {
+                answering.says(&tools::unsaid());
+                continue;
+            }
+        };
+        if let Some(id) = message.get("stop") {
+            open.stopped(id);
+            continue;
+        }
+        let id = message.get("id").cloned().unwrap_or(Json::Null);
+        let told = message
+            .get("progress")
+            .and_then(Json::as_bool)
+            .unwrap_or(false);
+        let request = Arc::new(Request::new(id.clone(), told, &answering.0));
+        locked(&open.0).insert(Open::key(&id), Arc::clone(&request));
+        let answerer = {
+            let (broker, caller, open, answering, id) = (
+                Arc::clone(broker),
+                caller.clone(),
+                Arc::clone(&open),
+                answering.clone(),
+                id.clone(),
+            );
+            move || {
+                let answer = tools::answer(&broker, &caller, &request, &message);
+                open.done(&id, &answer, &answering);
+            }
+        };
+        let answered = std::thread::Builder::new()
+            .name("answer".to_owned())
+            .spawn(answerer);
+        if let Err(error) = answered {
+            tracing::warn!("cannot answer a request: {error}");
+            open.done(
+                &id,
+                &json!({ "id": id, "error": {
+                    "error": "unavailable",
+                    "message": tr!("This request can’t be answered now"),
+                } }),
+                &answering,
+            );
         }
     }
     broker.unlink(link);

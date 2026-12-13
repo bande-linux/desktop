@@ -248,6 +248,11 @@ impl Broker {
         if let Some(unit) = started {
             start::stop_unit(&self.session, &unit);
         }
+        for (_, call) in self.calls.list(agent) {
+            if !call.has_ended() {
+                call.stop();
+            }
+        }
         self.changed();
     }
 

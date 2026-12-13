@@ -86,7 +86,7 @@ fn find(
     snapshot: Option<&str>,
     caller: u32,
 ) -> io::Result<Vec<(String, Node)>> {
-    let mut args = ["find", "--json"].map(str::to_owned).to_vec();
+    let mut args = ["find", "--json", "--path"].map(str::to_owned).to_vec();
     match snapshot {
         Some(snapshot) => args.extend(["--snapshot".to_owned(), snapshot.to_owned()]),
         None => args.extend(["--host".to_owned(), host.to_owned()]),

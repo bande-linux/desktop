@@ -336,10 +336,12 @@ impl Packages {
             return Ok(updates);
         }
         let debs = self.queries().updates().map_err(unanswered)?;
-        let flatpaks = flatpak::updates(false).or_else(|error| match error {
-            flatpak::Error::Missing => Ok(Vec::new()),
-            error => Err(flatpak_refused(error)),
-        })?;
+        let flatpaks = flatpak::updates(false).unwrap_or_else(|error| {
+            if error != flatpak::Error::Missing {
+                tracing::warn!("cannot look for Flatpak updates: {error}");
+            }
+            Vec::new()
+        });
         let pending = Arc::new(
             debs.into_iter()
                 .map(Pending::Deb)

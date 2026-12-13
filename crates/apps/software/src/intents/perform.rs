@@ -337,6 +337,9 @@ impl Perform<Packages> for Install {
 }
 
 fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result<(), Refusal> {
+    if job.cancelled() {
+        return Ok(());
+    }
     if !plans.debs.is_empty() {
         let wanted: Vec<String> = plans
             .debs
@@ -548,6 +551,9 @@ fn removal(client: &Client, debs: &[Frozen]) -> Result<(Vec<String>, Vec<String>
 }
 
 fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result<(), Refusal> {
+    if job.cancelled() {
+        return Ok(());
+    }
     if !plans.debs.is_empty() {
         let (ids, also) = removal(client, &plans.debs)?;
         let frozen: Vec<&String> = plans.debs.iter().map(|frozen| &frozen.id).collect();
@@ -843,9 +849,15 @@ impl Perform<Packages> for InstallUpdate {
                 ));
             }
         }
+        let live: Vec<String> = classes
+            .iter()
+            .filter(|update| update.class != Class::Offline)
+            .map(|update| update.id.clone())
+            .collect();
         let restart = classes
             .iter()
-            .any(|update| matches!(update.class, Class::Offline | Class::Boot));
+            .any(|update| matches!(update.class, Class::Offline | Class::Boot))
+            || update::pulls_offline(&queries, &live).unwrap_or(false);
         let then = self.then.unwrap_or(Then::Nothing);
         match (restart, then) {
             (_, Then::Restart) => rows.push(Row::new(
@@ -953,14 +965,8 @@ fn update_all(
             debs.iter().map(|(package, _)| package.clone()).collect(),
         )
         .map_err(unanswered)?;
-        let installed =
-            match update::apply(&owner.system, client, &classes, flatpaks.len(), &|_, _| {}) {
-                Ok(_) => Ok(()),
-                Err(failed) => Err(match worker::failure(&failed.error) {
-                    Some(_) => refused(&failed.error, Task::Update, &named),
-                    None => Refusal::new(Reason::Declined, tr!("It was cancelled")),
-                }),
-            };
+        let installed = update::apply(&owner.system, client, &classes, flatpaks.len(), &|_, _| {})
+            .map_err(|failed| refused(&failed.error, Task::Update, &named));
         step(job, installed)?;
         job.advance(debs.len() as u64);
     }

@@ -304,6 +304,9 @@ msgstr "Varje månad"
 msgid "Every Year"
 msgstr "Varje år"
 
+msgid "{list} — no longer on the server"
+msgstr "{list} — finns inte längre på servern"
+
 msgid "Lists"
 msgstr "Listor"
 
@@ -339,9 +342,6 @@ msgstr "{account} – {problem}"
 
 msgid "{account} — offline"
 msgstr "{account} – offline"
-
-msgid "{list} — no longer on the server"
-msgstr "{list} — finns inte längre på servern"
 
 msgid "Overdue"
 msgstr "Försenade"

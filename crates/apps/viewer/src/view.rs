@@ -79,8 +79,10 @@ pub enum Saving {
 }
 
 type Saved = (PathBuf, Result<(), Refusal>);
+/// What Undo puts back: the document it changed and the content that was there.
+type Earlier = (PathBuf, Vec<u8>, [u8; 32]);
 /// Why pages could not be changed, with `None`, or the undo to put back when undoing failed.
-type PagesEdited = Result<PageEdited, (String, Option<(PathBuf, Vec<u8>)>)>;
+type PagesEdited = Result<PageEdited, (String, Option<Earlier>)>;
 const CHANGE_PAGES: &str = "change-pages";
 /// The most bytes of earlier pages kept for Undo; older ones are let go.
 const UNDO_PAGES_BYTES: usize = 512 << 20;
@@ -166,7 +168,7 @@ pub struct FileView {
     wanted: Option<(PathBuf, Option<usize>, Option<String>)>,
     page_edits: Option<Inbox<PagesEdited>>,
     editing_pages: bool,
-    earlier_pages: Vec<(PathBuf, Vec<u8>)>,
+    earlier_pages: Vec<(PathBuf, Vec<u8>, [u8; 32])>,
     unconfirmed: Option<PageEdit>,
 }
 
@@ -742,6 +744,23 @@ impl FileView {
         self.run_page_job(move || edit.make(&path, count).map_err(|detail| (detail, None)));
     }
 
+    /// Whether a page change this window asked for is still being made.
+    pub fn changing_pages(&self) -> bool {
+        self.editing_pages
+    }
+
+    /// Tells that a page change the person asked for cannot be made, because their last one is
+    /// still being made.
+    pub fn pages_still_changing(&mut self) {
+        let alert = Alert::new(
+            &tr!("The pages could not be changed."),
+            &tr!("The document is already being changed."),
+            |_| {},
+        )
+        .primary(&tr!("OK"), "ok");
+        self.ui.present_dialog(alert);
+    }
+
     fn run_page_job(&mut self, job: impl FnOnce() -> PagesEdited + Send + 'static) {
         if self.page_edits.is_none() {
             self.page_edits = Inbox::new()
@@ -767,24 +786,25 @@ impl FileView {
             && self
                 .earlier_pages
                 .last()
-                .is_some_and(|(path, _)| Some(path.as_path()) == self.path())
+                .is_some_and(|(path, _, _)| Some(path.as_path()) == self.path())
     }
 
     pub fn undo_pages(&mut self) {
         if !self.can_undo_pages() {
             return;
         }
-        let Some((path, earlier)) = self.earlier_pages.pop() else {
+        let Some((path, earlier, left)) = self.earlier_pages.pop() else {
             return;
         };
         let page = self.pdf_view().map_or(0, PdfView::current_page);
-        self.run_page_job(move || match put_back(&path, &earlier) {
-            Ok(()) => Ok(PageEdited {
+        self.run_page_job(move || match put_back(&path, &earlier, &left) {
+            Ok(restored) => Ok(PageEdited {
                 path,
+                left: restored,
                 earlier: None,
                 page,
             }),
-            Err(detail) => Err((detail, Some((path, earlier)))),
+            Err(detail) => Err((detail, Some((path, earlier, left)))),
         });
     }
 
@@ -800,17 +820,18 @@ impl FileView {
             match edited {
                 Ok(edited) => {
                     if let Some(earlier) = edited.earlier {
-                        self.earlier_pages.push((edited.path.clone(), earlier));
+                        self.earlier_pages
+                            .push((edited.path.clone(), earlier, edited.left));
                         let mut kept: usize = self
                             .earlier_pages
                             .iter()
-                            .map(|(_, earlier)| earlier.len())
+                            .map(|(_, earlier, _)| earlier.len())
                             .sum();
                         while kept > UNDO_PAGES_BYTES && self.earlier_pages.len() > 1 {
                             kept -= self
                                 .earlier_pages
                                 .first()
-                                .map_or(0, |(_, earlier)| earlier.len());
+                                .map_or(0, |(_, earlier, _)| earlier.len());
                             self.earlier_pages.remove(0);
                         }
                     }

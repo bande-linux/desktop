@@ -11,6 +11,7 @@ use hayro::hayro_syntax::xref::XRef;
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use serde::{Deserialize, Serialize};
 
+use crate::decode::MAX_FILE_BYTES;
 use crate::pdf::outline::text;
 use crate::pdf::protocol::{Field, FieldKind, Signature};
 
@@ -96,6 +97,7 @@ pub enum Refused {
     Damaged,
     NoPages,
     TooMany,
+    TooLarge,
     NoPage { source: usize, page: usize },
     NoField(String),
     Value(String),
@@ -115,6 +117,11 @@ fn is_encrypted(bytes: &[u8]) -> bool {
 
 /// Makes `change` to the PDF `sources`; an update appends to the first.
 pub fn edit(sources: &[Arc<Vec<u8>>], change: &Change, made: Made) -> Result<Edited, Refused> {
+    let most = sources
+        .iter()
+        .map(|source| source.len() as u64)
+        .sum::<u64>()
+        + MAX_FILE_BYTES;
     for (index, bytes) in sources.iter().enumerate() {
         if is_encrypted(bytes) {
             return Err(match index {
@@ -143,12 +150,12 @@ pub fn edit(sources: &[Arc<Vec<u8>>], change: &Change, made: Made) -> Result<Edi
         Made::New => {
             let placed = placed.ok_or(Refused::NoPages)?;
             Ok(Edited {
-                bytes: new_file(&pdfs, &placed)?,
+                bytes: new_file(&pdfs, &placed, most)?,
                 pages: placed.len(),
                 breaks_signature: false,
             })
         }
-        Made::Update => update(bytes, first, &pdfs, placed.as_deref(), &change.fields),
+        Made::Update => update(bytes, first, &pdfs, placed.as_deref(), &change.fields, most),
     }
 }
 
@@ -600,6 +607,15 @@ fn name_bytes(name: &str) -> Vec<u8> {
 struct Writer {
     bytes: Vec<u8>,
     offsets: Vec<(ObjRef, usize)>,
+    /// What bounds what this edit writes, so a hostile one stops before it grows past it.
+    most: u64,
+}
+
+impl Writer {
+    /// Whether the edit has already written more than it is allowed to.
+    fn too_big(&self) -> bool {
+        self.bytes.len() as u64 > self.most
+    }
 }
 
 impl Writer {
@@ -923,10 +939,11 @@ fn page_reference(page: &Page<'_>) -> Result<ObjRef, Refused> {
         .ok_or(Refused::Damaged)
 }
 
-fn new_file(pdfs: &[Pdf], placed: &[Placed]) -> Result<Vec<u8>, Refused> {
+fn new_file(pdfs: &[Pdf], placed: &[Placed], most: u64) -> Result<Vec<u8>, Refused> {
     let mut writer = Writer {
         bytes: HEADER.to_vec(),
         offsets: Vec::new(),
+        most,
     };
     let numbers = Numbers(Cell::new(3), None);
     let catalog = ObjRef::new(1, 0);
@@ -1021,6 +1038,9 @@ fn copy_pages(
         let mut body = Vec::new();
         put_dict(&mut body, page.raw(), &rewrite, copier, 0);
         writer.object(target, &body);
+        if writer.too_big() {
+            return Err(Refused::TooLarge);
+        }
     }
     for copier in &mut copiers {
         copier.drain(writer);
@@ -1078,6 +1098,7 @@ fn update(
     pdfs: &[Pdf],
     placed: Option<&[Placed]>,
     fields: &[(String, String)],
+    most: u64,
 ) -> Result<Edited, Refused> {
     let tail = tail(bytes).ok_or(Refused::Damaged)?;
     let size = tail.dict.get::<i32>("Size").ok_or(Refused::Damaged)?;
@@ -1102,6 +1123,7 @@ fn update(
     let mut writer = Writer {
         bytes: bytes.to_vec(),
         offsets: Vec::new(),
+        most,
     };
     if !matches!(writer.bytes.last(), Some(b'\n' | b'\r')) {
         writer.bytes.push(b'\n');
@@ -1239,6 +1261,9 @@ fn place_pages(
                 let mut body = Vec::new();
                 put_dict(&mut body, page.raw(), &rewrite, &mut Same, 0);
                 writer.object(target, &body);
+                if writer.too_big() {
+                    return Err(Refused::TooLarge);
+                }
                 kids.push(Some(target));
             }
         }
@@ -1466,6 +1491,9 @@ fn fill(
                     .ok_or_else(|| Refused::Font(name.clone()))?;
                 let stream = numbers.next().ok_or(Refused::Damaged)?;
                 writer.stream(stream, &dict, &content);
+                if writer.too_big() {
+                    return Err(Refused::TooLarge);
+                }
                 set(
                     reference,
                     b"AP",
@@ -1757,6 +1785,28 @@ mod tests {
     }
 
     #[test]
+    fn copies_of_pages_are_stopped_before_they_grow_past_the_bound() {
+        let bytes = pages(&["one", "two"]);
+        let one = Pdf::new(Arc::new(bytes.clone())).unwrap();
+        let two = Pdf::new(Arc::new(bytes.clone())).unwrap();
+        let same = |turns| Placed {
+            source: 0,
+            page: 0,
+            turns,
+        };
+        assert_eq!(
+            new_file(&[one], &[same(0), same(0)], 40),
+            Err(Refused::TooLarge)
+        );
+        let pdfs = [two];
+        let placed = vec![same(1), same(0)];
+        assert_eq!(
+            update(&bytes, &pdfs[0], &pdfs, Some(&placed), &[], 40),
+            Err(Refused::TooLarge)
+        );
+    }
+
+    #[test]
     fn hostile_files_are_refused_without_reaching_anything() {
         let keep = Change {
             pages: Some(vec![Pages::one(0, 0, 0)]),
@@ -1813,7 +1863,6 @@ mod tests {
 
     #[test]
     fn an_update_skips_object_numbers_a_sparse_xref_keeps_above_its_size() {
-        // The page's contents come from object 7, which a sparse subsection keeps above /Size 6.
         let mut bytes = b"%PDF-1.7\n".to_vec();
         let mut offsets = Vec::new();
         let objects = [

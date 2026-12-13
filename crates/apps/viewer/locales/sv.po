@@ -334,6 +334,9 @@ msgstr "minst en sida"
 msgid "at most {count} pages"
 msgstr "högst {count} sidor"
 
+msgid "The pages would together make a document too large"
+msgstr "Sidorna skulle tillsammans bli ett för stort dokument"
+
 msgid "a page of {name}; it has no page {page}"
 msgstr "en sida i {name}; det har ingen sida {page}"
 
@@ -414,6 +417,9 @@ msgstr "Filen som ska infogas är skadad eller inte ett PDF-dokument."
 
 msgid "The document has too many pages to change that way."
 msgstr "Dokumentet har för många sidor för att ändras på det sättet."
+
+msgid "The pages are together too large to change that way."
+msgstr "Sidorna är tillsammans för stora för att ändras på det sättet."
 
 msgid "Viewer does not change encrypted PDF documents."
 msgstr "Visare ändrar inte krypterade PDF-dokument."
@@ -501,6 +507,9 @@ msgstr "Ändra sidor"
 
 msgid "The pages could not be changed."
 msgstr "Sidorna kunde inte ändras."
+
+msgid "The document is already being changed."
+msgstr "Dokumentet håller redan på att ändras."
 
 msgid "“{name}” is locked."
 msgstr "”{name}” är låst."

@@ -810,21 +810,29 @@ impl Program for Viewer {
         }
         let pages_to = self.pages_to.as_mut().map(Inbox::drain).unwrap_or_default();
         for (window, document, to, path) in pages_to {
-            if let Some((shown, Pane::Main(view))) = cx.window(window)
-                && view.path() == Some(document.as_path())
-                && view.editable_page().is_some()
-            {
-                view.edit_pages(match to {
-                    PagesTo::Insert(at) => PageEdit::Insert { at, from: path },
-                    PagesTo::Extract(at) => PageEdit::Extract { at, to: path },
-                });
-                shown.request_redraw();
-            } else {
+            let Some((shown, Pane::Main(view))) = cx.window(window) else {
+                continue;
+            };
+            if view.path() != Some(document.as_path()) {
                 tracing::debug!(
-                    "not changing pages: the window shows {} no longer or is busy",
+                    "not changing pages: the window shows {} no longer",
                     document.display()
                 );
+                continue;
             }
+            let edit = match to {
+                PagesTo::Insert(at) => PageEdit::Insert { at, from: path },
+                PagesTo::Extract(at) => PageEdit::Extract { at, to: path },
+            };
+            match view.editable_page() {
+                Some(_) => view.edit_pages(edit),
+                None if view.changing_pages() => view.pages_still_changing(),
+                None => tracing::debug!(
+                    "not changing pages: {} is not open any more",
+                    document.display()
+                ),
+            }
+            shown.request_redraw();
             self.serve(cx, window);
         }
     }

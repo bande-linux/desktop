@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use bande_content::pdf::edit::{Change, Made, Pages, Refused};
 use bande_content::{EditFailure, edit_confined, read_file};
 use bande_l10n::tr;
+use sha2::{Digest, Sha256};
 
 /// A change to the pages of the open document, at the page `at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,11 +16,12 @@ pub enum PageEdit {
 }
 
 /// What a page edit left: the file it wrote, what was there before when it changed the open
-/// document, and the page to show.
+/// document, the page to show, and the content the file was left with.
 pub struct PageEdited {
     pub path: PathBuf,
     pub earlier: Option<Vec<u8>>,
     pub page: usize,
+    pub left: [u8; 32],
 }
 
 impl PageEdit {
@@ -102,6 +104,7 @@ impl PageEdit {
         let new = !self.changes_document();
         let edited =
             edit_confined(&sources, &change, made).map_err(|failure| failure_text(failure, new))?;
+        let left: [u8; 32] = Sha256::digest(&edited.bytes).into();
         let (target, earlier) = match self {
             Self::Extract { to, .. } => (to.clone(), None),
             _ => (path.to_path_buf(), Some(earlier)),
@@ -112,18 +115,26 @@ impl PageEdit {
         })?;
         Ok(PageEdited {
             path: target,
+            left,
             earlier,
             page: shown,
         })
     }
 }
 
-/// Writes `earlier` back over the document at `path`.
-pub fn put_back(path: &Path, earlier: &[u8]) -> Result<(), String> {
+/// Writes `earlier` back over the document at `path` when its content is still what the edit
+/// left, `left`; returns what it left the document with.
+pub fn put_back(path: &Path, earlier: &[u8], left: &[u8; 32]) -> Result<[u8; 32], String> {
+    match read_file(path) {
+        Ok(now) if Sha256::digest(&now).as_slice() == left.as_slice() => {}
+        Ok(_) => return Err(tr!("The document was changed by something else")),
+        Err(_) => return Err(tr!("The file cannot be read.")),
+    }
     bande_xdg::replace_file(path, earlier).map_err(|error| {
         tracing::warn!("cannot write {}: {error}", path.display());
         tr!("You may not have permission to change it, or the disk is full.")
-    })
+    })?;
+    Ok(Sha256::digest(earlier).into())
 }
 
 fn failure_text(failure: EditFailure, new: bool) -> String {
@@ -136,6 +147,9 @@ fn failure_text(failure: EditFailure, new: bool) -> String {
         }
         EditFailure::Refused(Refused::TooMany) => {
             tr!("The document has too many pages to change that way.")
+        }
+        EditFailure::Refused(Refused::TooLarge) => {
+            tr!("The pages are together too large to change that way.")
         }
         EditFailure::Refused(Refused::Locked(0) | Refused::Encrypted) => {
             tr!("Viewer does not change encrypted PDF documents.")
@@ -154,5 +168,24 @@ fn failure_text(failure: EditFailure, new: bool) -> String {
             tracing::warn!("the PDF editor failed: {failure:?}");
             tr!("The document could not be changed.")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn earlier_pages_go_back_only_into_what_the_edit_left() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("one.pdf");
+        std::fs::write(&path, b"later").unwrap();
+        let left = Sha256::digest(b"later").into();
+        put_back(&path, b"earlier", &left).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"earlier");
+        std::fs::write(&path, b"to begin with").unwrap();
+        assert!(put_back(&path, b"earlier", &left).is_err());
     }
 }

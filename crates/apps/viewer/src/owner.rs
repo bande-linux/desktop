@@ -133,6 +133,9 @@ fn refused(failure: EditFailure, names: &[String]) -> Refusal {
             "pages",
             vec![tr!("at most {count} pages", count = MAX_PLACED)],
         ),
+        EditFailure::Refused(Refused::TooLarge) => {
+            Refusal::conflict(tr!("The pages would together make a document too large"))
+        }
         EditFailure::Refused(Refused::NoPage { source, page }) => Refusal::invalid(
             "pages",
             vec![tr!(

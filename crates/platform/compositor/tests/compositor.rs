@@ -1643,6 +1643,21 @@ fn a_client_side_window_with_a_shadow_margin_resizes_from_the_corner_it_shows() 
         }
         (resized, app.buttons().len() > presses)
     };
+    let reset = |server: &mut Compositor, app: &mut TestClient| {
+        let bytes = RED.repeat(360 * 240);
+        app.commit_buffer(
+            0,
+            &ShmImage {
+                width: 360,
+                height: 240,
+                stride: 1440,
+                format: Format::Xrgb8888,
+                bytes: &bytes,
+            },
+            (0, 0, 360, 240),
+        );
+        app.set_window_geometry(server, 0, 20, 20, 320, 200);
+    };
 
     let from = corner(&server);
     let (resized, reached) = grab(&mut server, &mut app, (from.0 - 10.0, from.1 - 10.0));
@@ -1650,8 +1665,7 @@ fn a_client_side_window_with_a_shadow_margin_resizes_from_the_corner_it_shows() 
         resized && !reached,
         "the clipped corner never resized the window"
     );
-    app.set_window_geometry(&mut server, 0, 20, 20, 320, 170);
-    roundtrip(&mut server, &mut [&mut app]);
+    reset(&mut server, &mut app);
 
     let from = side(&server);
     let (resized, reached) = grab(&mut server, &mut app, (from.0 - 4.0, from.1));
@@ -1659,8 +1673,7 @@ fn a_client_side_window_with_a_shadow_margin_resizes_from_the_corner_it_shows() 
         resized && !reached,
         "the clipped edge never resized the window"
     );
-    app.set_window_geometry(&mut server, 0, 20, 20, 320, 170);
-    roundtrip(&mut server, &mut [&mut app]);
+    reset(&mut server, &mut app);
 
     let from = side(&server);
     let (resized, reached) = grab(&mut server, &mut app, (from.0 - 12.0, from.1));

@@ -205,22 +205,9 @@ impl<'a, B: Backend> Server<'a, B> {
                         exec: false,
                     };
                     let began = (self.uptime)();
-                    match self
-                        .backend
-                        .write(&path, &mut io::empty(), meta, Condition::New)
-                    {
-                        Ok(_) => {}
-                        Err(fault) => {
-                            if let Err(cleared) = self.clear_lock(&lock, &[token]) {
-                                tracing::warn!("cannot clean up the lock: {cleared}");
-                            }
-                            return Err(fault);
-                        }
-                    }
+                    self.backend
+                        .write(&path, &mut io::empty(), meta, Condition::New)?;
                     if self.lock_names(&lock)?.as_deref() != Some(std::slice::from_ref(&token)) {
-                        if let Err(cleared) = self.clear_lock(&lock, &[token]) {
-                            tracing::warn!("cannot clean up the lock: {cleared}");
-                        }
                         return Err(Fault::Locked);
                     }
                     self.turn.borrow_mut().seen = None;
@@ -239,7 +226,7 @@ impl<'a, B: Backend> Server<'a, B> {
             let left_behind =
                 !names.is_empty() && names.iter().all(|name| computer_of(name) == self.computer);
             let stale = match &self.turn.borrow().seen {
-                _ if left_behind => true,
+                _ if names.is_empty() || left_behind => true,
                 Some((seen, since)) => *seen == names && now - since > STALE_LOCK,
                 None => false,
             };
@@ -337,11 +324,7 @@ impl<'a, B: Backend> Server<'a, B> {
                         };
                         let names = self.lock_names(&lock())?;
                         if names.as_deref() != Some(std::slice::from_ref(&mine.token)) {
-                            let token = mine.token.clone();
                             *held = None;
-                            if let Err(cleared) = self.clear_lock(&lock(), &[token]) {
-                                tracing::warn!("cannot clean up the lock: {cleared}");
-                            }
                             return Err(Fault::Locked);
                         }
                     }

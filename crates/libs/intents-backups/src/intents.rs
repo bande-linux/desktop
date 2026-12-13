@@ -31,6 +31,7 @@ const RUNNING_PHASES: [&str; 4] = [
 ];
 const SEEN_FOR: Duration = Duration::from_secs(60);
 const MOST_SEEN: usize = 256;
+const LISTING_LIMIT: Duration = Duration::from_secs(120);
 const RESTORE_LIMIT: Duration = Duration::from_secs(660);
 const RESTORED: &str = ".bande-restore-";
 const READ_AND_WRITE: u32 = 0o666;
@@ -178,7 +179,7 @@ impl Backups {
 
     fn versions(&self, paths: &[&str]) -> Result<Vec<client::Version>, Refusal> {
         let status = set_up()?;
-        let system = bande_bus::system()?;
+        let system = Builder::system()?.method_timeout(LISTING_LIMIT).build()?;
         let proxy = BackupProxy::new(&system)?;
         let mut versions = Vec::new();
         for some in paths.chunks(MOST_PATHS) {

@@ -38,7 +38,7 @@ const LOOK_UP_PATH: &str = "/org/bande/Lookup";
 pub(crate) const PANEL_ORIGIN_SINCE: u32 = 6;
 pub(crate) const OFFER_PLACEMENTS_SINCE: u32 = 8;
 pub(crate) const MOVE_LAYER_SINCE: u32 = 7;
-pub(crate) const SHELL_VERSION: u32 = 9;
+pub(crate) const SHELL_VERSION: u32 = 10;
 const ACT_FOR_APP_SINCE: u32 = 8;
 
 struct Toplevel {

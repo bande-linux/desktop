@@ -21,7 +21,7 @@ use crate::session::SessionRole;
 use crate::state::{ClientState, State, client_pid, is_mapped};
 
 pub(crate) const OPEN_TERMINAL_SINCE: u32 = 5;
-pub(crate) const SHELL_VERSION: u32 = 9;
+pub(crate) const SHELL_VERSION: u32 = 10;
 const INSERT_PATIENCE: Duration = Duration::from_secs(1);
 const QUICK_SETTINGS_NAMESPACE: &str = "quick-settings";
 const NOTIFICATIONS_NAMESPACE: &str = "notifications";

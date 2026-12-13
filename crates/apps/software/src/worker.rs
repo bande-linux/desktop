@@ -131,7 +131,7 @@ fn flatpak_progress(status: Status, percent: Option<u32>) -> Progress {
     }
 }
 
-fn failure(error: &Error) -> Option<Failure> {
+pub(crate) fn failure(error: &Error) -> Option<Failure> {
     tracing::warn!("PackageKit: {error}");
     let (problem, details) = match error {
         Error::Missing => (Problem::NoPackageKit, String::new()),
@@ -182,7 +182,7 @@ fn install(
     client.install(&[id], Mode::Apply, progress).map(drop)
 }
 
-fn plan_removal(client: &Client, package: &str) -> Result<(String, Vec<String>), Error> {
+pub(crate) fn plan_removal(client: &Client, package: &str) -> Result<(String, Vec<String>), Error> {
     let id = client
         .resolve_installed(package)?
         .into_iter()
@@ -201,27 +201,83 @@ fn plan_removal(client: &Client, package: &str) -> Result<(String, Vec<String>),
     Ok((id, also))
 }
 
-fn origin(data: &str) -> String {
+pub(crate) fn origin(data: &str) -> String {
     data.rsplit(':').next().unwrap_or(data).to_owned()
 }
 
-fn download(client: &Client, id: &str) -> Result<(u64, usize), Error> {
-    let simulated = client.install(&[id.to_owned()], Mode::Simulate, &|_| {})?;
-    let ids: Vec<String> = simulated
+const APT_GET: &str = "apt-get";
+const REMOVED_HEADING: &str = "The following packages will be REMOVED:";
+
+/// The Debian packages that no installed package needs anymore, as `apt-get autoremove`
+/// would remove them; `Err` says why they could not be listed.
+pub(crate) fn unused() -> Result<Vec<String>, String> {
+    let listed = match std::process::Command::new(APT_GET)
+        .env("LC_ALL", "C")
+        .arg("--simulate")
+        .arg("autoremove")
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => return Err(error.to_string()),
+    };
+    if !listed.status.success() {
+        return Err(String::from_utf8_lossy(&listed.stderr).into_owned());
+    }
+    let text = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let mut removed: Vec<String> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        match (inside, line.starts_with(REMOVED_HEADING)) {
+            (_, true) => inside = true,
+            (false, _) => {}
+            (true, _) if !line.starts_with(' ') => break,
+            (true, _) => {
+                let trimmed = line.trim();
+                removed.extend(trimmed.split_whitespace().filter_map(|name| {
+                    let name = name.trim_end_matches('*');
+                    let named = !name.is_empty()
+                        && name.chars().all(|character| {
+                            character.is_ascii_lowercase()
+                                || character.is_ascii_digit()
+                                || matches!(character, '+' | '-' | '.')
+                        });
+                    named.then(|| name.to_owned())
+                }));
+            }
+        }
+    }
+    removed.sort();
+    removed.dedup();
+    Ok(removed)
+}
+
+pub(crate) struct Pulled {
+    pub download: u64,
+    pub packages: Vec<Package>,
+    pub restart: bool,
+}
+
+pub(crate) fn pulled(client: &Client, ids: &[String]) -> Result<Pulled, Error> {
+    let simulated = client.install(ids, Mode::Simulate, &|_| {})?;
+    let packages: Vec<Package> = simulated
         .packages
-        .iter()
+        .into_iter()
         .filter(|package| matches!(package.info, Info::Installing | Info::Updating))
-        .map(|package| package.id.clone())
         .collect();
-    let size = client
-        .details(&ids)?
+    let all: Vec<String> = packages.iter().map(|package| package.id.clone()).collect();
+    let download = client
+        .details(&all)?
         .iter()
         .map(|details| details.download)
         .sum();
-    Ok((size, ids.len().saturating_sub(1)))
+    Ok(Pulled {
+        download,
+        packages,
+        restart: simulated.restart,
+    })
 }
 
-fn details(client: &Client, arch: &str, package: &str) -> Result<Facts, Error> {
+pub(crate) fn details(client: &Client, arch: &str, package: &str) -> Result<Facts, Error> {
     let found = client.resolve(&[package.to_owned()])?;
     let installed = found
         .iter()
@@ -241,7 +297,9 @@ fn details(client: &Client, arch: &str, package: &str) -> Result<Facts, Error> {
     let (size, download, extra) = match installed {
         Some(_) => (own, 0, 0),
         None => {
-            let (download, extra) = download(client, &chosen.id).unwrap_or_else(|error| {
+            let pulled = pulled(client, std::slice::from_ref(&chosen.id))
+                .map(|pulled| (pulled.download, pulled.packages.len().saturating_sub(1)));
+            let (download, extra) = pulled.unwrap_or_else(|error| {
                 tracing::debug!("cannot work out the download of {package}: {error}");
                 (details.map(|details| details.download).unwrap_or(0), 0)
             });
@@ -324,12 +382,13 @@ fn transact(
                         flatpak_progress(Status::Removing, percent),
                     ));
                 };
-                let removed = flatpak::uninstall(&reference, &progress, flatpaks).map(|()| {
-                    if let Err(error) = flatpak::uninstall_unused() {
-                        tracing::warn!("cannot remove the unused runtimes: {error}");
-                    }
-                    Message::Removed(key.clone())
-                });
+                let removed =
+                    flatpak::uninstall(&reference, false, &progress, flatpaks).map(|()| {
+                        if let Err(error) = flatpak::uninstall_unused() {
+                            tracing::warn!("cannot remove the unused runtimes: {error}");
+                        }
+                        Message::Removed(key.clone())
+                    });
                 flatpak_settled(key, removed)
             }
         };

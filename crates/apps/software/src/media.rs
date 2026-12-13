@@ -34,12 +34,15 @@ pub enum ShotError {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Catalogue {
+    pub apps: Vec<Component>,
+    pub installed: HashSet<String>,
+    pub flatpaks: HashMap<String, Installed>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Loaded {
-    Catalogue {
-        apps: Vec<Component>,
-        installed: HashSet<String>,
-        flatpaks: HashMap<String, Installed>,
-    },
+    Catalogue(Catalogue),
     Icons(Vec<(String, Option<Image>)>),
     Shot {
         url: String,
@@ -283,7 +286,7 @@ fn exported(path: &Path) -> bool {
         .any(|pair| pair[0].as_os_str() == "flatpak" && pair[1].as_os_str() == "exports")
 }
 
-fn catalogue() -> Loaded {
+pub fn catalogue() -> Catalogue {
     let remotes = flatpak::remotes().unwrap_or_else(|error| {
         if error != flatpak::Error::Missing {
             tracing::warn!("cannot list the Flatpak remotes: {error}");
@@ -347,7 +350,7 @@ fn catalogue() -> Loaded {
             apps.push(app);
         }
     }
-    Loaded::Catalogue {
+    Catalogue {
         apps,
         installed,
         flatpaks,
@@ -404,7 +407,7 @@ fn fingerprint() -> Option<SystemTime> {
 
 fn load_icons(requests: &Receiver<Request>, out: &Outbox<Message>) {
     let mut loaded = fingerprint();
-    if !out.send(Message::Loaded(catalogue())) {
+    if !out.send(Message::Loaded(Loaded::Catalogue(catalogue()))) {
         return;
     }
     let data_dirs = bande_xdg::data_dirs();
@@ -417,7 +420,7 @@ fn load_icons(requests: &Receiver<Request>, out: &Outbox<Message>) {
                     continue;
                 }
                 loaded = now;
-                catalogue()
+                Loaded::Catalogue(catalogue())
             }
         };
         if !out.send(Message::Loaded(reply)) {

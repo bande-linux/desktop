@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod intents;
 mod media;
 mod online;
 mod view;

@@ -839,6 +839,11 @@ impl SettingsView {
                 );
                 (title, detail, Some(boxed(controls) as Box<dyn Widget>))
             }
+            phase::CONNECTING => {
+                let title = tr!("Connecting to {disk}…", disk = status.disk_name.clone());
+                let spinner = boxed(Spinner::new(&title));
+                (title, Some(last), Some(spinner))
+            }
             phase::TIDYING => (tr!("Removing old versions"), Some(last), None),
             phase::VERIFYING => (tr!("Checking the backups"), Some(last), None),
             phase::PAUSED => {

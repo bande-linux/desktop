@@ -10,6 +10,15 @@ msgstr ""
 msgid "Backup"
 msgstr "Säkerhetskopia"
 
+msgid "Version"
+msgstr "Version"
+
+msgid "Find Versions"
+msgstr "Hitta versioner"
+
+msgid "Restore from Backup"
+msgstr "Återställ från säkerhetskopia"
+
 msgid "Get Backup"
 msgstr "Hämta säkerhetskopia"
 
@@ -21,6 +30,12 @@ msgstr "säkerhetskopiera nu"
 
 msgid "Stop Backup"
 msgstr "Stoppa säkerhetskopiering"
+
+msgid "This file’s name cannot be looked up in the backup"
+msgstr "Filens namn kan inte slås upp i säkerhetskopian"
+
+msgid "The backup does not hold this version"
+msgstr "Säkerhetskopian innehåller inte den här versionen"
 
 msgid "Backups are not installed"
 msgstr "Säkerhetskopiering är inte installerad"
@@ -42,3 +57,17 @@ msgstr "Säkerhetskopiera till {disk} nu"
 
 msgid "Stop the running backup to {disk}"
 msgstr "Stoppa den pågående säkerhetskopieringen till {disk}"
+
+msgid "There is no such folder"
+msgstr "Mappen finns inte"
+
+msgid "Folder"
+msgstr "Mapp"
+
+msgid "File"
+msgstr "Fil"
+
+msgid "Restore a file from the backup"
+msgid_plural "Restore {count} files from the backup"
+msgstr[0] "Återställ en fil från säkerhetskopian"
+msgstr[1] "Återställ {count} filer från säkerhetskopian"

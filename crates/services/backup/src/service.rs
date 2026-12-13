@@ -12,21 +12,25 @@ use zbus::blocking::Connection;
 use zbus::blocking::connection::Builder;
 use zbus::blocking::fdo::DBusProxy;
 use zbus::message::Header;
-use zbus::zvariant::Value;
+use zbus::zvariant::{OwnedFd, Value};
 use zbus::{fdo, interface};
 
-use crate::client::{BUS_NAME, DiskChoice, OBJECT_PATH, Status, setup_error};
+use crate::client::{
+    BUS_NAME, DiskChoice, HOUR, MOST_PATHS, OBJECT_PATH, Status, Version, setup_error,
+};
 use crate::disk::{self, NetworkPlace};
-use crate::restic::StopReason;
+use crate::restic::{StopReason, Stopper};
 use crate::store::Destination;
-use crate::worker::{Command, Shared, Worker, stop_when_unplugged};
+use crate::versions;
+use crate::worker::{Command, Reading, Shared, Worker, stop_when_unplugged};
 
-pub const HOUR: u64 = 3600;
 pub const DAY: u64 = 24 * HOUR;
 const CONFIGURE: &str = "org.bande.backup.configure";
 const CONTROL: &str = "org.bande.backup.control";
 const ALLOW_INTERACTION: u32 = 1;
-const RELEASE_LIMIT: Duration = Duration::from_secs(40);
+const STOP_WAIT: Duration = Duration::from_secs(20);
+const LIST_LIMIT: Duration = Duration::from_secs(60);
+const RESTORE_LIMIT: Duration = Duration::from_secs(600);
 const MEDIA_ROOTS: [&str; 5] = [
     "/run/media",
     "/media",
@@ -120,6 +124,24 @@ fn sender_of(header: &Header<'_>) -> fdo::Result<String> {
         .ok_or_else(|| fdo::Error::AccessDenied("no sender".to_owned()))
 }
 
+async fn caller_uid(connection: &zbus::Connection, header: &Header<'_>) -> fdo::Result<u32> {
+    let sender = header
+        .sender()
+        .ok_or_else(|| fdo::Error::AccessDenied("no sender".to_owned()))?;
+    zbus::fdo::DBusProxy::new(connection)
+        .await?
+        .get_connection_unix_user(sender.clone().into())
+        .await
+}
+
+fn unread(error: &std::io::Error) -> fdo::Error {
+    tracing::warn!("cannot read the backups: {error}");
+    match error.kind() {
+        std::io::ErrorKind::NotConnected => fdo::Error::FileNotFound(error.to_string()),
+        _ => fdo::Error::Failed(error.to_string()),
+    }
+}
+
 struct Service {
     shared: Arc<Shared>,
     commands: Sender<Command>,
@@ -130,6 +152,33 @@ impl Service {
         self.commands
             .send(command)
             .map_err(|_| fdo::Error::Failed("the backup service is stopping".to_owned()))
+    }
+
+    async fn read<T: Send + 'static>(
+        &self,
+        limit: Duration,
+        work: impl FnOnce(&crate::restic::Repository, &Stopper, &str) -> std::io::Result<T>
+        + Send
+        + 'static,
+    ) -> fdo::Result<T> {
+        let stopper = Stopper::default();
+        let held = stopper.clone();
+        let (answer, answered) = mpsc::channel();
+        let reading: Reading = Box::new(move |opened| {
+            let read = opened.and_then(|(repository, host)| work(&repository, &held, &host));
+            let _ = answer.send(read);
+        });
+        self.send(Command::Read(reading))?;
+        let waited = blocking::unblock(move || answered.recv_timeout(limit)).await;
+        match waited {
+            Ok(read) => read.map_err(|error| unread(&error)),
+            Err(_) => {
+                stopper.stop(StopReason::ReadingAbandoned);
+                Err(fdo::Error::Failed(
+                    "the backups did not answer in time".to_owned(),
+                ))
+            }
+        }
     }
 }
 
@@ -256,17 +305,66 @@ impl Service {
         self.send(Command::SetExcluded(folders))
     }
 
-    async fn release(
+    async fn stop(
         &self,
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         authorize(connection, &header, CONTROL).await?;
         let (done, finished) = mpsc::channel();
-        self.send(Command::Release(done))?;
-        blocking::unblock(move || finished.recv_timeout(RELEASE_LIMIT))
+        self.send(Command::Stop(done))?;
+        if blocking::unblock(move || finished.recv_timeout(STOP_WAIT))
             .await
-            .map_err(|_| fdo::Error::Failed("the backup is still stopping".to_owned()))
+            .is_err()
+        {
+            tracing::info!("the backup is still stopping");
+        }
+        Ok(())
+    }
+
+    async fn versions(
+        &self,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        paths: Vec<String>,
+    ) -> fdo::Result<Vec<Version>> {
+        authorize(connection, &header, CONTROL).await?;
+        let caller = caller_uid(connection, &header).await?;
+        if paths.len() > MOST_PATHS || !paths.iter().all(|path| versions::is_plain_path(path)) {
+            return Err(fdo::Error::InvalidArgs("not plain paths".to_owned()));
+        }
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.read(LIST_LIMIT, move |repository, stopper, host| {
+            versions::list(repository, stopper, host, &paths, caller)
+        })
+        .await
+    }
+
+    async fn restore(
+        &self,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        path: String,
+        snapshot: String,
+        into: OwnedFd,
+    ) -> fdo::Result<()> {
+        authorize(connection, &header, CONTROL).await?;
+        let caller = caller_uid(connection, &header).await?;
+        let into = std::os::fd::OwnedFd::from(into);
+        if !versions::is_plain_path(&path)
+            || !versions::is_snapshot_id(&snapshot)
+            || !versions::is_pipe_to_write(&into)
+        {
+            return Err(fdo::Error::InvalidArgs(
+                "a plain path, a backup and a pipe to write to".to_owned(),
+            ));
+        }
+        self.read(RESTORE_LIMIT, move |repository, stopper, host| {
+            versions::restore(repository, stopper, host, &path, &snapshot, caller, into)
+        })
+        .await
     }
 
     async fn stop_using(

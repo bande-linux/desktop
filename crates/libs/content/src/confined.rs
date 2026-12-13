@@ -529,11 +529,14 @@ fn serve_edit() -> ExitCode {
         Err(refused) => (EditReply::Refused(refused), Vec::new()),
     };
     let total: u64 = sources.iter().map(|source| source.len() as u64).sum();
-    if total + EDIT_GROWTH < payload.len() as u64 {
+    let mut line = Vec::new();
+    if protocol::write(&mut line, &reply, &[]).is_err()
+        || total + EDIT_GROWTH < line.len() as u64 + payload.len() as u64
+    {
         return ExitCode::FAILURE;
     }
     let mut out = io::stdout().lock();
-    if protocol::write(&mut out, &reply, &[]).is_err()
+    if io::Write::write_all(&mut out, &line).is_err()
         || io::Write::write_all(&mut out, &payload).is_err()
     {
         return ExitCode::FAILURE;

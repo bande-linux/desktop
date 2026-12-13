@@ -1516,7 +1516,9 @@ fn fill(
 ) -> Result<(), Refused> {
     let fields = terminal_fields(pdf.xref(), catalog);
     let look = Look {
-        form: catalog.get::<Dict<'_>>("AcroForm").unwrap_or_else(Dict::empty),
+        form: catalog
+            .get::<Dict<'_>>("AcroForm")
+            .unwrap_or_else(Dict::empty),
     };
     for (name, value) in values {
         let found = fields

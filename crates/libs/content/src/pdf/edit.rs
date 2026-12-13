@@ -18,7 +18,6 @@ const INHERITED: [&[u8]; 3] = [b"Resources", b"MediaBox", b"CropBox"];
 const MAX_TREE_DEPTH: usize = 32;
 const MAX_FIELDS: usize = 10_000;
 const MAX_NESTING: usize = 64;
-const TAIL: usize = 4096;
 const DEFAULT_FONT_SIZE: f32 = 12.0;
 const LEADING: f32 = 1.15;
 const PADDING: f32 = 2.0;
@@ -712,13 +711,16 @@ impl Writer {
     }
 }
 
-struct Numbers(Cell<i32>);
+struct Numbers(Cell<i64>);
 
 impl Numbers {
-    fn next(&self) -> ObjRef {
+    /// The next object number, until PDF object numbers run out.
+    fn next(&self) -> Option<ObjRef> {
         let number = self.0.get();
         self.0.set(number + 1);
-        ObjRef::new(number, 0)
+        i32::try_from(number)
+            .ok()
+            .map(|number| ObjRef::new(number, 0))
     }
 }
 
@@ -772,11 +774,10 @@ impl Refs for Copier<'_, '_> {
             .xref
             .get::<Object<'_>>(reference.into())
             .filter(|object| !is_structure(object))
-            .map(|_| {
-                let new = self.numbers.next();
-                self.queue.push((reference, new));
-                new
-            });
+            .and_then(|_| self.numbers.next());
+        if let Some(new) = mapped {
+            self.queue.push((reference, new));
+        }
         self.mapped.insert(reference, mapped);
         mapped
     }
@@ -973,7 +974,7 @@ fn copy_pages(
             page: placement.page,
         })?;
         let original = page_reference(page)?;
-        let target = numbers.next();
+        let target = numbers.next().ok_or(Refused::Damaged)?;
         let first = seen.insert((placement.source, original));
         if first {
             copiers[placement.source].pages.insert(original, target);
@@ -1024,11 +1025,9 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn tail(bytes: &[u8]) -> Option<Tail<'_>> {
-    let from = bytes.len().saturating_sub(TAIL);
-    let at = bytes[from..]
+    let at = bytes
         .windows(b"startxref".len())
-        .rposition(|window| window == b"startxref")?
-        + from;
+        .rposition(|window| window == b"startxref")?;
     let mut reader = Reader::new(bytes.get(at + b"startxref".len()..)?);
     reader.skip_white_spaces_and_comments();
     let start = usize::try_from(reader.read_without_context::<i64>()?).ok()?;
@@ -1091,7 +1090,7 @@ fn update(
     if !matches!(writer.bytes.last(), Some(b'\n' | b'\r')) {
         writer.bytes.push(b'\n');
     }
-    let numbers = Numbers(Cell::new(first_free(pdf.xref(), size)));
+    let numbers = Numbers(Cell::new(i64::from(first_free(pdf.xref(), size))));
     let mut rewrites: HashMap<ObjRef, Rewrite> = HashMap::new();
     let mut breaks_signature = false;
     let mut placed_count = count;
@@ -1136,7 +1135,7 @@ fn update(
     trailer.insert(b"Prev".to_vec(), Some(tail.start.to_string().into_bytes()));
     match tail.stream {
         true => {
-            let own = numbers.next();
+            let own = numbers.next().ok_or(Refused::Damaged)?;
             trailer.insert(
                 b"Size".to_vec(),
                 Some(numbers.0.get().to_string().into_bytes()),
@@ -1220,7 +1219,7 @@ fn place_pages(
                 kids.push(Some(reference));
             }
             false => {
-                let target = numbers.next();
+                let target = numbers.next().ok_or(Refused::Damaged)?;
                 let mut body = Vec::new();
                 put_dict(&mut body, page.raw(), &rewrite, &mut Same, 0);
                 writer.object(target, &body);
@@ -1343,16 +1342,19 @@ impl<'a> Look<'a> {
         };
         tokens[at - 1] = format!("{size}");
         let leading = size * LEADING;
+        let top = match single {
+            true => (height - size) / 2.0 + 0.22 * size,
+            false => height - PADDING - size,
+        };
+        if !(width.is_finite() && height.is_finite() && leading.is_finite() && top.is_finite()) {
+            return None;
+        }
         let mut content = format!(
             "/Tx BMC\nq\n{PADDING} {PADDING} {} {} re W n\n",
             (width - 2.0 * PADDING).max(0.0),
             (height - 2.0 * PADDING).max(0.0)
         )
         .into_bytes();
-        let top = match single {
-            true => (height - size) / 2.0 + 0.22 * size,
-            false => height - PADDING - size,
-        };
         if let Some(selected) = selected {
             let y = top - selected as f32 * leading - 0.25 * size;
             content.extend_from_slice(
@@ -1446,7 +1448,7 @@ fn fill(
                 let (dict, content) = look
                     .appearance(found, widget, &lines, selected)
                     .ok_or_else(|| Refused::Font(name.clone()))?;
-                let stream = numbers.next();
+                let stream = numbers.next().ok_or(Refused::Damaged)?;
                 writer.stream(stream, &dict, &content);
                 set(
                     reference,

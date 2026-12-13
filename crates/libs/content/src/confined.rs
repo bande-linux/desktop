@@ -575,19 +575,21 @@ pub fn edit_confined(
             EDIT_TIME,
         )
     });
-    let out = out.map_err(worker)?;
+    let mut out = out.map_err(worker)?;
     let mut input = out.as_slice();
     let reply: EditReply = protocol::read(&mut input)
         .ok()
         .flatten()
         .ok_or(worker(WorkerFailure::Failed))?;
+    let read = out.len() - input.len();
+    out.drain(..read);
     match reply {
         EditReply::Refused(refused) => Err(EditFailure::Refused(refused)),
         EditReply::Edited {
             pages,
             breaks_signature,
         } => Ok(Edited {
-            bytes: input.to_vec(),
+            bytes: out,
             pages,
             breaks_signature,
         }),

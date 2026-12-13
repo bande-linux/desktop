@@ -819,6 +819,11 @@ impl Program for Viewer {
                     PagesTo::Extract(at) => PageEdit::Extract { at, to: path },
                 });
                 shown.request_redraw();
+            } else {
+                tracing::debug!(
+                    "not changing pages: the window shows {} no longer or is busy",
+                    document.display()
+                );
             }
             self.serve(cx, window);
         }

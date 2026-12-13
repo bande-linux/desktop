@@ -162,7 +162,7 @@ pub struct FileView {
     window_buttons: WindowButtons,
     requests: Vec<Request>,
     drop: FileDrop,
-    wanted: Option<(Option<usize>, Option<String>)>,
+    wanted: Option<(PathBuf, Option<usize>, Option<String>)>,
     page_edits: Option<Inbox<PagesEdited>>,
     editing_pages: bool,
     earlier_pages: Vec<(PathBuf, Vec<u8>)>,
@@ -655,7 +655,9 @@ impl FileView {
         self.shown_page = 0;
         let label = self.path().map(file_name).unwrap_or_default();
         self.with_canvas(|canvas| canvas.clear(&label));
-        if let Some((page, text)) = self.wanted.take() {
+        if let Some((path, page, text)) = self.wanted.take()
+            && self.path().is_some_and(|open| open == path.as_path())
+        {
             self.show_at(page, text);
         }
         self.requests.push(Request::Changed);
@@ -665,7 +667,10 @@ impl FileView {
     pub fn reveal(&mut self, page: Option<usize>, text: Option<String>) {
         match self.session.as_ref().map(Session::phase) {
             Some(Phase::Open) => self.show_at(page, text),
-            _ => self.wanted = Some((page, text)),
+            _ => {
+                let path = self.path().map(Path::to_path_buf);
+                self.wanted = path.map(|path| (path, page, text));
+            }
         }
     }
 
@@ -805,7 +810,7 @@ impl FileView {
                         }
                     }
                     if Some(edited.path.as_path()) == self.path() {
-                        self.wanted = Some((Some(edited.page), None));
+                        self.wanted = Some((edited.path.clone(), Some(edited.page), None));
                         self.load_current();
                     }
                     self.requests.push(Request::Rewrote(edited.path));
@@ -826,8 +831,11 @@ impl FileView {
 
     /// Opens the shown file again after it was changed, at the same page.
     pub fn reload(&mut self) {
+        let Some(path) = self.path().map(Path::to_path_buf) else {
+            return;
+        };
         let page = self.pdf_view().map(PdfView::current_page);
-        self.wanted = Some((page, None));
+        self.wanted = Some((path, page, None));
         self.load_current();
     }
 

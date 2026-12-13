@@ -111,7 +111,11 @@ idle for an hour. There is no token on disk and no TCP port.
 
 `bande-mcp` is a stateless adapter between an agent's standard input and output and the broker's
 socket. It has no authority, no state and no network. It speaks the current stateless protocol
-(2026-07-28) and answers clients that still initialise (2025-11-25, 2025-06-18). It finds the socket
+(2026-07-28), in which every request stands alone and carries `_meta` with the protocol version and
+what the client can do, and it answers clients that still initialise (2025-11-25, 2025-06-18).
+`server/discover` tells the protocol versions it speaks and what it can do: the tools, and the
+tasks extension (`io.modelcontextprotocol.tasks`) for a client that says it has it, so a client can
+follow a call without spending a model call on `job`. It finds the socket
 from the user id, not from the environment, because clients pass almost none of it. Outside the
 sandbox it first has the bus at `/run/user/<uid>/bus` start `org.bande.Agents`, which listens before
 it takes its name. A client may start it once, or once per call: jobs, cursors and sets belong to
@@ -155,7 +159,10 @@ list overflows them. So the most useful intents are also tools of their own:
 Their parameters: `find` {type, text, within, filters, count, cursor}; `get` {references,
 properties, intent, arguments, pictures}; `intents` {words, domain, id}; `run` and `ask` {intent,
 arguments, again}, `ask` also {receipt}; `job` {job}; `undo` {receipt, job}. The socket carries one
-JSON object a line, `{id, tool, arguments}` and `{id, answer}` or `{id, error}`: in the sandbox it
+JSON object a line, `{id, tool, arguments}` — with `progress` when the client gave a progress
+token — and `{id, answer}` or `{id, error}`; while an answer is waited for the broker sends
+`{id, progress: {done, total}}` lines, and a `{"stop": id}` line ends the request's job. In the
+sandbox it
 is mounted at `/run/bande-agent`, outside it is `/run/user/<uid>/bande/agents` and the first line
 names the agent, `{"agent": "<name>"}`, with `"remote": true` over SSH or a tunnel; the answer is
 the same object, or an error and the end of the connection. `intents` without arguments gives the
@@ -170,7 +177,8 @@ and `today` and `tomorrow`. Only `find` (`filters`), `get`, `run` and `ask` (`ar
 open object, and take it as a JSON string too. Descriptions say when to use the tool, when not, and
 give one example, the important words first.
 
-An answer is one block of compact JSON text, with no second copy as structured content: `now`,
+An answer is one block of compact JSON text, the same object again as structured content, and an
+output schema on each generic tool that says what its answers hold: `now`,
 `zone`, `language`, then the result. It is at most 16,000 characters; content is cut at a boundary
 with `more` and where to continue. Foreign text is in `foreign` with its source, never in an error
 or a description. A picture is image content of at most 1,024 pixels, only when `get` asks for it,
@@ -184,9 +192,15 @@ malformed requests.
 
 ### Waiting
 
-A call answers within 15 seconds with a result, or `running` or `waiting`, a `job`, and the sentence
-to tell the person. Progress is sent when asked for, and a client that declares the tasks extension
-gets a task backed by the same job. A cancelled request stops the wait, not the job. An approval
+A call answers within 15 seconds with a result, or `running` or `waiting`, a `job`, how far it
+has come, and the sentence to
+tell the person. A client that asks for progress on a call is told, as notifications, how far
+the job has come while it waits. A client that declares the tasks extension gets a task backed by
+the same job: `tasks/get` waits as `job` does and gives the task's state, how far it has come and,
+at its end, its outcome, and `tasks/list` names all of the agent's jobs of the last hour, live and
+ended. A cancelled request stops the job it started, so what was still being done ends and keeps
+its undo; it never touches another agent's job, and a cancelled wait on someone else's call does
+not stop that call. `undo` with a `job` stops it the same way, and answers with how it ended. An approval
 outlives the call and the client; its outcome is kept for an hour. The broker stores a call's key
 before Perform, so after its own or an owner's end a repeat returns `interrupted` with references to
 look at, and acts only with `again`. An identical call, whichever tool it came through, with any

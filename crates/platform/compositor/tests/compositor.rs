@@ -1603,16 +1603,14 @@ fn a_client_side_window_with_a_shadow_margin_resizes_from_the_corner_it_shows() 
     let mut app = TestClient::connect(&mut server);
     app.use_seat(&mut server);
     let bytes = RED.repeat(360 * 240);
-    app.show_window(
-        &mut server,
-        &ShmImage {
-            width: 360,
-            height: 240,
-            stride: 1440,
-            format: Format::Xrgb8888,
-            bytes: &bytes,
-        },
-    );
+    let image = ShmImage {
+        width: 360,
+        height: 240,
+        stride: 1440,
+        format: Format::Xrgb8888,
+        bytes: &bytes,
+    };
+    app.show_window(&mut server, &image);
     app.set_app_id(&mut server, 0, "org.example.Shadowed");
     app.set_window_geometry(&mut server, 0, 20, 20, 320, 200);
     roundtrip(&mut server, &mut [&mut app]);
@@ -1636,49 +1634,38 @@ fn a_client_side_window_with_a_shadow_margin_resizes_from_the_corner_it_shows() 
         server.press_button(BTN_LEFT, false, 20);
         roundtrip(server, &mut [app]);
         let offered = app.configured_size();
-        let resized = offered != was && offered != (0, 0);
-        if resized {
+        if offered != was && offered != (0, 0) {
             app.fill_configured_size(server, 0);
             roundtrip(server, &mut [app]);
         }
-        (resized, app.buttons().len() > presses)
+        (offered, app.buttons().len() > presses)
     };
     let reset = |server: &mut Compositor, app: &mut TestClient| {
-        let bytes = RED.repeat(360 * 240);
-        app.commit_buffer(
-            0,
-            &ShmImage {
-                width: 360,
-                height: 240,
-                stride: 1440,
-                format: Format::Xrgb8888,
-                bytes: &bytes,
-            },
-            (0, 0, 360, 240),
-        );
+        app.commit_buffer(0, &image, (0, 0, 360, 240));
         app.set_window_geometry(server, 0, 20, 20, 320, 200);
     };
 
     let from = corner(&server);
-    let (resized, reached) = grab(&mut server, &mut app, (from.0 - 10.0, from.1 - 10.0));
+    let (offered, reached) = grab(&mut server, &mut app, (from.0 - 10.0, from.1 - 10.0));
     assert!(
-        resized && !reached,
-        "the clipped corner never resized the window"
+        offered == (360, 230) && !reached,
+        "the clipped corner never resized the window from the corner"
     );
     reset(&mut server, &mut app);
 
     let from = side(&server);
-    let (resized, reached) = grab(&mut server, &mut app, (from.0 - 4.0, from.1));
+    let (offered, reached) = grab(&mut server, &mut app, (from.0 - 4.0, from.1));
     assert!(
-        resized && !reached,
-        "the clipped edge never resized the window"
+        offered == (360, 200) && !reached,
+        "the clipped edge never resized the window sideways"
     );
     reset(&mut server, &mut app);
 
     let from = side(&server);
-    let (resized, reached) = grab(&mut server, &mut app, (from.0 - 12.0, from.1));
+    let was = app.configured_size();
+    let (offered, reached) = grab(&mut server, &mut app, (from.0 - 12.0, from.1));
     assert!(
-        !resized && !reached,
-        "a press past the resize band, into the clipped shadow, resized or reached the app"
+        (offered == was || offered == (0, 0)) && !reached,
+        "a press past the resize band, into the clipped shadow, resized ({offered:?} from {was:?}) or reached the app"
     );
 }

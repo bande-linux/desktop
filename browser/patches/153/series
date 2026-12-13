@@ -38,3 +38,4 @@ bande/download-alerts.patch
 bande/keep-running.patch
 bande/home-settings.patch
 bande/private-page-engine.patch
+bande/atspi-name.patch

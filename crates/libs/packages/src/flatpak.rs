@@ -430,14 +430,8 @@ fn runtime_reference(reference: &str) -> String {
     }
 }
 
-/// The runtimes that nothing installed uses anymore, as `flatpak uninstall --unused` would remove
-/// them.
-pub fn unused() -> Result<Vec<Installed>, Error> {
-    let listed = output(
-        "list",
-        &["--unused", "--columns=application,version,origin,ref"],
-    )?;
-    Ok(columns(&listed)
+fn runtimes(listed: String) -> Vec<Installed> {
+    columns(&listed)
         .filter_map(|row| match row.as_slice() {
             [id, version, origin, reference, ..] => Some(Installed {
                 id: (*id).to_owned(),
@@ -447,7 +441,24 @@ pub fn unused() -> Result<Vec<Installed>, Error> {
             }),
             _ => None,
         })
-        .collect())
+        .collect()
+}
+
+/// The runtimes that nothing installed uses anymore, as `flatpak uninstall --unused` would remove
+/// them.
+pub fn unused() -> Result<Vec<Installed>, Error> {
+    Ok(runtimes(output(
+        "list",
+        &["--unused", "--columns=application,version,origin,ref"],
+    )?))
+}
+
+/// The runtimes that are installed.
+pub fn installed_runtimes() -> Result<Vec<Installed>, Error> {
+    Ok(runtimes(output(
+        "list",
+        &["--runtime", "--columns=application,version,origin,ref"],
+    )?))
 }
 
 pub fn uninstall_unused() -> Result<(), Error> {

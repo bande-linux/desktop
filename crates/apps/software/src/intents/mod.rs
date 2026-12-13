@@ -241,14 +241,17 @@ fn app_of<'a>(catalogue: &'a Catalogue, key: &Key) -> Option<&'a Component> {
 }
 
 fn installed_flatpaks() -> Result<HashSet<String>, Refusal> {
-    match flatpak::installed() {
-        Ok(installed) => Ok(installed
-            .into_iter()
-            .map(|installed| installed.reference)
-            .collect()),
-        Err(flatpak::Error::Missing) => Ok(HashSet::new()),
-        Err(error) => Err(flatpak_refused(error)),
+    let mut references = HashSet::new();
+    for installed in [flatpak::installed(), flatpak::installed_runtimes()] {
+        match installed {
+            Ok(installed) => {
+                references.extend(installed.into_iter().map(|installed| installed.reference));
+            }
+            Err(flatpak::Error::Missing) => {}
+            Err(error) => return Err(flatpak_refused(error)),
+        }
     }
+    Ok(references)
 }
 
 fn flatpak_id(reference: &str) -> &str {

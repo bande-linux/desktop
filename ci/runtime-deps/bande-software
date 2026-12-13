@@ -3,3 +3,4 @@
 /usr/share/swcatalog appstream optional
 dpkg-query dpkg required
 /usr/bin/bande-software bande-software depends
+apt-get apt optional

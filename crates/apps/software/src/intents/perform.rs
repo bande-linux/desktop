@@ -760,9 +760,6 @@ fn sweep(plans: &Sweeping, owner: &Packages, client: &Client, job: &Job) -> Resu
             job.failed(swept.reference.as_str(), refusal);
             continue;
         }
-        if let Err(error) = flatpak::uninstall_unused() {
-            tracing::warn!("cannot remove the unused runtimes of {reference}: {error}");
-        }
         job.advance(1);
     }
     Ok(())
@@ -942,6 +939,9 @@ fn update_all(
         job.advance(flatpaks.len() as u64);
     }
     if !debs.is_empty() {
+        if job.cancelled() {
+            return Ok(());
+        }
         let named = joined(
             &debs
                 .iter()

@@ -165,9 +165,10 @@ impl Server {
             }
             let told = token.is_some();
             let token = token.clone();
-            connection.call_following(name, arguments, told, &move |done, total| match &token {
-                Some(token) => self.progress(token, done, total),
-                None => tracing::debug!("progress that was not asked for: {done}"),
+            connection.call_following(name, arguments, told, &move |done, total| {
+                if let Some(token) = &token {
+                    self.progress(token, done, total);
+                }
             })
         });
         if locked(&self.waiting).remove(&key).is_none() {

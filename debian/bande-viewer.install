@@ -3,3 +3,5 @@ crates/apps/viewer/data/org.bande.Viewer.desktop usr/share/applications/
 debian/build/metainfo/org.bande.Viewer.metainfo.xml usr/share/metainfo/
 crates/apps/viewer/data/org.bande.Viewer.svg usr/share/icons/hicolor/scalable/apps/
 debian/build/l10n/development/bande-viewer/* usr/share/bande/l10n/bande-viewer/
+crates/apps/viewer/data/org.bande.Viewer.service usr/share/dbus-1/services/
+debian/build/intents/bande-viewer/* usr/share/bande/intents/

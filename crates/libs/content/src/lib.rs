@@ -16,8 +16,8 @@ pub use bande_fs::Contents;
 use bande_fs::{Entry, can_extract, is_hidden};
 
 pub use confined::{
-    MISSING_DECODER_EXIT, Reading, WorkerFailure, decode_confined, read_document, read_photo,
-    run_worker, serve_worker,
+    EDIT_SOURCES, EDIT_TOTAL, EditFailure, MISSING_DECODER_EXIT, Reading, WorkerFailure,
+    decode_confined, edit_confined, read_document, read_photo, run_worker, serve_worker,
 };
 pub use decode::{
     Decoded, Failure, Frame, Kind, Level, MAX_FILE_BYTES, MAX_PIXELS, Pixels, decode, open,

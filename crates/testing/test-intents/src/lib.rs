@@ -123,7 +123,7 @@ impl Owned {
 
     /// The folder the program keeps its receipts in.
     pub fn receipts(&self) -> PathBuf {
-        self.state.path().join("bande/intents")
+        self.state.path().join("bande/intents").join(&self.name)
     }
 
     /// Where to find the owner.

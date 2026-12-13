@@ -490,4 +490,4 @@ msgid "No Disks"
 msgstr "Inga skivor"
 
 msgid "Connect a disk to see it here."
-msgstr "Anslut en skiva för att se den här."
+msgstr "Anslut en skiva, så visas den här."

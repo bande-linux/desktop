@@ -2473,7 +2473,6 @@ dependencies = [
  "bande-datetime",
  "bande-fs",
  "bande-l10n",
- "bande-watch",
  "data-encoding",
  "jiff",
  "libc",

@@ -12,7 +12,6 @@ mod pair;
 mod run;
 mod server;
 mod store;
-mod watch;
 
 pub use backend::{Backend, Capabilities, Condition, Meta};
 pub use brake::Brake;
@@ -20,6 +19,5 @@ pub use disk::{Disk, Listed, Staged};
 pub use folder::{Folder, FolderBackend, Refusal, refusal};
 pub use model::{Digest, Fault, Here, OWN, Result, Stamp, There, Version};
 pub use names::{label, left_out};
-pub use pair::{Answer, Held, Keep, Look, Pair, Preview, Report, Settings, State, Stop, new_id};
+pub use pair::{Answer, Held, Keep, Look, Pair, Report, Settings, State, Stop, new_id};
 pub use store::{Conflict, Event, Place, Store};
-pub use watch::Watch;

@@ -19,7 +19,6 @@ use rustix::time::{ClockId, clock_gettime};
 use crate::backend::{Backend, Capabilities, Condition, Meta};
 use crate::disk::{Disk, Listed, Staged};
 use crate::model::{Fault, Here, OWN, Result, SECOND, Stamp, There, Version, name, parent};
-use crate::watch::Watch;
 
 const ACCESS_LIST: &[u8] = b"system.posix_acl_access";
 const MANY: usize = 20;
@@ -308,7 +307,6 @@ fn flush_done(folder: &OwnedFd) -> Result<()> {
 pub struct Folder {
     path: PathBuf,
     trash: Trash,
-    watch: Option<Arc<Watch>>,
     tree: RefCell<Option<Arc<Tree>>>,
     exchanges: Cell<bool>,
 }
@@ -336,17 +334,9 @@ impl Folder {
         Self {
             path,
             trash,
-            watch: None,
             tree: RefCell::new(None),
             exchanges: Cell::new(true),
         }
-    }
-
-    /// Folders are watched before they are listed.
-    #[must_use]
-    pub fn watched(mut self, watch: Arc<Watch>) -> Self {
-        self.watch = Some(watch);
-        self
     }
 
     fn tree(&self) -> Result<Arc<Tree>> {
@@ -377,9 +367,6 @@ impl Disk for Folder {
     }
 
     fn list(&self, folder: &str) -> Result<Listed> {
-        if let Some(watch) = &self.watch {
-            watch.add(&self.path.join(folder));
-        }
         let tree = self.tree()?;
         let (items, unnameable) = tree.list(folder)?;
         let items = items

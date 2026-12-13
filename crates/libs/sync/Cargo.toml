@@ -11,7 +11,6 @@ repository.workspace = true
 bande-datetime.workspace = true
 bande-fs.workspace = true
 bande-l10n.workspace = true
-bande-watch.workspace = true
 data-encoding.workspace = true
 jiff.workspace = true
 libc.workspace = true

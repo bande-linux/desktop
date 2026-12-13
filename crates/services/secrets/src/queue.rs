@@ -18,12 +18,18 @@ async fn owner_program(bus: &DBusProxy<'_>) -> zbus::Result<PathBuf> {
     Ok(std::fs::read_link(format!("/proc/{pid}/exe"))?)
 }
 
+/// The program's own name, without the "(deleted)" the kernel adds to a program it replaced
+/// while it runs.
 fn program_name(program: &Path) -> String {
-    program
+    let name = program
         .file_name()
         .unwrap_or(program.as_os_str())
         .to_string_lossy()
-        .into_owned()
+        .into_owned();
+    match name.strip_suffix(" (deleted)") {
+        Some(kept) => kept.to_owned(),
+        None => name,
+    }
 }
 
 fn tell(connection: &Connection, program: Option<String>) {
@@ -163,18 +169,27 @@ pub async fn follow_sessions(
         serving = bande;
         if bande {
             tracing::info!("a Bande session started, so the keyring asks for {BUS_NAME} again");
-            let reply = connection
+            match connection
                 .request_name_with_flags(BUS_NAME, RequestNameFlags::ReplaceExisting.into())
-                .await?;
-            drop(std::mem::replace(
-                &mut waiting,
-                wait_in_queue(&connection, reply),
-            ));
+                .await
+            {
+                Ok(reply) => drop(std::mem::replace(
+                    &mut waiting,
+                    wait_in_queue(&connection, reply),
+                )),
+                Err(error) => {
+                    tracing::warn!("cannot ask for {BUS_NAME} again: {error}");
+                    serving = false;
+                }
+            }
         } else {
             tracing::info!("the last Bande session ended, so the keyring lets {BUS_NAME} go");
             drop(waiting.take());
             daemon.forget_login();
-            connection.release_name(BUS_NAME).await?;
+            if let Err(error) = connection.release_name(BUS_NAME).await {
+                tracing::warn!("cannot let {BUS_NAME} go: {error}");
+                serving = true;
+            }
         }
     }
     Ok(())

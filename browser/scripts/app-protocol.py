@@ -40,4 +40,8 @@ def check():
     return 1
 
 
-sys.exit(check() if sys.argv[1:] == ['--check'] else main())
+if sys.argv[1:] == ['--check']:
+    sys.exit(check())
+if sys.argv[1:]:
+    sys.exit(f'usage: {sys.argv[0]} [--check]')
+sys.exit(main())

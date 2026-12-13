@@ -165,6 +165,21 @@ impl Open {
         id.to_string()
     }
 
+    /// Remembers a request that a later line can stop. One without an id is never remembered:
+    /// none can be told apart to stop. A second request with the same id, while the first is
+    /// answered, is not remembered and not answered but refused.
+    fn begin(&self, id: &Json, request: &Arc<Request>) -> bool {
+        if id.is_null() {
+            return true;
+        }
+        let mut held = locked(&self.0);
+        if held.contains_key(&Self::key(id)) {
+            return false;
+        }
+        held.insert(Self::key(id), Arc::clone(request));
+        true
+    }
+
     /// Answers a request and stops remembering it.
     fn done(&self, id: &Json, answer: &Json, answering: &Answering) {
         locked(&self.0).remove(&Self::key(id));
@@ -318,7 +333,16 @@ fn serve(broker: &Arc<Broker>, stream: UnixStream, run: Option<Caller>) {
             .and_then(Json::as_bool)
             .unwrap_or(false);
         let request = Arc::new(Request::new(id.clone(), told, &answering.0));
-        locked(&open.0).insert(Open::key(&id), Arc::clone(&request));
+        if !open.begin(&id, &request) {
+            let refused = json!({ "id": id, "error": {
+                "error": "invalid_argument",
+                "message": tr!("A request with this id is already being answered"),
+            } });
+            if !answering.says(&refused) {
+                tracing::debug!("a connection had gone before its answer was written");
+            }
+            continue;
+        }
         let answerer = {
             let (broker, caller, open, answering, id) = (
                 Arc::clone(broker),
@@ -348,4 +372,42 @@ fn serve(broker: &Arc<Broker>, stream: UnixStream, run: Option<Caller>) {
         }
     }
     broker.unlink(link);
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn remember(open: &Open, id: Json) -> bool {
+        let (ours, _) = UnixStream::pair().unwrap();
+        let request = Arc::new(Request::new(id.clone(), false, &Arc::new(Mutex::new(ours))));
+        open.begin(&id, &request)
+    }
+
+    #[test]
+    fn a_second_request_with_the_same_id_is_not_remembered() {
+        let open = Open::default();
+        let id = Json::from(1);
+        assert!(remember(&open, id.clone()));
+        assert!(
+            !remember(&open, id.clone()),
+            "the first request is still being answered"
+        );
+        let (ours, _) = UnixStream::pair().unwrap();
+        let answering = Answering(Arc::new(Mutex::new(ours)));
+        open.done(&id, &json!({ "id": 1 }), &answering);
+        assert!(remember(&open, id.clone()), "the id is free once answered");
+        assert!(
+            remember(&open, Json::Null),
+            "a request without an id is never remembered"
+        );
+        assert!(
+            remember(&open, Json::Null),
+            "and cannot crowd another out, for none can be stopped by name"
+        );
+    }
 }

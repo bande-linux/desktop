@@ -161,8 +161,8 @@ properties, intent, arguments, pictures}; `intents` {words, domain, id}; `run` a
 arguments, again}, `ask` also {receipt}; `job` {job}; `undo` {receipt, job}. The socket carries one
 JSON object a line, `{id, tool, arguments}` — with `progress` when the client gave a progress
 token — and `{id, answer}` or `{id, error}`; while an answer is waited for the broker sends
-`{id, progress: {done, total}}` lines, and a `{"stop": id}` line ends the request's job. In the
-sandbox it
+`{id, progress: {done, total}}` lines, and a `{"stop": id}` line ends the request's job. A second
+request with the same id, before the first is answered, is refused. In the sandbox it
 is mounted at `/run/bande-agent`, outside it is `/run/user/<uid>/bande/agents` and the first line
 names the agent, `{"agent": "<name>"}`, with `"remote": true` over SSH or a tunnel; the answer is
 the same object, or an error and the end of the connection. `intents` without arguments gives the

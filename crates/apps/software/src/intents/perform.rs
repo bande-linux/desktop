@@ -602,12 +602,6 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
             job.failed(frozen.reference.as_str(), refusal);
             continue;
         }
-        if let Err(error) = flatpak::uninstall_unused() {
-            tracing::warn!(
-                "cannot remove the unused runtimes of {}: {error}",
-                flatpak_id(&frozen.id)
-            );
-        }
         job.advance(1);
     }
     Ok(())
@@ -623,6 +617,7 @@ struct Swept {
 /// What removing unused packages froze.
 pub struct Sweeping {
     swept: Vec<Swept>,
+    also: Vec<String>,
 }
 
 impl Perform<Packages> for RemoveUnused {
@@ -662,6 +657,7 @@ impl Perform<Packages> for RemoveUnused {
                 Key::Flatpak { .. } => None,
             })
             .collect();
+        let mut also = Vec::new();
         if !debs.is_empty() {
             let found = queries.resolve(&debs).map_err(unanswered)?;
             let mut ids = Vec::new();
@@ -683,7 +679,7 @@ impl Perform<Packages> for RemoveUnused {
             let simulated = queries
                 .remove_with_unneeded(&ids, Mode::Simulate, &|_| {})
                 .map_err(|error| refused(&error, Task::Remove, &joined(&debs)))?;
-            let mut also: Vec<String> = simulated
+            also = simulated
                 .packages
                 .iter()
                 .filter(|package| package.info == Info::Removing && !debs.contains(&package.name))
@@ -709,7 +705,7 @@ impl Perform<Packages> for RemoveUnused {
             ),
             rows,
             references: swept.iter().map(|swept| swept.reference.clone()).collect(),
-            prepared: Sweeping { swept },
+            prepared: Sweeping { swept, also },
         })
     }
 
@@ -739,15 +735,31 @@ fn sweep(plans: &Sweeping, owner: &Packages, client: &Client, job: &Job) -> Resu
         .collect();
     if !debs.is_empty() {
         let ids: Vec<String> = debs.iter().map(|swept| swept.id.clone()).collect();
-        let named = joined(
-            &debs
-                .iter()
-                .filter_map(|swept| match &swept.key {
-                    Key::Deb(name) => Some(name.clone()),
-                    Key::Flatpak { .. } => None,
-                })
-                .collect::<Vec<_>>(),
-        );
+        let chosen: Vec<String> = debs
+            .iter()
+            .filter_map(|swept| match &swept.key {
+                Key::Deb(name) => Some(name.clone()),
+                Key::Flatpak { .. } => None,
+            })
+            .collect();
+        let named = joined(&chosen);
+        let simulated = client
+            .remove_with_unneeded(&ids, Mode::Simulate, &|_| {})
+            .map_err(|error| refused(&error, Task::Remove, &named))?;
+        let mut also: Vec<String> = simulated
+            .packages
+            .iter()
+            .filter(|package| package.info == Info::Removing && !chosen.contains(&package.name))
+            .map(|package| package.name.clone())
+            .collect();
+        also.sort();
+        also.dedup();
+        if also != plans.also {
+            return Err(changed_since());
+        }
+        if job.cancelled() {
+            return Ok(());
+        }
         let removed = client
             .remove_with_unneeded(&ids, Mode::Apply, &|_| {})
             .map_err(|error| refused(&error, Task::Remove, &named));

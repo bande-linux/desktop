@@ -230,15 +230,9 @@ pub(crate) fn unused() -> Result<Vec<String>, String> {
         match (inside, line.starts_with(REMOVED_HEADING)) {
             (_, true) => inside = true,
             (false, _) => {}
+            (true, _) if !line.starts_with(' ') => break,
             (true, _) => {
                 let trimmed = line.trim();
-                if trimmed
-                    .chars()
-                    .next()
-                    .is_some_and(|first| first.is_ascii_digit())
-                {
-                    break;
-                }
                 removed.extend(trimmed.split_whitespace().filter_map(|name| {
                     let name = name.trim_end_matches('*');
                     let named = !name.is_empty()

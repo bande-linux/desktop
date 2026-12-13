@@ -71,12 +71,14 @@ pub enum Status {
 }
 
 impl Status {
-    fn parse(value: &str) -> Self {
+    /// `None` when the value says nothing RFC 5545 allows a to-do to say.
+    fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_uppercase().as_str() {
-            "IN-PROCESS" => Self::InProcess,
-            "COMPLETED" => Self::Completed,
-            "CANCELLED" => Self::Cancelled,
-            _ => Self::NeedsAction,
+            "NEEDS-ACTION" => Some(Self::NeedsAction),
+            "IN-PROCESS" => Some(Self::InProcess),
+            "COMPLETED" => Some(Self::Completed),
+            "CANCELLED" => Some(Self::Cancelled),
+            _ => None,
         }
     }
 
@@ -211,7 +213,7 @@ impl Todo {
                 .value("RRULE")
                 .and_then(|rule| Rule::parse(rule, zones)),
             completed: instant(component.property("COMPLETED")),
-            status: component.value("STATUS").map(Status::parse).unwrap_or(
+            status: component.value("STATUS").and_then(Status::parse).unwrap_or(
                 match component.property("COMPLETED") {
                     Some(_) => Status::Completed,
                     None => Status::NeedsAction,
@@ -465,9 +467,10 @@ pub struct TaskObject {
     pub read_only: bool,
 }
 
-/// Whether `data` holds a to-do, so that it is worth keeping here.
+/// Whether `data` holds a to-do, so that it is worth keeping here. Content-line names are
+/// case-insensitive.
 pub fn has_todo(data: &str) -> bool {
-    data.contains("BEGIN:VTODO")
+    data.to_ascii_uppercase().contains("BEGIN:VTODO")
 }
 
 impl TaskObject {
@@ -552,7 +555,7 @@ mod tests {
     use jiff::civil::date;
     use jiff::tz::{TimeZone, offset};
 
-    use super::{Moment, beside};
+    use super::{Moment, TaskObject, beside};
 
     #[test]
     fn a_start_beside_a_due_takes_its_form_and_keeps_the_local_day() -> Result<(), jiff::Error> {
@@ -592,5 +595,23 @@ mod tests {
         );
         assert_eq!(beside(&late, &due, &local), late);
         Ok(())
+    }
+
+    #[test]
+    fn a_task_completed_by_another_client_under_an_unknown_status_word_stays_done() {
+        let task = TaskObject::parse(
+            "BEGIN:VCALENDAR\r\n\
+             VERSION:2.0\r\n\
+             BEGIN:VTODO\r\n\
+             UID:0d17f5c4\r\n\
+             SUMMARY:Book the hall\r\n\
+             STATUS:PAID\r\n\
+             PERCENT-COMPLETE:100\r\n\
+             COMPLETED:20261208T180000Z\r\n\
+             END:VTODO\r\n\
+             END:VCALENDAR\r\n",
+        );
+        let task = task.expect("a to-do is read");
+        assert!(task.todo.done());
     }
 }

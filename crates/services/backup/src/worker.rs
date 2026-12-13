@@ -883,7 +883,7 @@ impl Run<'_> {
     }
 
     fn clear_locks(&self) {
-        let args: &[&str] = if self.browsing {
+        let args: &[&str] = if self.browsing || !self.exclusive_allowed() {
             &["unlock"]
         } else {
             &["unlock", "--remove-all"]
@@ -916,6 +916,7 @@ impl Run<'_> {
                         return self.report_full();
                     }
                 }
+                Attempt::Busy => return Saved::No,
                 Attempt::CannotOpen => {
                     self.shared.set_phase(phase::IDLE);
                     self.shared
@@ -957,6 +958,7 @@ impl Run<'_> {
             StopReason::NoSpace | StopReason::Reconfigured | StopReason::Stopped => {
                 self.shared.set_phase(phase::IDLE);
             }
+            StopReason::ReadingAbandoned => self.shared.set_phase(phase::IDLE),
         }
     }
 
@@ -1031,6 +1033,11 @@ impl Run<'_> {
         }
         match finished.exit {
             Exit::NoRepository | Exit::WrongPassword => Attempt::CannotOpen,
+            Exit::Locked => {
+                tracing::warn!("a reading holds the backups; the run is tried again later");
+                self.shared.set_phase(phase::IDLE);
+                Attempt::Busy
+            }
             _ if finished.output.contains("no space left on device") => Attempt::OutOfRoom,
             _ => {
                 tracing::error!("restic backup failed: {}", finished.output);
@@ -1234,6 +1241,7 @@ enum Attempt {
     Saved,
     Stopped(StopReason),
     OutOfRoom,
+    Busy,
     CannotOpen,
     Failed,
 }

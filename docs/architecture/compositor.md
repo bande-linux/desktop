@@ -106,7 +106,8 @@ when they reach the screen is Bande's own.
   of them, and no press outside its geometry is delivered to it at all, however far its input
   region reaches: the clip leaves nothing of the window outside its geometry, so a client's
   own resize border over its clipped-away shadow margins never runs and the corner grabs at
-  the curve the person sees, whatever the client's notion of its edges. A left, right or bottom side against the usable area's limit has
+  the curve the person sees, whatever the client's notion of its edges. Every resize band
+  answers the pointer only; a touch never resizes a window. A left, right or bottom side against the usable area's limit has
   no room outside, so the compositor takes a 3 pt band inside it before any client
   (`walled_resize_zone`); a top side there has none, and a press on it moves the window. A
   window never opens with its title bar above the top of the screen.

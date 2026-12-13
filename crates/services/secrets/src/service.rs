@@ -1,18 +1,22 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use async_lock::Mutex as AsyncMutex;
+use async_lock::{Mutex as AsyncMutex, MutexGuard as AsyncGuard, OnceCell};
 use futures_lite::StreamExt;
 use oo7::Secret;
 use oo7::file::UnlockedItem;
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::message::Header;
+use zbus::names::InterfaceName;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, interface};
 
 use crate::dialog::{Dialog, Kind, Reply, Request};
+use crate::held::Held;
 use crate::network::NETWORK_MANAGER;
 use crate::peer;
 use crate::session::{self, Session};
@@ -87,6 +91,28 @@ fn object_path(text: String) -> OwnedObjectPath {
 
 fn no_prompt() -> OwnedObjectPath {
     OwnedObjectPath::from(ObjectPath::from_static_str_unchecked(NO_PROMPT))
+}
+
+async fn paths_changed(
+    connection: &Connection,
+    path: OwnedObjectPath,
+    interface: &'static str,
+    property: &str,
+    paths: Vec<OwnedObjectPath>,
+) {
+    let Ok(emitter) = SignalEmitter::new(connection, path) else {
+        return;
+    };
+    bande_bus::warn_unsent(
+        property,
+        zbus::fdo::Properties::properties_changed(
+            &emitter,
+            InterfaceName::from_static_str_unchecked(interface),
+            HashMap::from([(property, Value::from(paths))]),
+            Cow::Borrowed(&[]),
+        )
+        .await,
+    );
 }
 
 pub fn collection_path(name: &str) -> OwnedObjectPath {
@@ -197,8 +223,19 @@ struct Pending {
     refusal: OwnedValue,
 }
 
+enum Kept {
+    Unlock(Held),
+    Change { old: Held, new: Held },
+}
+
 pub struct Daemon {
-    store: AsyncMutex<Store>,
+    data_home: PathBuf,
+    store: OnceCell<AsyncMutex<Store>>,
+    published: OnceCell<()>,
+    listed: AtomicBool,
+    pending: Mutex<Option<Kept>>,
+    opening: AtomicBool,
+    me: Weak<Daemon>,
     searching: AsyncMutex<()>,
     registered: AsyncMutex<HashSet<OwnedObjectPath>>,
     sessions: Mutex<HashMap<OwnedObjectPath, Session>>,
@@ -260,9 +297,16 @@ fn keep_internal(
 }
 
 impl Daemon {
-    pub fn new(store: Store, prompter: PathBuf) -> Arc<Self> {
-        Arc::new(Self {
-            store: AsyncMutex::new(store),
+    /// A keyring whose files are in `data_home`, opened on first use.
+    pub fn new(data_home: PathBuf, prompter: PathBuf) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            data_home,
+            store: OnceCell::new(),
+            published: OnceCell::new(),
+            listed: AtomicBool::new(false),
+            pending: Mutex::new(None),
+            opening: AtomicBool::new(false),
+            me: me.clone(),
             searching: AsyncMutex::new(()),
             registered: AsyncMutex::new(HashSet::new()),
             sessions: Mutex::new(HashMap::new()),
@@ -275,6 +319,174 @@ impl Daemon {
         })
     }
 
+    async fn loaded(&self) -> &AsyncMutex<Store> {
+        self.store.get_or_init(|| self.open()).await
+    }
+
+    async fn open(&self) -> AsyncMutex<Store> {
+        let mut store = Store::load(self.data_home.clone()).await;
+        let kept = {
+            let mut pending = guard(&self.pending);
+            self.opening.store(true, Ordering::Release);
+            pending.take()
+        };
+        match kept {
+            Some(Kept::Unlock(password)) => {
+                self.open_with(&mut store, password.secret()).await;
+            }
+            Some(Kept::Change { old, new }) => {
+                let opened = self.open_with(&mut store, old.secret()).await
+                    || self.open_with(&mut store, new.secret()).await;
+                if opened && let Err(error) = store.change_password(LOGIN, new.secret()).await {
+                    tracing::warn!("cannot change the login keyring password: {error}");
+                }
+            }
+            None => {}
+        }
+        AsyncMutex::new(store)
+    }
+
+    async fn open_with(&self, store: &mut Store, password: Secret) -> bool {
+        match store.unlock(LOGIN, password.clone()).await {
+            Ok(()) => {
+                *guard(&self.login_attempt) = None;
+                true
+            }
+            Err(store::Error::WrongPassword) => {
+                tracing::info!("the login password does not open the login keyring");
+                *guard(&self.login_attempt) = Some(password);
+                false
+            }
+            Err(error) => {
+                tracing::warn!("cannot open the login keyring: {error}");
+                false
+            }
+        }
+    }
+
+    async fn store(&self) -> AsyncGuard<'_, Store> {
+        let store = self.loaded().await;
+        self.published.get_or_init(|| self.publish()).await;
+        store.lock().await
+    }
+
+    async fn peek(&self) -> AsyncGuard<'_, Store> {
+        let store = self.loaded().await;
+        if !self.listed()
+            && let (Some(me), Ok(connection)) = (self.me.upgrade(), self.connection())
+        {
+            connection
+                .executor()
+                .spawn(
+                    async move {
+                        me.published.get_or_init(|| me.publish()).await;
+                    },
+                    "bande-secrets publish",
+                )
+                .detach();
+        }
+        store.lock().await
+    }
+
+    async fn publish(&self) {
+        let Some(me) = self.me.upgrade() else {
+            return;
+        };
+        if self.connection.get().is_some() {
+            let names = self
+                .loaded()
+                .await
+                .lock()
+                .await
+                .collections()
+                .iter()
+                .map(|collection| collection.name.clone())
+                .collect::<Vec<_>>();
+            for name in names {
+                if let Err(error) = me.register_collection(&name).await {
+                    tracing::warn!("cannot publish the keyring {name}: {error}");
+                }
+            }
+        }
+        me.sync().await;
+        self.listed.store(true, Ordering::Release);
+        self.lists_changed().await;
+    }
+
+    async fn lists_changed(&self) {
+        let Ok(connection) = self.connection() else {
+            return;
+        };
+        let (collections, items) = {
+            let store = self.loaded().await.lock().await;
+            let items_of = |name: &str| -> Vec<OwnedObjectPath> {
+                store
+                    .collection(name)
+                    .map(|collection| {
+                        collection
+                            .entries()
+                            .map(|entry| item_path(name, entry.id))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let mut items = store
+                .collections()
+                .iter()
+                .map(|collection| {
+                    (
+                        collection_path(&collection.name),
+                        items_of(&collection.name),
+                    )
+                })
+                .collect::<Vec<_>>();
+            for (alias, name) in [
+                (store::DEFAULT, store.default_collection()),
+                (SESSION, SESSION),
+            ] {
+                items.push((object_path(format!("{ALIASES}{alias}")), items_of(name)));
+            }
+            let collections = store
+                .collections()
+                .iter()
+                .map(|collection| collection_path(&collection.name))
+                .collect::<Vec<_>>();
+            (collections, items)
+        };
+        let service = object_path(SERVICE_PATH.to_owned());
+        paths_changed(
+            connection,
+            service,
+            "org.freedesktop.Secret.Service",
+            "Collections",
+            collections,
+        )
+        .await;
+        for (path, items) in items {
+            paths_changed(
+                connection,
+                path,
+                "org.freedesktop.Secret.Collection",
+                "Items",
+                items,
+            )
+            .await;
+        }
+    }
+
+    fn listed(&self) -> bool {
+        self.listed.load(Ordering::Acquire)
+    }
+
+    /// Forgets a login password kept for the keyring's first use, keeping a password change that
+    /// is still to be made.
+    pub fn forget_login(&self) {
+        let mut pending = guard(&self.pending);
+        if matches!(*pending, Some(Kept::Unlock(_))) {
+            pending.take();
+        }
+    }
+
     fn connection(&self) -> Result<&Connection> {
         self.connection
             .get()
@@ -285,7 +497,10 @@ impl Daemon {
         self.counter.fetch_add(1, Ordering::Relaxed)
     }
 
-    pub async fn serve(self: &Arc<Self>, connection: &Connection) -> zbus::Result<()> {
+    pub async fn serve(
+        self: &Arc<Self>,
+        connection: &Connection,
+    ) -> zbus::Result<RequestNameReply> {
         if self.connection.set(connection.clone()).is_err() {
             return Err(zbus::Error::Failure(
                 "the keyring is already serving".to_owned(),
@@ -308,24 +523,14 @@ impl Daemon {
                 },
             )
             .await?;
-        let names = self
-            .store
-            .lock()
-            .await
-            .collections()
-            .iter()
-            .map(|collection| collection.name.clone())
-            .collect::<Vec<_>>();
-        for name in names {
-            self.register_collection(&name).await?;
+        for name in [LOGIN, SESSION] {
+            self.register_collection(name).await?;
         }
         self.register_aliases().await?;
-        self.sync().await;
         self.watch_peers(connection).await?;
         connection
-            .request_name_with_flags(BUS_NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into())
-            .await?;
-        Ok(())
+            .request_name_with_flags(BUS_NAME, RequestNameFlags::ReplaceExisting.into())
+            .await
     }
 
     async fn register_collection(self: &Arc<Self>, name: &str) -> zbus::Result<()> {
@@ -337,6 +542,7 @@ impl Daemon {
                 CollectionObject {
                     daemon: self.clone(),
                     name: name.to_owned(),
+                    default: false,
                 },
             )
             .await?;
@@ -344,20 +550,18 @@ impl Daemon {
     }
 
     async fn register_aliases(self: &Arc<Self>) -> zbus::Result<()> {
-        let default = self.store.lock().await.default_collection().to_owned();
         let server = self
             .connection()
             .map_err(|_| zbus::Error::Failure("not connected".to_owned()))?
             .object_server();
-        for (alias, name) in [(store::DEFAULT, default.as_str()), (SESSION, SESSION)] {
-            let path = object_path(format!("{ALIASES}{alias}"));
-            let _ = server.remove::<CollectionObject, _>(&path).await;
+        for (alias, name, default) in [(store::DEFAULT, LOGIN, true), (SESSION, SESSION, false)] {
             server
                 .at(
-                    path,
+                    object_path(format!("{ALIASES}{alias}")),
                     CollectionObject {
                         daemon: self.clone(),
                         name: name.to_owned(),
+                        default,
                     },
                 )
                 .await?;
@@ -370,7 +574,7 @@ impl Daemon {
             return;
         };
         let wanted = {
-            let store = self.store.lock().await;
+            let store = self.loaded().await.lock().await;
             store
                 .collections()
                 .iter()
@@ -544,7 +748,13 @@ impl Daemon {
         };
         let server = connection.object_server();
         let mut paths = vec![collection_path(name)];
-        let default = self.store.lock().await.default_collection().to_owned();
+        let default = self
+            .loaded()
+            .await
+            .lock()
+            .await
+            .default_collection()
+            .to_owned();
         if default == name {
             paths.push(object_path(format!("{ALIASES}{}", store::DEFAULT)));
         }
@@ -562,48 +772,86 @@ impl Daemon {
         }
     }
 
+    /// Opens the login keyring with the login password, or keeps the password in locked memory
+    /// for the keyring's first use, so the home folder is read only once the session is open.
     pub async fn login(self: &Arc<Self>, password: Secret) -> bool {
-        let unlocked = self
-            .store
-            .lock()
-            .await
-            .unlock(LOGIN, password.clone())
-            .await;
-        match unlocked {
-            Ok(()) => {
-                *guard(&self.login_attempt) = None;
-                self.sync().await;
-                self.locked_changed(LOGIN).await;
-                true
-            }
-            Err(store::Error::WrongPassword) => {
-                tracing::info!("the login password does not open the login keyring");
-                *guard(&self.login_attempt) = Some(password);
-                false
-            }
-            Err(error) => {
-                tracing::warn!("cannot open the login keyring: {error}");
-                false
+        {
+            let mut pending = guard(&self.pending);
+            if !self.opening.load(Ordering::Acquire) {
+                if !matches!(*pending, Some(Kept::Change { .. })) {
+                    *pending = Some(Kept::Unlock(Held::new(&password)));
+                }
+                return true;
             }
         }
+        let opened = self.open_login(password).await;
+        if opened {
+            self.locked_changed(LOGIN).await;
+        }
+        opened
     }
 
+    async fn open_login(self: &Arc<Self>, password: Secret) -> bool {
+        let opened = {
+            let mut store = self.store().await;
+            self.open_with(&mut store, password).await
+        };
+        if opened {
+            self.sync().await;
+        }
+        opened
+    }
+
+    /// Follows a change of the login password, or keeps both passwords in locked memory for the
+    /// keyring's first use. The files on disk follow at once either way, so a restart before the
+    /// first use loses nothing: the session in which a password changes has the home folder open.
     pub async fn change_login(self: &Arc<Self>, old: Secret, new: Secret) -> bool {
+        let parked = {
+            let mut pending = guard(&self.pending);
+            let parked = !self.opening.load(Ordering::Acquire);
+            if parked {
+                let held = Held::new(&new);
+                *pending = Some(match pending.take() {
+                    Some(Kept::Change { old, .. }) => Kept::Change { old, new: held },
+                    _ => Kept::Change {
+                        old: Held::new(&old),
+                        new: held,
+                    },
+                });
+            }
+            parked
+        };
+        if parked {
+            return crate::pam::change_on_disk(self.data_home.clone(), old, new).await;
+        }
+        let changed = self.change_open_login(old, new).await;
+        self.locked_changed(LOGIN).await;
+        changed
+    }
+
+    async fn change_open_login(self: &Arc<Self>, old: Secret, new: Secret) -> bool {
         let locked = self
-            .store
+            .loaded()
+            .await
             .lock()
             .await
             .collection(LOGIN)
             .is_none_or(store::Collection::locked);
         if locked {
-            if !self.login(old).await && !self.login(new.clone()).await {
+            if !self.open_login(old).await && !self.open_login(new.clone()).await {
                 return false;
             }
-        } else if let Err(error) = self.store.lock().await.verify(LOGIN, &old).await {
+        } else if let Err(error) = self.loaded().await.lock().await.verify(LOGIN, &old).await {
             tracing::info!("kept the login keyring password: {error}");
             return false;
         }
-        let changed = self.store.lock().await.change_password(LOGIN, new).await;
+        let changed = self
+            .loaded()
+            .await
+            .lock()
+            .await
+            .change_password(LOGIN, new)
+            .await;
         match changed {
             Ok(()) => {
                 self.sync().await;
@@ -642,10 +890,9 @@ impl Daemon {
         wanted: &HashMap<String, String>,
         interactive: bool,
     ) -> Vec<(HashMap<String, String>, Secret)> {
-        let default = self.store.lock().await.default_collection().to_owned();
+        let default = self.store().await.default_collection().to_owned();
         let locked = self
-            .store
-            .lock()
+            .store()
             .await
             .collection(&default)
             .is_none_or(store::Collection::locked);
@@ -658,7 +905,7 @@ impl Daemon {
         {
             return Vec::new();
         }
-        let store = self.store.lock().await;
+        let store = self.store().await;
         store
             .collections()
             .iter()
@@ -676,7 +923,7 @@ impl Daemon {
     ) {
         attributes.insert(CREATOR.to_owned(), NETWORK_MANAGER.to_owned());
         let stored = {
-            let mut store = self.store.lock().await;
+            let mut store = self.store().await;
             let default = store.default_collection().to_owned();
             let existing = store.collection(&default).and_then(|collection| {
                 collection
@@ -711,7 +958,7 @@ impl Daemon {
     pub async fn delete_internal(self: &Arc<Self>, wanted: &HashMap<String, String>) {
         let mut deleted = Vec::new();
         {
-            let mut store = self.store.lock().await;
+            let mut store = self.store().await;
             let doomed = store
                 .collections()
                 .iter()
@@ -766,7 +1013,7 @@ impl Daemon {
 
     async fn ask_unlock(self: &Arc<Self>, name: &str, app: Option<String>, asking: Kind) -> Answer {
         let (label, exists) = {
-            let store = self.store.lock().await;
+            let store = self.store().await;
             match store.collection(name) {
                 Some(collection) if !collection.locked() => return Answer::Open,
                 Some(collection) => (collection.label.clone(), store.exists(name)),
@@ -799,7 +1046,7 @@ impl Daemon {
                         return Answer::Declined;
                     };
                     let created = {
-                        let mut store = self.store.lock().await;
+                        let mut store = self.store().await;
                         match store.set_aside(LOGIN) {
                             Ok(()) => store.unlock(LOGIN, attempt).await,
                             Err(error) => Err(error),
@@ -813,11 +1060,11 @@ impl Daemon {
                 }
                 Reply::Allow(password) | Reply::Always(password) => password,
             };
-            let unlocked = self.store.lock().await.unlock(name, password).await;
+            let unlocked = self.store().await.unlock(name, password).await;
             match unlocked {
                 Ok(()) => {
                     if let Some(login) = attempt.clone() {
-                        let changed = self.store.lock().await.change_password(LOGIN, login).await;
+                        let changed = self.store().await.change_password(LOGIN, login).await;
                         if let Err(error) = changed {
                             tracing::warn!("cannot update the login keyring password: {error}");
                         }
@@ -853,7 +1100,7 @@ impl Daemon {
             return Answer::Open;
         };
         let (label, labels) = {
-            let store = self.store.lock().await;
+            let store = self.store().await;
             let label = store
                 .collection(&name)
                 .map(|collection| collection.label.clone())
@@ -883,11 +1130,11 @@ impl Daemon {
                     (password, kind == Kind::Allow && caller.identity.is_some())
                 }
             };
-            let verified = self.store.lock().await.verify(&name, &password).await;
+            let verified = self.store().await.verify(&name, &password).await;
             match verified {
                 Ok(()) => {
                     if always && let Some(identity) = &caller.identity {
-                        let mut store = self.store.lock().await;
+                        let mut store = self.store().await;
                         for (collection, id) in &items {
                             let added = store
                                 .update_item(collection, *id, |item| {
@@ -944,7 +1191,7 @@ impl Daemon {
             base
         };
         let name = {
-            let store = self.store.lock().await;
+            let store = self.store().await;
             (1..)
                 .map(|number| match number {
                     1 => base.clone(),
@@ -964,7 +1211,7 @@ impl Daemon {
             Reply::Cancel | Reply::CreateNew | Reply::Gone => return None,
         };
         let created = {
-            let mut store = self.store.lock().await;
+            let mut store = self.store().await;
             let created = store.create_collection(&name, password).await;
             if created.is_ok()
                 && let Err(error) = store.rename(&name, label)
@@ -987,7 +1234,7 @@ impl Daemon {
     async fn unlock_for_search(self: &Arc<Self>, caller: &Caller) {
         let _searching = self.searching.lock().await;
         let default = {
-            let store = self.store.lock().await;
+            let store = self.store().await;
             let default = store.default_collection().to_owned();
             let waiting = store
                 .collection(&default)
@@ -1021,7 +1268,7 @@ impl Daemon {
         only: Option<&str>,
         attributes: &HashMap<String, String>,
     ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
-        let store = self.store.lock().await;
+        let store = self.store().await;
         let mut unlocked = Vec::new();
         let mut locked = Vec::new();
         for collection in store.collections() {
@@ -1078,7 +1325,7 @@ impl Daemon {
         match job {
             Job::Unlock(objects) => {
                 let targets = {
-                    let store = self.store.lock().await;
+                    let store = self.store().await;
                     objects
                         .iter()
                         .filter_map(|path| target(&store, path.as_str()))
@@ -1100,7 +1347,7 @@ impl Daemon {
                     }
                 }
                 let refused = {
-                    let store = self.store.lock().await;
+                    let store = self.store().await;
                     targets
                         .iter()
                         .filter_map(|target| match target {
@@ -1121,7 +1368,7 @@ impl Daemon {
                 Outcome::of(Value::from(objects).try_into_owned().ok())
             }
             Job::Reveal => {
-                let default = self.store.lock().await.default_collection().to_owned();
+                let default = self.store().await.default_collection().to_owned();
                 let unlocked = self
                     .ask_unlock(&default, caller.identity.clone(), Kind::Reveal)
                     .await;
@@ -1131,7 +1378,7 @@ impl Daemon {
                     Answer::Failed => return Outcome::Failed,
                 }
                 let items = {
-                    let store = self.store.lock().await;
+                    let store = self.store().await;
                     store
                         .collections()
                         .iter()
@@ -1166,11 +1413,9 @@ impl Daemon {
                     return Outcome::Dismissed;
                 };
                 if alias == store::DEFAULT {
-                    let set = self.store.lock().await.set_default(&name);
+                    let set = self.store().await.set_default(&name);
                     if let Err(error) = set {
                         tracing::warn!("cannot make the new keyring the default: {error}");
-                    } else if let Err(error) = self.register_aliases().await {
-                        tracing::warn!("cannot publish the default keyring: {error}");
                     }
                 }
                 self.emit_collection_created(&name).await;
@@ -1301,7 +1546,7 @@ impl ServiceObject {
         #[zbus(header)] header: Header<'_>,
     ) -> Result<(OwnedObjectPath, OwnedObjectPath)> {
         let existing = {
-            let store = self.daemon.store.lock().await;
+            let store = self.daemon.store().await;
             match alias {
                 store::DEFAULT => Some(store.default_collection().to_owned()),
                 SESSION => Some(SESSION.to_owned()),
@@ -1348,7 +1593,7 @@ impl ServiceObject {
         let mut unlocked = Vec::new();
         let mut waiting = Vec::new();
         {
-            let store = self.daemon.store.lock().await;
+            let store = self.daemon.store().await;
             for path in objects {
                 let open = match target(&store, path.as_str()) {
                     Some(Target::Collection(name)) => store
@@ -1383,7 +1628,7 @@ impl ServiceObject {
         let mut locked = Vec::new();
         let mut names = Vec::new();
         {
-            let mut store = self.daemon.store.lock().await;
+            let mut store = self.daemon.store().await;
             for path in objects {
                 let (Some(Target::Collection(name)) | Some(Target::Item(name, _))) =
                     target(&store, path.as_str())
@@ -1412,7 +1657,7 @@ impl ServiceObject {
     ) -> Result<HashMap<OwnedObjectPath, WireSecret>> {
         let caller = self.daemon.caller(&header).await;
         self.daemon.session_for(&session, &caller.sender)?;
-        let store = self.daemon.store.lock().await;
+        let store = self.daemon.store().await;
         let mut secrets = HashMap::new();
         for path in items {
             let Some(Target::Item(name, id)) = target(&store, path.as_str()) else {
@@ -1433,7 +1678,7 @@ impl ServiceObject {
     }
 
     async fn read_alias(&self, name: &str) -> OwnedObjectPath {
-        let store = self.daemon.store.lock().await;
+        let store = self.daemon.store().await;
         match name {
             store::DEFAULT => collection_path(store.default_collection()),
             SESSION => collection_path(SESSION),
@@ -1448,24 +1693,23 @@ impl ServiceObject {
             )));
         }
         {
-            let mut store = self.daemon.store.lock().await;
+            let mut store = self.daemon.store().await;
             let Some(Target::Collection(target)) = target(&store, collection.as_str()) else {
                 return Err(Error::NoSuchObject("no such keyring".to_owned()));
             };
             store.set_default(&target)?;
         }
-        self.daemon.register_aliases().await?;
         Ok(())
     }
 
     #[zbus(property)]
     async fn collections(&self) -> Vec<OwnedObjectPath> {
-        self.daemon
-            .store
-            .lock()
-            .await
+        let store = self.daemon.peek().await;
+        let listed = self.daemon.listed();
+        store
             .collections()
             .iter()
+            .filter(|collection| listed || [LOGIN, SESSION].contains(&collection.name.as_str()))
             .map(|collection| collection_path(&collection.name))
             .collect()
     }
@@ -1512,17 +1756,26 @@ impl ExtensionObject {
 pub struct CollectionObject {
     daemon: Arc<Daemon>,
     name: String,
+    default: bool,
 }
 
 impl CollectionObject {
-    async fn emit(&self, created: bool, id: u64) {
+    async fn name(&self) -> String {
+        if self.default {
+            self.daemon.peek().await.default_collection().to_owned()
+        } else {
+            self.name.clone()
+        }
+    }
+
+    async fn emit(&self, name: &str, created: bool, id: u64) {
         let Ok(connection) = self.daemon.connection() else {
             return;
         };
-        let Ok(emitter) = SignalEmitter::new(connection, collection_path(&self.name)) else {
+        let Ok(emitter) = SignalEmitter::new(connection, collection_path(name)) else {
             return;
         };
-        let path = item_path(&self.name, id);
+        let path = item_path(name, id);
         if created {
             bande_bus::warn_unsent(
                 "ItemCreated",
@@ -1540,21 +1793,15 @@ impl CollectionObject {
 #[interface(name = "org.freedesktop.Secret.Collection")]
 impl CollectionObject {
     async fn delete(&self) -> Result<OwnedObjectPath> {
-        self.daemon
-            .store
-            .lock()
-            .await
-            .delete_collection(&self.name)?;
+        let name = self.name().await;
+        self.daemon.store().await.delete_collection(&name)?;
         self.daemon.sync().await;
         let connection = self.daemon.connection()?;
-        let path = collection_path(&self.name);
+        let path = collection_path(&name);
         connection
             .object_server()
             .remove::<CollectionObject, _>(&path)
             .await?;
-        if let Err(error) = self.daemon.register_aliases().await {
-            tracing::warn!("cannot publish the default keyring: {error}");
-        }
         let emitter = SignalEmitter::new(connection, SERVICE_PATH)?;
         ServiceObject::collection_deleted(&emitter, path.as_ref()).await?;
         Ok(no_prompt())
@@ -1565,11 +1812,9 @@ impl CollectionObject {
         attributes: HashMap<String, String>,
         #[zbus(header)] header: Header<'_>,
     ) -> Vec<OwnedObjectPath> {
+        let name = self.name().await;
         let caller = self.daemon.caller(&header).await;
-        let (mut unlocked, locked) = self
-            .daemon
-            .search(&caller, Some(&self.name), &attributes)
-            .await;
+        let (mut unlocked, locked) = self.daemon.search(&caller, Some(&name), &attributes).await;
         unlocked.extend(locked);
         unlocked
     }
@@ -1581,6 +1826,7 @@ impl CollectionObject {
         replace: bool,
         #[zbus(header)] header: Header<'_>,
     ) -> Result<(OwnedObjectPath, OwnedObjectPath)> {
+        let name = self.name().await;
         let caller = self.daemon.caller(&header).await;
         let secret = self.daemon.decode(&secret, &caller.sender)?;
         let label = properties
@@ -1594,9 +1840,9 @@ impl CollectionObject {
         let shared = wanted.get(SHARED).filter(|_| caller.may_share()).cloned();
         let mut attributes = client_attributes(wanted);
         let replaced = {
-            let mut store = self.daemon.store.lock().await;
+            let mut store = self.daemon.store().await;
             let collection = store
-                .collection(&self.name)
+                .collection(&name)
                 .ok_or_else(|| Error::NoSuchObject("no such keyring".to_owned()))?;
             if collection.locked() {
                 return Err(Error::IsLocked("the keyring is locked".to_owned()));
@@ -1612,7 +1858,7 @@ impl CollectionObject {
                                 entry.item.attributes().clone(),
                                 self.daemon.may_change(
                                     &caller,
-                                    &item_path(&self.name, entry.id),
+                                    &item_path(&name, entry.id),
                                     entry.item,
                                 ),
                             )
@@ -1631,7 +1877,7 @@ impl CollectionObject {
                         share(&mut attributes, shared.clone());
                     }
                     store
-                        .update_item(&self.name, id, |item| {
+                        .update_item(&name, id, |item| {
                             item.set_label(&label);
                             item.set_attributes(&attributes);
                             item.set_secret(secret.clone());
@@ -1643,8 +1889,8 @@ impl CollectionObject {
             }
         };
         if let Some(id) = replaced {
-            self.emit(false, id).await;
-            return Ok((item_path(&self.name, id), no_prompt()));
+            self.emit(&name, false, id).await;
+            return Ok((item_path(&name, id), no_prompt()));
         }
         if let Some(identity) = &caller.identity {
             attributes.insert(CREATOR.to_owned(), identity.clone());
@@ -1652,27 +1898,28 @@ impl CollectionObject {
         share(&mut attributes, shared);
         let id = self
             .daemon
-            .store
-            .lock()
+            .store()
             .await
-            .create_item(&self.name, &label, &attributes, secret)
+            .create_item(&name, &label, &attributes, secret)
             .await?;
         self.daemon.sync().await;
-        self.emit(true, id).await;
-        Ok((item_path(&self.name, id), no_prompt()))
+        self.emit(&name, true, id).await;
+        Ok((item_path(&name, id), no_prompt()))
     }
 
     #[zbus(property)]
     async fn items(&self) -> Vec<OwnedObjectPath> {
-        self.daemon
-            .store
-            .lock()
-            .await
-            .collection(&self.name)
+        let name = self.name().await;
+        let store = self.daemon.peek().await;
+        if !self.daemon.listed() {
+            return Vec::new();
+        }
+        store
+            .collection(&name)
             .map(|collection| {
                 collection
                     .entries()
-                    .map(|entry| item_path(&self.name, entry.id))
+                    .map(|entry| item_path(&name, entry.id))
                     .collect()
             })
             .unwrap_or_default()
@@ -1680,53 +1927,53 @@ impl CollectionObject {
 
     #[zbus(property)]
     async fn label(&self) -> String {
+        let name = self.name().await;
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
-            .collection(&self.name)
+            .collection(&name)
             .map(|collection| collection.label.clone())
             .unwrap_or_default()
     }
 
     #[zbus(property)]
     async fn set_label(&mut self, label: String) -> zbus::fdo::Result<()> {
+        let name = self.name().await;
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
-            .rename(&self.name, &label)
+            .rename(&name, &label)
             .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
     }
 
     #[zbus(property)]
     async fn locked(&self) -> bool {
+        let name = self.name().await;
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
-            .collection(&self.name)
+            .collection(&name)
             .is_none_or(store::Collection::locked)
     }
 
     #[zbus(property)]
     async fn created(&self) -> u64 {
+        let name = self.name().await;
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
-            .collection(&self.name)
+            .collection(&name)
             .map(|collection| collection.created)
             .unwrap_or_default()
     }
 
     #[zbus(property)]
     async fn modified(&self) -> u64 {
+        let name = self.name().await;
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
-            .collection(&self.name)
+            .collection(&name)
             .map(|collection| collection.modified)
             .unwrap_or_default()
     }
@@ -1766,7 +2013,7 @@ impl ItemObject {
         permits: impl FnOnce(&Daemon, &Caller, &OwnedObjectPath, &UnlockedItem) -> bool,
     ) -> Result<Caller> {
         let caller = self.daemon.caller(header).await;
-        let store = self.daemon.store.lock().await;
+        let store = self.daemon.peek().await;
         let item = store.find(&self.collection, self.id)?;
         if permits(&self.daemon, &caller, &self.path(), item) {
             Ok(caller)
@@ -1788,8 +2035,7 @@ impl ItemObject {
                 .map_err(|_| zbus::fdo::Error::AccessDenied("the item is locked".to_owned()))?;
         }
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
             .update_item(&self.collection, self.id, change)
             .await
@@ -1807,8 +2053,7 @@ impl ItemObject {
 
     async fn read<T>(&self, read: impl FnOnce(&UnlockedItem) -> T) -> Option<T> {
         self.daemon
-            .store
-            .lock()
+            .peek()
             .await
             .find(&self.collection, self.id)
             .ok()
@@ -1821,8 +2066,7 @@ impl ItemObject {
     async fn delete(&self, #[zbus(header)] header: Header<'_>) -> Result<OwnedObjectPath> {
         self.usable(&header).await?;
         self.daemon
-            .store
-            .lock()
+            .store()
             .await
             .delete_item(&self.collection, self.id)
             .await?;

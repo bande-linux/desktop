@@ -344,12 +344,46 @@ UI.
   is activated as before. The login socket is in `sockets.target` because PAM opens the session
   before `bande-session.target` starts. When the socket starts it and logind lists no session of
   the user whose `Desktop` is `bande` (`pam_systemd` registers the session first, as its
-  pam-auth-update profile sorts before `bande-secrets`), it stays off the bus: it answers the
+  pam-auth-update profile sorts before `libpam-bande-secrets`), it stays off the bus: it answers the
   waiting login messages, following a password change but unlocking nothing, and exits.
+- In a Bande session it owns the name before anything else can ask for it: its PAM module
+  answers only once the daemon has asked for the name, and runs before GNOME Keyring's
+  (`pam-auth-update` orders profiles of one priority by name, descending: `systemd`,
+  `libpam-bande-secrets`, `gnome-keyring`), so GNOME Keyring, started by its own PAM module, its
+  socket, `graphical-session-pre.target` or D-Bus activation, finds the name taken, logs "another
+  secret service is running" and waits in the queue. The daemon asks with `ReplaceExisting` and
+  without `DoNotQueue` or `AllowReplacement`: nothing can take the name from it, and it takes the
+  name from an owner that allows it. GNOME Keyring 51 does not, so when it already owns the name
+  (started by hand or by an app before the session, or after Bande's keyring stopped), the daemon
+  keeps running and serving login messages in the bus queue, logs it, posts one notification
+  naming the program, or saying it is unknown, with what helps: quitting that program, or
+  restarting the computer if it comes back. It takes the name when that program quits and never
+  fails or restarts for it (`Type=exec`), so no crash report is made.
+- It follows logind (`SessionNew`, `SessionRemoved`): when the user has no Bande session left
+  that is not closing, it lets the name go, so another desktop's keyring can answer, and stays
+  running; when a Bande session starts it asks for the name again, as at the start.
+- It claims the name at once but opens its files only on first use, by an app, Settings or
+  NetworkManager, which comes after PAM has finished, so after a module that unlocks the home
+  folder (`pam_fscrypt`, `pam_ecryptfs`) whichever order the profiles have. Until then the login
+  password from the PAM hook (or the old and new one of a password change, the first old one
+  kept when the password changes again) is kept in memory that is never swapped out (`mlock`),
+  and zeroed once used; the login password also when the last Bande session ends, a password
+  change only once it is made or the daemon exits. A password change follows the keyring's files
+  on disk at once, before their first use as well as after it, so the keyring that opens at the
+  next sign-in takes the new password even if this service never opened the files. A list read before the files' keyrings and
+  items are on the bus (`Collections`, `Items`) holds only what is: the login and session
+  keyrings, without items; `PropertiesChanged` then sends the full lists.
+- A restart would lock the login keyring and hand the name to a GNOME Keyring waiting in the
+  queue, so the service and its socket refuse a manual stop (`RefuseManualStop=yes`), which also
+  keeps `dh_installsystemduser`'s upgrade from restarting them: a new version runs once the
+  user's service manager starts again, at the first sign-in after every session of the user has
+  ended. Removing `bande-secrets` ends the keyring in every signed-in user's service manager
+  (its `prerm` runs `systemctl --user --machine=<uid>@ kill bande-secrets.service`), and a
+  GNOME Keyring waiting in the queue then gets the name.
 - Keyrings are oo7's v1 files in `~/.local/share/bande/keyrings/v1/<name>.keyring` (written 0600
   through a temporary file): `login` (alias `default`), the in-memory `session`, and any an app
   creates. GNOME Keyring's files are not read.
-- `libpam-bande-secrets` (pam-auth-update profile `bande-secrets`, beside GNOME Keyring's own):
+- `libpam-bande-secrets` (pam-auth-update profile `libpam-bande-secrets`, beside GNOME Keyring's own):
   `auth` keeps the typed password, `session` hands it to the daemon over
   `/run/user/<uid>/bande-secrets/pam` only when PAM's `XDG_SESSION_DESKTOP` is `bande` or its
   `XDG_CURRENT_DESKTOP` names `X-Bande`, as every display manager sets them for `pam_systemd` (the
@@ -1119,8 +1153,8 @@ notification waits for an answer, so a check is never skipped because an old one
   sudo members).
 
 After installing, Settings restarts the user's `session.slice` services that map a deleted
-`/usr` or `/opt` file (`TryRestartUnit`); if the compositor, the session bus or the login scope
-are affected it asks to log out, and lists apps to quit and reopen. The daily user timer does
+`/usr` or `/opt` file (`TryRestartUnit`); if the compositor, the session bus, the keyring or the
+login scope are affected it asks to log out, and lists apps to quit and reopen. The daily user timer does
 the same after an apt run from Terminal. A restart is always the user's choice, asked through
 `bande_app_v1.end_session` so every app is asked to quit first; a pending one is remembered with
 the boot id in `$XDG_STATE_HOME/bande/restart-pending` (or `/run/reboot-required`) and the timer

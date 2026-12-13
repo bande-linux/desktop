@@ -7,12 +7,15 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bande_secrets::pam;
-use bande_secrets::service::{Daemon, SERVICE_PATH, WireSecret, collection_path, item_path};
-use bande_secrets::store::{CREATOR, SHARED, Store};
+use bande_secrets::service::{
+    BUS_NAME, Daemon, SERVICE_PATH, WireSecret, collection_path, item_path,
+};
+use bande_secrets::store::{CREATOR, SHARED};
+use bande_secrets::{pam, queue};
 use bande_test_bus::SessionBus;
 use oo7::{Key, Secret, crypto};
 use zbus::blocking::Connection;
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const SERVICE: &str = "org.freedesktop.Secret.Service";
@@ -137,10 +140,7 @@ fn times_shown(home: &Path) -> usize {
 
 fn another_apps_item(home: &Path, shared_with: &str) -> OwnedObjectPath {
     async_io::block_on(async {
-        let daemon = Daemon::new(
-            Store::load(home.to_path_buf()).await,
-            PathBuf::from("/nonexistent"),
-        );
+        let daemon = Daemon::new(home.to_path_buf(), PathBuf::from("/nonexistent"));
         assert!(daemon.login(Secret::text(PASSWORD)).await);
         daemon
             .store_internal(
@@ -156,17 +156,70 @@ fn another_apps_item(home: &Path, shared_with: &str) -> OwnedObjectPath {
     item_path("login", 1)
 }
 
-fn serve(bus: &SessionBus, home: &Path, prompter: PathBuf) -> (Arc<Daemon>, zbus::Connection) {
+fn start(
+    bus: &SessionBus,
+    home: &Path,
+    prompter: PathBuf,
+) -> (Arc<Daemon>, zbus::Connection, RequestNameReply) {
     async_io::block_on(async {
-        let daemon = Daemon::new(Store::load(home.to_path_buf()).await, prompter);
+        let daemon = Daemon::new(home.to_path_buf(), prompter);
         let connection = zbus::connection::Builder::address(bus.address())
             .unwrap()
             .build()
             .await
             .unwrap();
-        daemon.serve(&connection).await.unwrap();
-        (daemon, connection)
+        let reply = daemon.serve(&connection).await.unwrap();
+        (daemon, connection, reply)
     })
+}
+
+fn serve(bus: &SessionBus, home: &Path, prompter: PathBuf) -> (Arc<Daemon>, zbus::Connection) {
+    let (daemon, connection, reply) = start(bus, home, prompter);
+    assert_eq!(reply, RequestNameReply::PrimaryOwner);
+    (daemon, connection)
+}
+
+fn owner(client: &Connection) -> String {
+    zbus::blocking::fdo::DBusProxy::new(client)
+        .unwrap()
+        .get_name_owner(BUS_NAME.try_into().unwrap())
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn the_keyring_waits_behind_a_program_that_keeps_the_name_and_takes_it_from_one_that_lets_it_go() {
+    let bus = SessionBus::start().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let keeper = bus.connect().unwrap();
+    keeper
+        .request_name_with_flags(BUS_NAME, RequestNameFlags::DoNotQueue.into())
+        .unwrap();
+    let (_daemon, connection, reply) = start(&bus, home.path(), PathBuf::from("/nonexistent"));
+    assert_eq!(reply, RequestNameReply::InQueue);
+    let client = bus.connect().unwrap();
+    assert_eq!(owner(&client), keeper.unique_name().unwrap().as_str());
+    let waiting = connection.clone();
+    let waited = std::thread::spawn(move || async_io::block_on(queue::wait_for_name(&waiting)));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(
+        !waited.is_finished(),
+        "the keyring waits while the name is kept"
+    );
+    keeper.release_name(BUS_NAME).unwrap();
+    waited.join().unwrap().unwrap();
+    assert_eq!(owner(&client), connection.unique_name().unwrap().as_str());
+    plain_session(&client);
+
+    let bus = SessionBus::start().unwrap();
+    let yielding = bus.connect().unwrap();
+    yielding
+        .request_name_with_flags(BUS_NAME, RequestNameFlags::AllowReplacement.into())
+        .unwrap();
+    let (_daemon, connection, reply) = start(&bus, home.path(), PathBuf::from("/nonexistent"));
+    assert_eq!(reply, RequestNameReply::PrimaryOwner);
+    let client = bus.connect().unwrap();
+    assert_eq!(owner(&client), connection.unique_name().unwrap().as_str());
 }
 
 fn answer_prompt(client: &Connection, prompt: OwnedObjectPath) -> (bool, OwnedValue) {
@@ -306,6 +359,8 @@ fn a_program_reads_and_removes_an_item_shared_with_it_but_never_saves_into_it() 
     assert!(async_io::block_on(daemon.login(Secret::text(PASSWORD))));
     let client = bus.connect().unwrap();
     let session = plain_session(&client);
+    let (found, _) = search(&client, ("network", "home"));
+    assert_eq!(found, std::slice::from_ref(&item));
 
     assert_eq!(
         read_secret(&client, &item, &session).unwrap().2,
@@ -482,11 +537,76 @@ fn only_root_can_pass_a_login_password_and_a_wrong_old_password_changes_nothing(
                 .await,
             "an open keyring still needs its old password"
         );
-        let restarted = Daemon::new(
-            Store::load(home.path().to_path_buf()).await,
-            PathBuf::from("/nonexistent"),
-        );
-        assert!(!restarted.login(Secret::text("attacker")).await);
-        assert!(restarted.login(Secret::text(PASSWORD)).await);
     });
+
+    let bus = SessionBus::start().unwrap();
+    let (restarted, _connection) = serve(&bus, home.path(), PathBuf::from("/nonexistent"));
+    let client = bus.connect().unwrap();
+    assert!(async_io::block_on(
+        restarted.login(Secret::text("attacker"))
+    ));
+    assert!(
+        collection_locked(&client),
+        "a wrong login password opens nothing"
+    );
+    assert!(async_io::block_on(restarted.login(Secret::text(PASSWORD))));
+    assert!(!collection_locked(&client));
+}
+
+#[test]
+fn a_password_change_before_the_keyring_s_first_use_survives_the_service_stopping() {
+    let bus = SessionBus::start().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    another_apps_item(home.path(), "");
+    let (daemon, _connection) = serve(&bus, home.path(), PathBuf::from("/nonexistent"));
+    async_io::block_on(async {
+        assert!(daemon.login(Secret::text(PASSWORD)).await);
+        assert!(
+            !daemon
+                .change_login(Secret::text("a guess"), Secret::text("attacker"))
+                .await,
+            "the login keyring needs its real old password"
+        );
+        assert!(
+            daemon
+                .change_login(Secret::text(PASSWORD), Secret::text("sesame-open"))
+                .await,
+            "the files on disk follow the password change before the first use"
+        );
+    });
+    drop(daemon);
+
+    let bus = SessionBus::start().unwrap();
+    let (restarted, _connection) = serve(&bus, home.path(), PathBuf::from("/nonexistent"));
+    let client = bus.connect().unwrap();
+    assert!(async_io::block_on(restarted.login(Secret::text(PASSWORD))));
+    assert!(
+        collection_locked(&client),
+        "the old login password opens nothing"
+    );
+    assert!(async_io::block_on(
+        restarted.login(Secret::text("sesame-open"))
+    ));
+    assert!(!collection_locked(&client));
+}
+
+#[test]
+fn the_login_password_opens_a_keyring_whose_folder_appears_only_after_the_login_hook() {
+    let bus = SessionBus::start().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (staged, later) = (home.path().join("staged"), home.path().join("later"));
+    std::fs::create_dir(&staged).unwrap();
+    another_apps_item(&staged, "");
+    let (daemon, _connection) = serve(&bus, &later, PathBuf::from("/nonexistent"));
+    assert!(async_io::block_on(daemon.login(Secret::text(PASSWORD))));
+    assert!(
+        !later.exists(),
+        "the home folder is untouched until the keyring is used"
+    );
+    std::fs::rename(&staged, &later).unwrap();
+    let client = bus.connect().unwrap();
+    assert!(
+        !collection_locked(&client),
+        "the kept login password opens the keyring"
+    );
 }

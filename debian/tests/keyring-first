@@ -1,0 +1,232 @@
+#!/bin/bash
+# In a Bande session Bande's keyring answers org.freedesktop.secrets next to GNOME Keyring and its
+# PAM module, signing in through bande-login on a booted machine: with GNOME Keyring installed
+# during a session or before signing in, started by its PAM module, its session target or D-Bus
+# activation, and after an upgrade of Bande's keyring. When GNOME Keyring holds the name before
+# the session starts, Bande's keyring waits in the bus queue without failing, says why, and
+# takes the name once it is free. Each keyring opens at sign-in and follows a password change.
+set -Eeuo pipefail
+export DEBIAN_FRONTEND=noninteractive
+state=/run/keyring-first
+install -d -m 1777 "$state"
+useradd --create-home --shell /bin/bash ada
+echo ada:hunter2 | chpasswd
+echo hunter2 > "$state/password"
+uid=$(id -u ada)
+
+cat > /usr/libexec/bande-greeter-session <<'GREETER'
+#!/usr/bin/python3 -I
+import json, os, pathlib, socket, struct, time
+
+state = pathlib.Path("/run/keyring-first")
+pathlib.Path("/run/bande-greeter/shown").touch()
+daemon = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+daemon.connect(os.environ["BANDE_LOGIN_SOCK"])
+reader = daemon.makefile("rb")
+
+
+def ask(**request):
+    body = json.dumps(request).encode()
+    daemon.sendall(struct.pack("=I", len(body)) + body)
+    (length,) = struct.unpack("=I", reader.read(4))
+    return json.loads(reader.read(length))
+
+
+answer = ask(type="create_session", username="ada")
+while answer["type"] == "auth_message" and answer["auth_message_type"] != "secret":
+    answer = ask(type="post_auth_message_response", response=None)
+answer = ask(type="post_auth_message_response", response=(state / "password").read_text().strip())
+assert answer["type"] == "success", answer
+(state / "started").write_text(ask(type="start_session", env=[])["type"] + "\n")
+time.sleep(3600)
+GREETER
+cat > /etc/systemd/user/test-graphical-session.service <<'UNIT'
+[Unit]
+Wants=graphical-session-pre.target bande-secrets.service
+After=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+UNIT
+cat > /usr/bin/bande-session <<'SESSION'
+#!/bin/sh
+systemctl --user start test-graphical-session.service
+touch /run/keyring-first/in-session
+while [ ! -e /run/keyring-first/leave ]; do sleep 0.1; done
+SESSION
+chmod 755 /usr/libexec/bande-greeter-session /usr/bin/bande-session
+
+wait_for() {
+    local patience=$1
+    shift
+    for _ in $(seq "$((patience * 10))"); do
+        if "$@"; then return 0; fi
+        sleep 0.1
+    done
+    echo "gave up waiting for: $*"
+    journalctl --no-pager --boot --lines 80
+    exit 1
+}
+trap 'echo "keyring-first: line $LINENO failed: $BASH_COMMAND"' ERR
+as_ada() {
+    runuser -u ada -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"
+}
+bus() {
+    as_ada busctl --user "$@"
+}
+owner_program() {
+    local pid
+    pid=$(bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+        GetConnectionUnixProcessID s org.freedesktop.secrets 2> /dev/null | awk '{print $2}')
+    [ -n "$pid" ] && readlink "/proc/$pid/exe" | sed 's/ (deleted)$//'
+}
+owned_by() { [ "$(owner_program)" = "$1" ]; }
+signed_in() { loginctl list-sessions --no-legend | awk '$3 == "ada" && $6 == "user" { found = 1 } END { exit !found }'; }
+in_session() { [ -e "$state/in-session" ]; }
+sign_in() {
+    rm -f "$state/in-session" "$state/leave" "$state/started"
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl reset-failed bande-greeter.service 2> /dev/null || true
+    systemctl restart bande-greeter.service
+    wait_for 60 in_session
+}
+sign_out() {
+    touch "$state/leave"
+    wait_for 30 eval '! signed_in'
+    systemctl stop bande-greeter.service
+    [ -e "/var/lib/systemd/linger/ada" ] || systemctl stop "user@$uid.service"
+}
+steady() {
+    [ "$(as_ada systemctl --user show --property ActiveState --value bande-secrets.service)" = active ]
+    [ "$(as_ada systemctl --user show --property NRestarts --value bande-secrets.service)" = 0 ]
+    ! journalctl --no-pager --boot --quiet USER_UNIT=bande-secrets.service + _SYSTEMD_USER_UNIT=bande-secrets.service --grep 'Failed with result|name already taken'
+}
+bande_connection() {
+    local pid
+    pid=$(as_ada systemctl --user show --property MainPID --value bande-secrets.service)
+    bus list --no-legend --unique | awk -v pid="$pid" '$2 == pid { print $1; exit }'
+}
+login_open() {
+    [ "$(bus get-property "$(bande_connection)" /org/freedesktop/secrets/collection/login \
+        org.freedesktop.Secret.Collection Locked)" = "b false" ]
+}
+stack_in_order() {
+    local stack=/etc/pam.d/common-session systemd bande gnome
+    systemd=$(grep -n pam_systemd.so "$stack" | cut -d: -f1)
+    bande=$(grep -n pam_bande_secrets.so "$stack" | cut -d: -f1)
+    gnome=$(grep -n pam_gnome_keyring.so "$stack" | cut -d: -f1 || true)
+    [ "$(grep -c pam_bande_secrets.so "$stack")" = 1 ]
+    [ "$systemd" -lt "$bande" ]
+    [ -z "$gnome" ] || [ "$bande" -lt "$gnome" ]
+}
+gnome_program=/usr/bin/gnome-keyring-daemon
+bande_program=/usr/libexec/bande-secrets
+
+(
+    cd "$state"
+    apt-get download -q libpam-bande-secrets
+    dpkg-deb -R libpam-bande-secrets_*.deb old
+    mv old/usr/share/pam-configs/libpam-bande-secrets old/usr/share/pam-configs/bande-secrets
+    sed -i 's/^Version: .*/Version: 0.1/' old/DEBIAN/control
+    sed -i 's/--remove libpam-bande-secrets/--remove bande-secrets/' old/DEBIAN/prerm
+    rm old/DEBIAN/preinst
+    dpkg-deb --build old old.deb > /dev/null
+)
+for choice in off on; do
+    dpkg -i "$state/old.deb" < /dev/null
+    [ "$choice" = on ] || pam-auth-update --package --disable bande-secrets
+    dpkg -i "$state"/libpam-bande-secrets_*.deb < /dev/null
+    case $choice in
+    off) ! grep -q pam_bande_secrets.so /etc/pam.d/common-session /etc/pam.d/common-auth /etc/pam.d/common-password ;;
+    on) stack_in_order ;;
+    esac
+done
+echo "renaming the PAM profile keeps an administrator's choice to turn it off"
+
+stack_in_order
+sign_in
+wait_for 10 owned_by "$bande_program"
+steady
+login_open
+printf hunter2 | as_ada secret-tool store --label=mail service mail
+[ "$(as_ada secret-tool lookup service mail)" = hunter2 ]
+echo "without GNOME Keyring, Bande's keyring opens at sign-in and keeps a secret"
+
+apt-get install -y -q gnome-keyring libpam-gnome-keyring < /dev/null
+stack_in_order
+owned_by "$bande_program"
+bus call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.DBus.Peer Ping
+owned_by "$bande_program"
+steady
+echo "installing GNOME Keyring during a Bande session changes nothing, even when an app asks for the name"
+sign_out
+
+sign_in
+wait_for 10 owned_by "$bande_program"
+steady
+login_open
+[ "$(as_ada secret-tool lookup service mail)" = hunter2 ]
+as_ada systemctl --user start gnome-keyring-daemon.service
+bus call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.DBus.Peer Ping
+owned_by "$bande_program"
+steady
+echo "with GNOME Keyring and its PAM module installed, signing in leaves Bande's keyring the name"
+
+running=$(as_ada systemctl --user show --property MainPID --value bande-secrets.service)
+apt-get install -y -q --reinstall bande-secrets libpam-bande-secrets < /dev/null
+stack_in_order
+owned_by "$bande_program"
+[ "$(as_ada systemctl --user show --property MainPID --value bande-secrets.service)" = "$running" ]
+steady
+sign_out
+sign_in
+wait_for 10 owned_by "$bande_program"
+steady
+echo "an upgrade of Bande's keyring keeps the name and the order of the PAM modules"
+
+printf 'hunter2\nsesame-open\nsesame-open\n' | as_ada passwd
+echo sesame-open > "$state/password"
+sign_out
+sign_in
+wait_for 10 owned_by "$bande_program"
+login_open
+[ "$(as_ada secret-tool lookup service mail)" = hunter2 ]
+gnome=$(bus list --no-legend --unique | awk -v pid="$(as_ada systemctl --user show --property MainPID --value gnome-keyring-daemon.service)" '$2 == pid { print $1; exit }')
+[ "$(bus get-property "$gnome" /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked)" = "b false" ]
+echo "both login keyrings follow a password change and open at the next sign-in"
+sign_out
+
+loginctl enable-linger ada
+systemctl start "user@$uid.service"
+bus call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.DBus.Peer Ping
+wait_for 10 owned_by "$gnome_program"
+sign_in
+wait_for 10 eval 'journalctl --no-pager --boot --quiet _SYSTEMD_USER_UNIT=bande-secrets.service --since "$since" --grep "waits in the bus queue" > /dev/null'
+owned_by "$gnome_program"
+steady
+login_open
+as_ada systemctl --user stop gnome-keyring-daemon.service
+wait_for 10 owned_by "$bande_program"
+[ "$(as_ada secret-tool lookup service mail)" = hunter2 ]
+steady
+echo "behind a GNOME Keyring that was already running, Bande's keyring waits, says why and takes the name once it is free"
+sign_out
+wait_for 30 eval '! owned_by "$bande_program"'
+[ "$(as_ada systemctl --user show --property ActiveState --value bande-secrets.service)" = active ]
+bus call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.DBus.Peer Ping
+wait_for 10 owned_by "$gnome_program"
+as_ada systemctl --user stop gnome-keyring-daemon.service
+sign_in
+wait_for 10 owned_by "$bande_program"
+login_open
+echo "without a Bande session the keyring lets the name go, and takes it back at the next sign-in"
+
+as_ada systemctl --user start gnome-keyring-daemon.service
+owned_by "$bande_program"
+apt-get remove -y -q bande-secrets < /dev/null
+wait_for 10 owned_by "$gnome_program"
+echo "removing Bande's keyring ends it, and the GNOME Keyring waiting in the queue gets the name"
+sign_out
+loginctl disable-linger ada

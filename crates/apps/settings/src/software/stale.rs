@@ -13,7 +13,11 @@ use zbus::zvariant::OwnedObjectPath;
 const PROC: &str = "/proc";
 const SESSION_SLICE: &str = "session.slice";
 const APP_SLICE: &str = "app.slice";
-const SESSION_UNITS: [&str; 2] = ["bande-compositor.service", "dbus.service"];
+const SESSION_UNITS: [&str; 3] = [
+    "bande-compositor.service",
+    "bande-secrets.service",
+    "dbus.service",
+];
 
 #[zbus::proxy(
     interface = "org.freedesktop.systemd1.Manager",

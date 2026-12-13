@@ -58,3 +58,8 @@ Restrictions: allow-stderr
 Tests: boot-screen
 Depends: bande-plymouth-theme, grub2-common, initramfs-tools, kmod
 Restrictions: needs-root, breaks-testbed, allow-stderr
+
+Tests: keyring-first
+Depends: bande-greeter, bande-secrets, libpam-bande-secrets, libsecret-tools, dbus-user-session,
+ passwd, python3, systemd, apt
+Restrictions: needs-root, breaks-testbed, allow-stderr, isolation-machine, needs-internet

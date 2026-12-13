@@ -3,9 +3,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bande_secrets::dialog::PROGRAM;
-use bande_secrets::service::Daemon;
-use bande_secrets::store::Store;
-use bande_secrets::{lock, network, pam};
+use bande_secrets::service::{BUS_NAME, Daemon};
+use bande_secrets::{lock, network, pam, queue};
 use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
 
 fn harden() -> rustix::io::Result<()> {
@@ -33,12 +32,27 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         pam::follow_changes(data_home, listener).await?;
         return Ok(());
     }
-    let daemon = Daemon::new(Store::load(data_home).await, PathBuf::from(PROGRAM));
+    let daemon = Daemon::new(data_home, PathBuf::from(PROGRAM));
     let connection = zbus::connection::Builder::session()?.build().await?;
-    daemon.serve(&connection).await?;
+    let executor = connection.executor();
+    let reply = daemon.serve(&connection).await?;
+    let (named, bus, logind) = (
+        daemon.clone(),
+        connection.clone(),
+        system.as_ref().ok().cloned(),
+    );
+    executor
+        .spawn(
+            async move {
+                if let Err(error) = queue::follow_sessions(named, bus, logind, reply).await {
+                    tracing::warn!("stopped following the Bande sessions for {BUS_NAME}: {error}");
+                }
+            },
+            "bande-secrets sessions",
+        )
+        .detach();
     match system {
         Ok(system) => {
-            let executor = connection.executor();
             let (agent, locks) = (daemon.clone(), daemon.clone());
             let watched = system.clone();
             executor

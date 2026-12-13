@@ -135,16 +135,21 @@ test ! -e "$root/usr/share/dbus-1/services/org.bande.Secrets.service"
 test -x "$root/usr/libexec/bande-secrets"
 test -x "$root/usr/libexec/bande-secrets-prompt"
 grep -qx 'ListenStream=%t/bande-secrets/pam' "$root/usr/lib/systemd/user/bande-secrets.socket"
-grep -qx 'BusName=org.freedesktop.secrets' "$root/usr/lib/systemd/user/bande-secrets.service"
+grep -qx 'Type=exec' "$root/usr/lib/systemd/user/bande-secrets.service"
+grep -qx 'RefuseManualStop=yes' "$root/usr/lib/systemd/user/bande-secrets.service"
+grep -qx 'RefuseManualStop=yes' "$root/usr/lib/systemd/user/bande-secrets.socket"
 field bande-secrets Provides | grep -qw org.freedesktop.secrets
 grep -qx 'WantedBy=bande-session.target' "$root/usr/lib/systemd/user/bande-secrets.service"
 [ -z "$(field bande-secrets Conflicts)" ]
+dpkg-deb --control "$debs/bande-secrets_${version}_$architecture.deb" "$root/DEBIAN"
+grep -q 'kill bande-secrets.service' "$root/DEBIAN/prerm"
 root=$(extract libpam-bande-secrets)
 test -s "$root/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)/security/pam_bande_secrets.so"
-grep -qP '^\toptional\tpam_bande_secrets.so$' "$root/usr/share/pam-configs/bande-secrets"
+grep -qP '^\toptional\tpam_bande_secrets.so$' "$root/usr/share/pam-configs/libpam-bande-secrets"
 field libpam-bande-secrets Depends | grep -qw libpam0g
 dpkg-deb --control "$debs/libpam-bande-secrets_${version}_$architecture.deb" "$root/DEBIAN"
-grep -q 'pam-auth-update --package --remove bande-secrets' "$root/DEBIAN/prerm"
+grep -q 'pam-auth-update --package --remove libpam-bande-secrets' "$root/DEBIAN/prerm"
+grep -q 'echo libpam-bande-secrets >> "$pam/seen"' "$root/DEBIAN/preinst"
 
 echo "== the automount service's user unit"
 root=$(extract bande-automount)

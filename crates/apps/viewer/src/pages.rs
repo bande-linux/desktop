@@ -1,9 +1,10 @@
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use bande_content::pdf::edit::{Change, Made, Pages, Refused};
-use bande_content::{EditFailure, edit_confined, read_file};
+use bande_content::{EditFailure, Failure, edit_confined, read_file};
 use bande_l10n::tr;
 use sha2::{Digest, Sha256};
 
@@ -86,12 +87,19 @@ impl PageEdit {
         let (pages, shown) = self
             .pages(count)
             .ok_or_else(|| tr!("This page cannot be changed that way."))?;
-        let earlier = read_file(path).map_err(|_| tr!("The file cannot be read."))?;
+        if let Self::Extract { to, .. } = self
+            && same_file(to, path)
+        {
+            return Err(tr!(
+                "A page cannot be saved over the document it comes from."
+            ));
+        }
+        let earlier = read_file(path).map_err(|failure| failed_read(failure, false))?;
         let read: [u8; 32] = Sha256::digest(&earlier).into();
         let mut sources = vec![earlier.as_slice()];
         let inserted = match self {
             Self::Insert { from, .. } => {
-                Some(read_file(from).map_err(|_| tr!("The file to insert cannot be read."))?)
+                Some(read_file(from).map_err(|failure| failed_read(failure, true))?)
             }
             _ => None,
         };
@@ -142,6 +150,24 @@ fn still_holds(path: &Path, read: &[u8; 32]) -> Result<bool, String> {
         }
     }
     Ok(hasher.finalize().as_slice() == read)
+}
+
+/// Whether `one` and `other` name the same file, by what they are on the disk.
+fn same_file(one: &Path, other: &Path) -> bool {
+    let held = |path: &Path| fs::metadata(path).ok().map(|file| (file.dev(), file.ino()));
+    match (held(one), held(other)) {
+        (Some(one), Some(other)) => one == other,
+        _ => false,
+    }
+}
+
+fn failed_read(failure: Failure, inserted: bool) -> String {
+    match failure {
+        Failure::FileTooLarge if inserted => tr!("The file to insert is larger than 512 MB."),
+        Failure::FileTooLarge => tr!("The file is larger than 512 MB."),
+        _ if inserted => tr!("The file to insert cannot be read."),
+        _ => tr!("The file cannot be read."),
+    }
 }
 
 /// Writes `earlier` back over the document at `path` when its content is still what the edit
@@ -201,6 +227,18 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn a_page_is_not_saved_over_the_document_it_comes_from() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("one.pdf");
+        std::fs::write(&path, b"read").unwrap();
+        let linked = folder.path().join("same.pdf");
+        std::fs::hard_link(&path, &linked).unwrap();
+        assert!(same_file(&path, &path));
+        assert!(same_file(&path, &linked));
+        assert!(!same_file(&path, &folder.path().join("other.pdf")));
+    }
 
     #[test]
     fn an_edit_goes_only_into_the_document_that_still_holds_what_was_read() {

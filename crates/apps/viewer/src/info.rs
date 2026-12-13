@@ -150,10 +150,11 @@ pub fn document_rows(opened: &Opened) -> Vec<Row> {
 fn signing_day(when: &str) -> Option<String> {
     let digits = when.strip_prefix("D:").unwrap_or(when);
     let (year, month, day) = (digits.get(0..4)?, digits.get(4..6)?, digits.get(6..8)?);
-    [year, month, day]
-        .iter()
-        .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| format!("{year}-{month}-{day}"))
+    let year: u32 = year.parse().ok()?;
+    let month: u32 = month.parse().ok()?;
+    let day: u32 = day.parse().ok()?;
+    ((1..=12).contains(&month) && (1..=31).contains(&day))
+        .then(|| format!("{year:04}-{month:02}-{day:02}"))
 }
 
 pub struct InfoPanel {

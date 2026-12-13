@@ -1308,7 +1308,9 @@ fn update(
             !signatures.is_empty() && certified.is_none_or(|allowed| allowed == NO_CHANGES);
         fill(pdf, &catalog, fields, &numbers, &mut writer, &mut rewrites)?;
     }
-    for (reference, rewrite) in &rewrites {
+    let mut changed: Vec<_> = rewrites.iter().collect();
+    changed.sort_by_key(|(reference, _)| (reference.obj_number, reference.gen_number));
+    for (reference, rewrite) in changed {
         let object = pdf
             .xref()
             .get::<Object<'_>>((*reference).into())

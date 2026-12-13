@@ -400,14 +400,20 @@ msgstr "Öppna {name}"
 msgid "This page cannot be changed that way."
 msgstr "Den här sidan kan inte ändras på det sättet."
 
-msgid "The file cannot be read."
-msgstr "Det går inte att läsa filen."
-
-msgid "The file to insert cannot be read."
-msgstr "Filen som ska infogas kan inte läsas."
+msgid "A page cannot be saved over the document it comes from."
+msgstr "En sida kan inte sparas över dokumentet den kommer från."
 
 msgid "You may not have permission to change it, or the disk is full."
 msgstr "Du kanske inte har behörighet att ändra den, eller så är disken full."
+
+msgid "The file cannot be read."
+msgstr "Det går inte att läsa filen."
+
+msgid "The file to insert is larger than 512 MB."
+msgstr "Filen som ska infogas är större än 512 MB."
+
+msgid "The file to insert cannot be read."
+msgstr "Filen som ska infogas kan inte läsas."
 
 msgid "The document is damaged or is not a PDF document."
 msgstr "Dokumentet är skadat eller inte ett PDF-dokument."

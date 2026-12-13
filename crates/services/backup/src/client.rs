@@ -116,7 +116,6 @@ pub trait Backup {
     ) -> zbus::Result<()>;
     fn erase_and_choose(&self, block: &str, password: &str) -> zbus::Result<()>;
     fn set_excluded(&self, folders: Vec<String>) -> zbus::Result<()>;
-    fn release(&self) -> zbus::Result<()>;
     fn stop(&self) -> zbus::Result<()>;
     fn stop_using(&self) -> zbus::Result<()>;
     fn back_up_now(&self) -> zbus::Result<()>;

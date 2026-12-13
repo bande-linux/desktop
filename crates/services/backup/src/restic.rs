@@ -49,7 +49,6 @@ pub enum StopReason {
     NoSpace,
     OnBattery,
     Reconfigured,
-    Released,
     Stopped,
     ReadingAbandoned,
 }

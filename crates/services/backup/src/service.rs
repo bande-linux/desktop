@@ -28,7 +28,6 @@ pub const DAY: u64 = 24 * HOUR;
 const CONFIGURE: &str = "org.bande.backup.configure";
 const CONTROL: &str = "org.bande.backup.control";
 const ALLOW_INTERACTION: u32 = 1;
-const RELEASE_LIMIT: Duration = Duration::from_secs(40);
 const STOP_WAIT: Duration = Duration::from_secs(20);
 const LIST_LIMIT: Duration = Duration::from_secs(60);
 const RESTORE_LIMIT: Duration = Duration::from_secs(600);
@@ -304,19 +303,6 @@ impl Service {
             ));
         }
         self.send(Command::SetExcluded(folders))
-    }
-
-    async fn release(
-        &self,
-        #[zbus(connection)] connection: &zbus::Connection,
-        #[zbus(header)] header: Header<'_>,
-    ) -> fdo::Result<()> {
-        authorize(connection, &header, CONTROL).await?;
-        let (done, finished) = mpsc::channel();
-        self.send(Command::Release(done))?;
-        blocking::unblock(move || finished.recv_timeout(RELEASE_LIMIT))
-            .await
-            .map_err(|_| fdo::Error::Failed("the backup is still stopping".to_owned()))
     }
 
     async fn stop(

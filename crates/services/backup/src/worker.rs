@@ -49,7 +49,6 @@ pub enum Command {
         password: String,
     },
     SetExcluded(Vec<String>),
-    Release(Sender<()>),
     Stop(Sender<()>),
     Read(Reading),
     ReadFinished,
@@ -211,7 +210,6 @@ pub struct Worker {
     run_again: bool,
     browser: Option<Browser>,
     reading: usize,
-    releases: Vec<Sender<()>>,
     stops: Vec<Sender<()>>,
 }
 
@@ -226,7 +224,6 @@ impl Worker {
             run_again: false,
             browser: None,
             reading: 0,
-            releases: Vec::new(),
             stops: Vec::new(),
         }
     }
@@ -270,7 +267,6 @@ impl Worker {
             Command::SetExcluded(folders) => {
                 self.shared.change(|state| state.excluded = folders);
             }
-            Command::Release(done) => self.release(done),
             Command::Stop(done) => self.stop(done),
             Command::Read(reading) => self.read(reading),
             Command::ReadFinished => {
@@ -311,16 +307,6 @@ impl Worker {
         }
     }
 
-    fn release(&mut self, done: Sender<()>) {
-        self.run_again = false;
-        self.releases.push(done);
-        if self.busy {
-            self.shared.stopper.stop(StopReason::Released);
-        }
-        self.end_browser();
-        self.unmount_when_unused();
-    }
-
     fn stop(&mut self, done: Sender<()>) {
         self.run_again = false;
         if self.backing_up {
@@ -334,7 +320,6 @@ impl Worker {
     fn unmount_when_unused(&mut self) {
         if !self.busy && self.browser.is_none() && self.reading == 0 {
             disk::unmount();
-            answer(&mut self.releases);
         }
     }
 
@@ -950,7 +935,7 @@ impl Run<'_> {
     fn note_stop(&self, reason: StopReason) {
         match reason {
             StopReason::Paused => self.shared.set_phase(phase::PAUSED),
-            StopReason::DiskGone | StopReason::Released => {
+            StopReason::DiskGone => {
                 self.shared.set_phase(phase::DISK_AWAY);
                 note_overdue(self.shared, &self.shared.state());
             }

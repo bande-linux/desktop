@@ -106,19 +106,6 @@ impl State {
         }
     }
 
-    pub(crate) fn activate_window(&mut self, identifier: &str) {
-        let Some(index) = self.windows.iter().position(|window| {
-            window
-                .foreign
-                .as_ref()
-                .is_some_and(|handle| handle.identifier() == identifier)
-        }) else {
-            return;
-        };
-        let surface = self.windows[index].surface().clone();
-        self.bring_forward(&surface);
-    }
-
     pub(crate) fn request_attention(&self, app_id: String) {
         if app_id == self.active_app {
             return;

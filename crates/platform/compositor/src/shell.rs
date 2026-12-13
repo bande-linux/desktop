@@ -552,9 +552,6 @@ impl Dispatch<BandeShellV1, ()> for State {
             bande_shell_v1::Request::ForceQuitApp { app_id } => state.force_quit_app(&app_id),
             bande_shell_v1::Request::ReopeningApp { app_id } => state.note_app_reopening(app_id),
             bande_shell_v1::Request::ShowForceQuit => state.open_force_quit(),
-            bande_shell_v1::Request::ActivateWindow { identifier } => {
-                state.activate_window(&identifier);
-            }
             bande_shell_v1::Request::DismissOnPressOutside { surface } => {
                 crate::effect::dismiss_on_press_outside(&surface);
             }

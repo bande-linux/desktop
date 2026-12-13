@@ -215,12 +215,6 @@ impl StatusClient {
             }
             Command::HideApp => report("hide the app", window.hide_app(&self.app_id)),
             Command::QuitApp => report("quit the app", window.quit_app(&self.app_id)),
-            Command::ShowWindow(identifier) => {
-                report(
-                    "bring the window forward",
-                    window.activate_window(&identifier),
-                );
-            }
             Command::AppAction(id) => self.run_app_action(window, &id),
             Command::ShowBatteryPercentage(shown) => {
                 self.bar.set_battery_percentage(shown);
@@ -293,7 +287,7 @@ impl StatusClient {
         }
     }
 
-    fn cascade(&self, window: &Window) -> Menu {
+    fn cascade(&self) -> Menu {
         let actions: Vec<(String, String)> = self
             .entry()
             .map(|entry| {
@@ -304,25 +298,12 @@ impl StatusClient {
                     .collect()
             })
             .unwrap_or_default();
-        let windows: Vec<(String, String)> = window
-            .app_windows(&self.app_id)
-            .into_iter()
-            .map(|shown| {
-                let title = if shown.title.is_empty() {
-                    self.bar.app().to_owned()
-                } else {
-                    shown.title
-                };
-                (shown.identifier, title)
-            })
-            .collect();
         cascade(&AppMenus {
             name: self.bar.app(),
             root: self.app_root.as_ref(),
             laid_out: is_bande_app_menu(&self.menu_key),
             item: &self.menu_key,
             actions: &actions,
-            windows: &windows,
         })
     }
 
@@ -339,7 +320,7 @@ impl StatusClient {
     }
 
     fn show_app_menu(&mut self, window: &mut Window, anchor: Rect) {
-        let menu = self.cascade(window);
+        let menu = self.cascade();
         report(
             "open the app's menus",
             window.show_menu(menu, MenuPlacement::Below(anchor)),

@@ -357,7 +357,6 @@ pub struct AppMenus<'a> {
     pub laid_out: bool,
     pub item: &'a str,
     pub actions: &'a [(String, String)],
-    pub windows: &'a [(String, String)],
 }
 
 fn app_items(name: &str) -> [MenuItem; 5] {
@@ -371,28 +370,18 @@ fn app_items(name: &str) -> [MenuItem; 5] {
 }
 
 pub fn cascade(menus: &AppMenus<'_>) -> Menu {
-    let mut items =
-        match menus.root {
-            Some(root) if menus.laid_out => {
-                return app_menu(root, menus.item)
-                    .searchable(&tr!("Type to search"), &tr!("No Results"));
-            }
-            Some(root) => app_menu(root, menus.item).items,
-            None => {
-                let mut items: Vec<MenuItem> = menus
-                    .actions
-                    .iter()
-                    .map(|(id, title)| item(title, &Command::AppAction(id.clone())))
-                    .collect();
-                if !items.is_empty() && !menus.windows.is_empty() {
-                    items.push(MenuItem::separator());
-                }
-                items.extend(menus.windows.iter().map(|(identifier, title)| {
-                    item(title, &Command::ShowWindow(identifier.clone()))
-                }));
-                items
-            }
-        };
+    let mut items = match menus.root {
+        Some(root) if menus.laid_out => {
+            return app_menu(root, menus.item)
+                .searchable(&tr!("Type to search"), &tr!("No Results"));
+        }
+        Some(root) => app_menu(root, menus.item).items,
+        None => menus
+            .actions
+            .iter()
+            .map(|(id, title)| item(title, &Command::AppAction(id.clone())))
+            .collect(),
+    };
     if !items.is_empty() {
         items.push(MenuItem::separator());
     }

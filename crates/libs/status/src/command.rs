@@ -27,7 +27,6 @@ pub enum Command {
     ShowBatteryPercentage(bool),
     QuitApp,
     AppAction(String),
-    ShowWindow(String),
     OpenClock,
 }
 
@@ -73,7 +72,6 @@ impl Command {
             Self::HideApp => "hide-app".to_owned(),
             Self::QuitApp => "quit-app".to_owned(),
             Self::AppAction(id) => format!("app-action:{id}"),
-            Self::ShowWindow(identifier) => format!("window:{identifier}"),
             Self::OpenClock => "open-clock".to_owned(),
             Self::HideOthers => "hide-others".to_owned(),
             Self::ShowAll => "show-all".to_owned(),
@@ -112,7 +110,6 @@ impl Command {
             "hide-app" => Self::HideApp,
             "quit-app" => Self::QuitApp,
             "app-action" => Self::AppAction(argument.to_owned()),
-            "window" => Self::ShowWindow(argument.to_owned()),
             "open-clock" => Self::OpenClock,
             "hide-others" => Self::HideOthers,
             "show-all" => Self::ShowAll,

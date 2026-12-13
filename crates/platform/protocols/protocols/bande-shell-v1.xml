@@ -114,8 +114,7 @@
       <description summary="hide every window of an app">
         Fades out every window of the app with this app id, for Hide in the
         app's menu or its Taskbar menu. The windows take no input while hidden.
-        activate_app, activate_window or an activation request from the app shows
-        them again.
+        activate_app or an activation request from the app shows them again.
       </description>
       <arg name="app_id" type="string"/>
     </request>
@@ -146,16 +145,6 @@
         has one. Shell and session clients are never killed.
       </description>
       <arg name="app_id" type="string"/>
-    </request>
-
-    <request name="activate_window">
-      <description summary="bring one window forward">
-        Shows, restores if minimized, raises and focuses the window whose
-        ext_foreign_toplevel_handle_v1 identifier is given, as picking a window
-        from the app's menus below a window's menu button does. The shell learns
-        the windows, their titles and app ids through ext_foreign_toplevel_list_v1.
-      </description>
-      <arg name="identifier" type="string"/>
     </request>
 
     <event name="attention_requested">

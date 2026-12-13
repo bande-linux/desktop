@@ -174,11 +174,6 @@ impl Window {
         self.flush()
     }
 
-    pub fn activate_window(&mut self, identifier: &str) -> Result<(), WindowError> {
-        self.shell()?.activate_window(identifier.to_owned());
-        self.flush()
-    }
-
     pub fn confirm_session_end(&mut self, ending: SessionEnd) -> Result<(), WindowError> {
         self.shell()?.confirm_session_end(ending);
         self.flush()

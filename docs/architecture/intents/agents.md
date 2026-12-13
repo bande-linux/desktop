@@ -196,8 +196,8 @@ A call answers within 15 seconds with a result, or `running` or `waiting`, a `jo
 has come, and the sentence to
 tell the person. A client that asks for progress on a call is told, as notifications, how far
 the job has come while it waits. A client that declares the tasks extension gets a task backed by
-the same job: `tasks/get` waits as `job` does and gives the task's state, how far it has come and,
-at its end, its outcome, and `tasks/list` names all of the agent's jobs of the last hour, live and
+the same job: `tasks/get` tells its state, how far it has come and, at its end, its outcome without
+waiting, and `tasks/list` names all of the agent's jobs of the last hour, live and
 ended. A cancelled request stops the job it started, so what was still being done ends and keeps
 its undo; it never touches another agent's job, and a cancelled wait on someone else's call does
 not stop that call. `undo` with a `job` stops it the same way, and answers with how it ended. An approval

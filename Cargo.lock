@@ -2373,6 +2373,7 @@ dependencies = [
  "bande-wallpaper",
  "bande-xdg",
  "smithay",
+ "tempfile",
  "tracing",
  "zbus",
 ]

@@ -131,6 +131,13 @@ fn write_config() {
 
 #[test]
 fn banners_keep_their_place_while_notifications_open_and_close() {
+    let home = tempfile::tempdir().expect("a temporary home");
+    // SAFETY: this binary's only test sets these before it starts any connection or the
+    // shell, so no other thread reads the environment yet.
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", home.path().join("config"));
+        std::env::set_var("XDG_DATA_HOME", home.path().join("data"));
+    }
     write_config();
     let asked = Arc::new(AtomicBool::new(false));
     let _portal = Builder::session()
@@ -179,6 +186,11 @@ fn banners_keep_their_place_while_notifications_open_and_close() {
         let banner = session.until("a banner", |shown| {
             if let Some(column) = column {
                 assert_in_column(&empty, shown, column);
+            } else if let Some(stray) = leftmost_change(&before, shown) {
+                assert!(
+                    stray > WIDTH / 2 - SLACK,
+                    "a frame showed a banner at x = {stray}"
+                );
             }
             leftmost_change(&before, shown).is_some()
         });

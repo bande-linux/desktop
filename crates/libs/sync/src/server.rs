@@ -205,8 +205,13 @@ impl<'a, B: Backend> Server<'a, B> {
                         exec: false,
                     };
                     let began = (self.uptime)();
-                    self.backend
-                        .write(&path, &mut io::empty(), meta, Condition::New)?;
+                    match self
+                        .backend
+                        .write(&path, &mut io::empty(), meta, Condition::New)
+                    {
+                        Ok(_) => {}
+                        Err(fault) => return self.clear_lock(&lock, &[token]).and(Err(fault)),
+                    }
                     if self.lock_names(&lock)?.as_deref() != Some(std::slice::from_ref(&token)) {
                         return Err(Fault::Locked);
                     }

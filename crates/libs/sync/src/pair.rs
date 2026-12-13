@@ -1,13 +1,12 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 
 use crate::backend::Backend;
 use crate::brake::Brake;
 use crate::disk::Disk;
 use crate::model::{
-    Digest, Fault, Here, OWN, Result, Stamp, There, ancestors, digest_of, is_usable, is_within,
-    join, name, parent, stopping,
+    Digest, Fault, Here, OWN, Result, Stamp, ancestors, digest_of, is_within, name, parent,
 };
 use crate::names;
 use crate::run::Run;
@@ -82,15 +81,6 @@ pub struct Report {
     pub conflicts: usize,
     /// What is left as it is for now, and why.
     pub held: BTreeSet<(String, Held)>,
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Preview {
-    pub here: usize,
-    pub there: usize,
-    pub up: usize,
-    pub down: usize,
-    pub same: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,13 +175,6 @@ impl<D: Disk, B: Backend> Pair<D, B> {
         })
     }
 
-    /// Goes on with the folder that is now in place of the one that was set up, which has its
-    /// mark.
-    pub fn accept_folder(&self) -> Result<()> {
-        let root = self.disk.open()?;
-        self.store.set_text("root", &root.to_string())
-    }
-
     fn check_here(&self) -> Result<Option<Stop>> {
         let root = match self.disk.open() {
             Ok(root) => root,
@@ -222,66 +205,6 @@ impl<D: Disk, B: Backend> Pair<D, B> {
             Some(stop) => Ok(Some(stop)),
             None => self.check_there(),
         }
-    }
-
-    /// Counts what the first sync would do, reading no content.
-    pub fn preview(&self) -> Result<Preview> {
-        self.disk.open()?;
-        let mut here = BTreeMap::new();
-        let mut folders = vec![String::new()];
-        while let Some(folder) = folders.pop() {
-            let items = match self.disk.list(&folder) {
-                Ok(listed) => listed.items,
-                Err(fault) if folder.is_empty() => return Err(fault),
-                Err(fault) => {
-                    stopping(fault)?;
-                    continue;
-                }
-            };
-            for (name, item) in items {
-                let path = join(&folder, &name);
-                if self.settings.leaves_out(&path) {
-                    continue;
-                }
-                match item {
-                    Here::Folder => folders.push(path),
-                    Here::File { stamp, .. } => {
-                        here.insert(path, stamp.size);
-                    }
-                    Here::Other => {}
-                }
-            }
-        }
-        let mut preview = Preview {
-            here: here.len(),
-            ..Preview::default()
-        };
-        let mut folders = vec![String::new()];
-        while let Some(folder) = folders.pop() {
-            for (name, item) in self.backend.list(&folder)? {
-                let path = join(&folder, &name);
-                if !is_usable(&name) || self.settings.leaves_out(&path) {
-                    continue;
-                }
-                match item {
-                    There::Folder => folders.push(path),
-                    There::File(version) => {
-                        preview.there += 1;
-                        match here.remove(&path) {
-                            Some(size) if size == version.size => preview.same += 1,
-                            Some(_) => {
-                                preview.up += 1;
-                                preview.down += 1;
-                            }
-                            None => preview.down += 1,
-                        }
-                    }
-                    There::Other => {}
-                }
-            }
-        }
-        preview.up += here.len();
-        Ok(preview)
     }
 
     /// Makes both sides the same as far as possible now.
@@ -415,9 +338,12 @@ impl<D: Disk, B: Backend> Pair<D, B> {
             Keep::Other => {
                 self.disk.trash(&conflict.path)?;
                 self.disk.rename(&conflict.copy, &conflict.path)?;
+                self.disk.flush(parent(&conflict.path))?;
+                self.disk.flush(parent(&conflict.copy))?;
             }
             Keep::This => {
                 self.disk.trash(&conflict.copy)?;
+                self.disk.flush(parent(&conflict.copy))?;
             }
         }
         self.store.end_conflict(conflict.id)

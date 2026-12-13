@@ -69,6 +69,22 @@ impl TestClient {
         self.globals.toplevels.popups.len() - 1
     }
 
+    pub fn set_window_geometry(
+        &mut self,
+        server: &mut Compositor,
+        index: usize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) {
+        self.windows[index]
+            .1
+            .set_window_geometry(x, y, width, height);
+        self.windows[index].0.commit();
+        self.exchange(server);
+    }
+
     pub fn maximize(&mut self, server: &mut Compositor, index: usize) {
         self.windows[index].2.set_maximized();
         self.exchange(server);
@@ -77,6 +93,10 @@ impl TestClient {
     pub fn minimize(&mut self, server: &mut Compositor, index: usize) {
         self.windows[index].2.set_minimized();
         self.exchange(server);
+    }
+
+    pub fn configured_size(&self) -> (i32, i32) {
+        self.globals.toplevels.configured
     }
 
     pub fn fill_configured_size(&mut self, server: &mut Compositor, index: usize) {

@@ -450,22 +450,29 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
 
     fn end_stage(&mut self, stage: &Stage, staged: &str) -> Result<()> {
         let Some(fetched) = stage.fetched else {
-            return self.disk.remove_file(staged);
+            return self.trash_stage(staged);
         };
         let is_file = matches!(self.disk.look(staged)?, Some(Here::File { .. }));
         if is_file && self.disk.written_to(staged)? != Some(true) {
             let seen = self.read_here(staged)?;
             if seen.digest == fetched {
-                return self.disk.remove_file(staged);
+                return self.trash_stage(staged);
             }
             if Some(seen.digest) == stage.displaced {
                 self.disk.flush(parent(&stage.path))?;
                 self.disk.flush(OWN)?;
                 self.note_placed(stage)?;
-                return self.disk.remove_file(staged);
+                return self.trash_stage(staged);
             }
         }
         self.keep_here(staged, &stage.path, &stage.path, Some(&fetched))
+    }
+
+    fn trash_stage(&self, staged: &str) -> Result<()> {
+        match self.disk.trash(staged) {
+            Ok(_) | Err(Fault::Missing) => Ok(()),
+            Err(fault) => Err(fault),
+        }
     }
 
     fn keep_here(
@@ -1378,7 +1385,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         let digest = stage.fetched.ok_or(Fault::Changed)?;
         if self.store.intended(&path)?.contains(&digest) {
             self.again = true;
-            self.disk.remove_file(&staged)?;
+            self.disk.trash(&staged).map(drop)?;
             let agreed = Agreed {
                 digest,
                 exec: version.exec.unwrap_or(false),
@@ -1571,7 +1578,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
             .filter(|record| record.digest == fetched && agrees_exec(record.exec));
         if let Some(record) = touched {
             self.again = true;
-            self.disk.remove_file(staged)?;
+            self.disk.trash(staged).map(drop)?;
             let agreed = Agreed {
                 version: Some(version.clone()),
                 there_at: self.there_at,
@@ -1588,7 +1595,7 @@ impl<'a, D: Disk, B: Backend> Run<'a, D, B> {
         };
         if intended.contains(&fetched) || cut_off {
             self.again = true;
-            self.disk.remove_file(staged)?;
+            self.disk.trash(staged).map(drop)?;
             let exec = version.exec.unwrap_or(seen.is_some_and(|seen| seen.exec));
             let agreed = agreed_at(None, exec);
             return self.agree(path, Record::File(agreed));

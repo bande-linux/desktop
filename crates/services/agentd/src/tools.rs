@@ -1,9 +1,11 @@
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use bande_intents::{
-    Client, Definition, Dict, Effect, Kind, Manifest, Manifests, Prepared, Reason, Refusal,
+    Client, Definition, Dict, Effect, Follow, Kind, Manifest, Manifests, Prepared, Reason, Refusal,
     Returns, dict_to_json, domain,
 };
 use bande_l10n::tr;
@@ -42,6 +44,56 @@ impl From<Refusal> for Failure {
 }
 
 type Answer = Result<Json, Failure>;
+
+/// One request of one connection: what its answer and progress are written to, whether its caller
+/// asked to be told of progress, and the call it began, so that one line on the connection can
+/// stop the request's job.
+pub struct Request {
+    id: Arc<Json>,
+    told: bool,
+    writes: Arc<std::sync::Mutex<UnixStream>>,
+    began: std::sync::Mutex<Vec<Arc<Call>>>,
+}
+
+impl Request {
+    pub fn new(id: Json, told: bool, writes: &Arc<std::sync::Mutex<UnixStream>>) -> Self {
+        Self {
+            id: Arc::new(id),
+            told,
+            writes: Arc::clone(writes),
+            began: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Tells the caller how far the request's call has come, when it asked to be told.
+    fn tell(&self, done: u64, total: u64) {
+        if !self.told {
+            return;
+        }
+        let mut line = json!({
+            "id": *self.id,
+            "progress": { "done": done, "total": total },
+        })
+        .to_string()
+        .into_bytes();
+        line.push(b'\n');
+        if let Err(error) = locked(&self.writes).write_all(&line) {
+            tracing::debug!("progress could not be told: {error}");
+        }
+    }
+
+    /// Remembers the call the request began, so that it can be stopped.
+    pub fn began(&self, call: Arc<Call>) {
+        locked(&self.began).push(call);
+    }
+
+    /// Stops the jobs the request began, and nothing else's.
+    pub fn stop(&self) {
+        for call in std::mem::take(&mut *locked(&self.began)) {
+            call.stop();
+        }
+    }
+}
 
 fn invalid(message: String) -> Failure {
     Refusal::new(Reason::InvalidArgument, message).into()
@@ -316,31 +368,45 @@ fn error_of(failure: Failure) -> Json {
     error
 }
 
-/// The connection's answer to one line: `{id, answer}` or `{id, error}`.
-pub fn answer(broker: &Arc<Broker>, caller: &Caller, line: &[u8]) -> Json {
-    let request: Map<String, Json> = match serde_json::from_slice(line) {
-        Ok(Json::Object(request)) => request,
-        _ => {
-            return json!({ "id": Json::Null, "error": error_of(invalid(tr!(
-                "Each line is one JSON object: {example}",
-                example = r#"{"id", "tool", "arguments"}"#
-            ))) });
-        }
+/// The answer to a line that was not one JSON object.
+pub fn unsaid() -> Json {
+    json!({ "id": Json::Null, "error": error_of(invalid(tr!(
+        "Each line is one JSON object: {example}",
+        example = r#"{"id", "tool", "arguments"}"#
+    ))) })
+}
+
+/// The connection's answer to one request: `{id, answer}` or `{id, error}`, or `{id, progress}`
+/// lines while its caller is told how far its call has come.
+pub fn answer(
+    broker: &Arc<Broker>,
+    caller: &Caller,
+    request: &Arc<Request>,
+    message: &Json,
+) -> Json {
+    let Some(fields) = message.as_object() else {
+        return unsaid();
     };
-    let id = request.get("id").cloned().unwrap_or(Json::Null);
-    let answered = broker.busy(|| call(broker, caller, &request, line.len()));
+    let id = fields.get("id").cloned().unwrap_or(Json::Null);
+    let answered = broker.busy(|| call(broker, caller, fields, request));
     match answered {
         Ok(result) => json!({ "id": id, "answer": fit(with_time(result)) }),
         Err(failure) => json!({ "id": id, "error": error_of(failure) }),
     }
 }
 
-fn call(broker: &Arc<Broker>, caller: &Caller, request: &Map<String, Json>, size: usize) -> Answer {
+fn call(
+    broker: &Arc<Broker>,
+    caller: &Caller,
+    request: &Map<String, Json>,
+    of: &Arc<Request>,
+) -> Answer {
     let tool = request
         .get("tool")
         .and_then(Json::as_str)
         .ok_or_else(|| invalid(tr!("Name the “tool”")))?;
     let arguments = arguments_of(request)?;
+    let size = message_size(request);
     let (agent, limits) = broker
         .limits(caller)
         .map_err(|message| Refusal::new(Reason::AccessDenied, message))?;
@@ -351,6 +417,7 @@ fn call(broker: &Arc<Broker>, caller: &Caller, request: &Map<String, Json>, size
         manifests: broker.manifests(),
         agent,
         size,
+        request: of,
     };
     match tool {
         "find" => tools.find(&arguments),
@@ -359,9 +426,15 @@ fn call(broker: &Arc<Broker>, caller: &Caller, request: &Map<String, Json>, size
         "run" => tools.run(&arguments, false),
         "ask" => tools.run(&arguments, true),
         "job" => tools.job(&arguments),
+        "jobs" => tools.jobs(&arguments),
         "undo" => tools.undo(&arguments, false),
         direct => tools.direct(direct, &arguments),
     }
+}
+
+/// How many bytes the request came as, which counts towards the agent's numbers.
+fn message_size(request: &Map<String, Json>) -> usize {
+    Json::Object(request.clone()).to_string().len()
 }
 
 struct Tools<'a> {
@@ -371,6 +444,7 @@ struct Tools<'a> {
     manifests: Manifests,
     agent: Agent,
     size: usize,
+    request: &'a Arc<Request>,
 }
 
 impl Tools<'_> {
@@ -909,6 +983,7 @@ impl Tools<'_> {
         log::write(&folder, &self.agent.token, &entry).map_err(Refusal::unavailable)?;
         let call = Call::new(&self.agent.name, key, effects, asked, references);
         self.broker.calls.keep(&handle, &call);
+        self.request.began(call.clone());
         self.broker.changed();
         let performer = Client::new(&self.broker.session).limited(self.limits.clone());
         let broker = Arc::clone(self.broker);
@@ -918,7 +993,10 @@ impl Tools<'_> {
         let started = std::thread::Builder::new()
             .name("perform".to_owned())
             .spawn(move || {
-                let performed = performer.perform(prepared);
+                let performed = performer.perform_following(prepared, &|follow| match follow {
+                    Follow::Started(job) => running.started(job),
+                    Follow::Progressed { done, total } => running.progressed(done, total),
+                });
                 let answered: Answered = match performed {
                     Ok(performed) => {
                         entry.outcome = Outcome::Done;
@@ -993,7 +1071,7 @@ impl Tools<'_> {
     }
 
     fn waited(&self, handle: &str, call: &Call) -> Answer {
-        match call.wait(PATIENCE) {
+        match call.wait(PATIENCE, &|done, total| self.request.tell(done, total)) {
             Some(Ok(answer)) => Ok(answer),
             Some(Err(refusal)) => Err(refusal.into()),
             None => Ok(pending(handle, call)),
@@ -1016,7 +1094,7 @@ impl Tools<'_> {
         {
             return Ok(None);
         }
-        match call.wait(Duration::ZERO) {
+        match call.wait(Duration::ZERO, &|_, _| {}) {
             None => {
                 let mut answer = pending(&handle, &call);
                 if let Some(fields) = answer.as_object_mut() {
@@ -1055,8 +1133,9 @@ impl Tools<'_> {
             .unwrap_or(true)
     }
 
+    /// Waits for one job, or tells where it stands without waiting.
     fn job(&self, arguments: &Map<String, Json>) -> Answer {
-        accept(arguments, &["job"])?;
+        accept(arguments, &["job", "wait"])?;
         let handle = text(arguments, "job")?.ok_or_else(|| invalid(tr!("Name the “job”")))?;
         let call = self
             .broker
@@ -1068,16 +1147,47 @@ impl Tools<'_> {
                     tr!("There is no such job any more"),
                 ))
             })?;
-        self.waited(handle, &call)
+        match arguments.get("wait") {
+            Some(Json::Bool(false)) => match call.wait(Duration::ZERO, &|_, _| {}) {
+                Some(Ok(answer)) => Ok(answer),
+                Some(Err(refusal)) => Err(refusal.into()),
+                None => Ok(pending(handle, &call)),
+            },
+            _ => self.waited(handle, &call),
+        }
+    }
+
+    /// The agent's calls of the last hour, as tasks tell them: live and ended.
+    fn jobs(&self, arguments: &Map<String, Json>) -> Answer {
+        accept(arguments, &[])?;
+        let jobs: Vec<Json> = self
+            .broker
+            .calls
+            .list(&self.agent.name)
+            .into_iter()
+            .map(|(job, call)| json!({ "job": job, "state": call.state() }))
+            .collect();
+        Ok(json!({ "jobs": jobs }))
     }
 
     fn undo(&self, arguments: &Map<String, Json>, asks: bool) -> Answer {
         accept(arguments, &["receipt", "job", "again"])?;
-        if text(arguments, "job")?.is_some() {
-            return Err(Refusal::unavailable(tr!(
-                "A job can’t be stopped from here yet. Wait for it with job, then undo its receipt."
-            ))
-            .into());
+        if let Some(handle) = text(arguments, "job")? {
+            if arguments.contains_key("receipt") {
+                return Err(invalid(tr!("Give a “receipt” or a “job”, not both")));
+            }
+            let call = self
+                .broker
+                .calls
+                .get(&self.agent.name, handle)
+                .ok_or_else(|| {
+                    Failure::from(Refusal::new(
+                        Reason::Expired,
+                        tr!("There is no such job any more"),
+                    ))
+                })?;
+            call.stop();
+            return self.waited(handle, &call);
         }
         let receipt = text(arguments, "receipt")?
             .ok_or_else(|| invalid(tr!("Name the “receipt”")))?
@@ -1093,7 +1203,7 @@ impl Tools<'_> {
         keyed.insert("receipt".to_owned(), Json::String(receipt.clone()));
         let key = self.key("undo", &receipt, &keyed);
         if let Some((_, call)) = self.broker.calls.earlier(&self.agent.name, &key)
-            && let Some(Ok(answer)) = call.wait(Duration::ZERO)
+            && let Some(Ok(answer)) = call.wait(Duration::ZERO, &|_, _| {})
         {
             return Ok(answer);
         }
@@ -1109,6 +1219,17 @@ impl Tools<'_> {
         )
     }
 
+    /// The tool names of the permitted intents of the domain `tool` seems to name, or of every
+    /// permitted domain when it does not.
+    fn near(&self, tool: &str) -> Vec<String> {
+        let wanted = tool.split('_').next().unwrap_or_default();
+        self.permitted_intents()
+            .filter(|(_, id, _)| wanted.is_empty() || domain(id) == wanted)
+            .map(|(_, id, _)| id.replace('.', "_"))
+            .take(MOST_INTENTS * 4)
+            .collect()
+    }
+
     fn direct(&self, tool: &str, arguments: &Map<String, Json>) -> Answer {
         let id = self
             .permitted_intents()
@@ -1116,13 +1237,16 @@ impl Tools<'_> {
             .find(|id| id.replace('.', "_") == tool)
             .cloned()
             .ok_or_else(|| {
-                Failure::from(Refusal::new(
-                    Reason::UnknownIntent,
-                    tr!(
-                        "There is no tool “{tool}”. Use find, get, intents, run, ask, job or undo.",
-                        tool = tool
-                    ),
-                ))
+                Failure::from(
+                    Refusal::new(
+                        Reason::UnknownIntent,
+                        tr!(
+                            "There is no tool “{tool}”. Use find, get, intents, run, ask, job or undo.",
+                            tool = tool
+                        ),
+                    )
+                    .candidates(self.near(tool)),
+                )
             })?;
         let mut given = arguments.clone();
         let again = flag(&given, "again")?;
@@ -1140,7 +1264,8 @@ fn pending(handle: &str, call: &Call) -> Json {
         true => ("waiting", tr!("I asked you on the screen; answer there.")),
         false => ("running", tr!("This is still being done.")),
     };
-    json!({ "state": state, "job": handle, "say": say })
+    let (done, total) = call.come();
+    json!({ "state": state, "job": handle, "done": done, "total": total, "say": say })
 }
 
 fn referenced(definition: &Definition, given: &Map<String, Json>) -> Vec<String> {

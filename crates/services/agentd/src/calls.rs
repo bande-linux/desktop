@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use bande_intents::{Reason, Refusal};
+use bande_intents::{JobHandle, Reason, Refusal};
 use serde_json::{Value as Json, json};
 
 use crate::agents::Agents;
@@ -26,6 +27,9 @@ pub struct Call {
     pub asked: bool,
     made: Instant,
     ended: Mutex<Option<Answered>>,
+    job: Mutex<Option<JobHandle>>,
+    stopping: AtomicBool,
+    come: Mutex<(u64, u64)>,
     done: Condvar,
 }
 
@@ -56,6 +60,9 @@ impl Call {
             asked,
             made,
             ended: Mutex::new(None),
+            job: Mutex::new(None),
+            stopping: AtomicBool::new(false),
+            come: Mutex::new((0, 0)),
             done: Condvar::new(),
         })
     }
@@ -65,13 +72,53 @@ impl Call {
         self.done.notify_all();
     }
 
-    /// The outcome, if it comes within `patience`.
-    pub fn wait(&self, patience: Duration) -> Option<Answered> {
+    /// The plan's job, which can be stopped while it runs; a stop that came before it was
+    /// named stops it now.
+    pub fn started(&self, job: JobHandle) {
+        let mut held = locked(&self.job);
+        *held = Some(job);
+        if self.stopping.load(Ordering::Acquire)
+            && let Some(job) = held.as_ref()
+            && let Err(refusal) = job.cancel()
+        {
+            tracing::warn!("a job could not be stopped: {refusal}");
+        }
+    }
+
+    /// How far the plan has come.
+    pub fn progressed(&self, done: u64, total: u64) {
+        *locked(&self.come) = (done, total);
+        self.done.notify_all();
+    }
+
+    pub fn come(&self) -> (u64, u64) {
+        *locked(&self.come)
+    }
+
+    /// Stops the plan's job: one that comes before the job is named stops it as soon as it is.
+    pub fn stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+        if let Some(job) = locked(&self.job).as_ref()
+            && let Err(refusal) = job.cancel()
+        {
+            tracing::warn!("a job could not be stopped: {refusal}");
+        }
+    }
+
+    /// The outcome, if it comes within `patience`; `tell` is told how far the plan has come
+    /// while it waits.
+    pub fn wait(&self, patience: Duration, tell: &dyn Fn(u64, u64)) -> Option<Answered> {
         let until = Instant::now() + patience;
+        let mut told = (u64::MAX, u64::MAX);
         let mut ended = locked(&self.ended);
         loop {
             if let Some(answered) = ended.as_ref() {
                 return Some(answered.clone());
+            }
+            let come = self.come();
+            if come != told {
+                told = come;
+                tell(come.0, come.1);
             }
             let rest = until.saturating_duration_since(Instant::now());
             if rest.is_zero() {
@@ -89,11 +136,29 @@ impl Call {
         locked(&self.ended).is_some()
     }
 
+    /// The outcome, when the call has one.
+    pub fn outcome(&self) -> Option<Answered> {
+        locked(&self.ended).clone()
+    }
+
     /// Whether a second identical call is the same one: it changed something, or may have.
     pub fn counts_again(&self) -> bool {
         self.effects
             .iter()
             .any(|effect| !matches!(effect.as_str(), "read" | "read_foreign" | "show"))
+    }
+
+    /// The state of the call as a task tells it: live, or how it ended.
+    pub fn state(&self) -> &'static str {
+        match self.outcome() {
+            None if self.asked => "waiting",
+            None => "running",
+            Some(Ok(answer)) => match answer.get("cancelled").and_then(Json::as_bool) {
+                Some(true) => "cancelled",
+                _ => "completed",
+            },
+            Some(Err(_)) => "failed",
+        }
     }
 
     pub fn receipt(&self) -> Option<String> {
@@ -179,6 +244,19 @@ impl Calls {
             .filter(|(_, call)| call.agent == agent && call.key == key)
             .max_by_key(|(_, call)| call.made)
             .map(|(handle, call)| (handle.clone(), Arc::clone(call)))
+    }
+
+    /// The calls of `agent` of the last hour, live and ended, the newest first.
+    pub fn list(&self, agent: &str) -> Vec<(String, Arc<Call>)> {
+        let mut calls = locked(&self.0);
+        Self::forget_old(&mut calls);
+        let mut list: Vec<_> = calls
+            .iter()
+            .filter(|(_, call)| call.agent == agent)
+            .map(|(handle, call)| (handle.clone(), Arc::clone(call)))
+            .collect();
+        list.sort_by_key(|(_, call)| std::cmp::Reverse(call.made));
+        list
     }
 
     pub fn forget(&self, handle: &str) {

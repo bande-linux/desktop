@@ -5,9 +5,11 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio};
 use std::sync::Arc;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use bande_intents::{Owner, Refusal};
+use bande_intents::{Domain, Done, Effect, Owner, Perform, Plan, Refusal, Store, Unit};
+use bande_l10n::text;
 use bande_notes::owner::{Desk, Errand};
 use bande_test_bus::SessionBus;
 use serde_json::{Map, Value as Json, json};
@@ -19,6 +21,8 @@ const EVALUATION: &str = include_str!("evaluation.json");
 const SERVED: [&str; 2] = ["notes", "files"];
 const GENERIC: [&str; 7] = ["find", "get", "intents", "run", "ask", "job", "undo"];
 const LIST_BYTES: usize = 3_500 * 4;
+const NO_METHOD: i64 = -32601;
+const PATIENCE: Duration = Duration::from_secs(5);
 
 struct WithoutWindow;
 
@@ -116,25 +120,46 @@ impl Program {
 
     fn request(&mut self, method: &str, params: Json) -> Json {
         self.asked += 1;
+        let id = self.asked;
+        let mut params = params;
+        if self.style == Style::Stateless {
+            params["_meta"] = json!({
+                "protocolVersion": "2026-07-28",
+                "clientCapabilities": {},
+            });
+        }
         let line =
             json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params });
-        let mut answer = String::new();
-        match self.open.as_mut() {
+        let mut answer = match self.open.as_mut() {
             Some((_, input, output)) => {
                 writeln!(input, "{line}").unwrap();
-                output.read_line(&mut answer).unwrap();
+                Self::answer(output, id)
             }
             None => {
                 let (mut child, mut input, mut output) = self.spawn();
                 writeln!(input, "{line}").unwrap();
                 drop(input);
-                output.read_line(&mut answer).unwrap();
+                let answer = Self::answer(&mut output, id);
                 assert!(child.wait().unwrap().success());
+                answer
+            }
+        };
+        assert_eq!(answer["id"], json!(id), "{answer}");
+        answer["result"].take()
+    }
+
+    /// The server's answer to `id`, past what it told meanwhile.
+    fn answer(output: &mut BufReader<ChildStdout>, id: u64) -> Json {
+        loop {
+            let mut line = String::new();
+            output.read_line(&mut line).unwrap();
+            let said: Json = serde_json::from_str(&line).expect("each line is one message");
+            let answered = said.get("id").and_then(Json::as_u64) == Some(id)
+                && (said.get("result").is_some() || said.get("error").is_some());
+            if answered {
+                return said;
             }
         }
-        let mut answer: Json = serde_json::from_str(&answer).unwrap();
-        assert_eq!(answer["id"], json!(self.asked), "{answer}");
-        answer["result"].take()
     }
 
     fn call(&mut self, tool: &str, arguments: Json) -> Result<Json, Json> {
@@ -146,7 +171,13 @@ impl Program {
             .expect("an answer is one block of JSON text");
         match result["isError"].as_bool().unwrap() {
             true => Err(said),
-            false => Ok(said),
+            false => {
+                assert_eq!(
+                    result["structuredContent"], said,
+                    "the structured content is the answer"
+                );
+                Ok(said)
+            }
         }
     }
 
@@ -270,23 +301,50 @@ impl Drop for Ended {
     }
 }
 
-fn main() -> ExitCode {
-    if std::env::var_os(BROKER).is_some() {
-        return bande_agentd::run();
-    }
-    three_unrelated_agent_programs_do_the_evaluation_set_through_bande_mcp();
-    ExitCode::SUCCESS
+/// The desktop the tests act through: a private home, the test bus, the owners that answer on it
+/// and the broker.
+struct Desktop {
+    home: tempfile::TempDir,
+    /// Held: they end when the tests end.
+    _bus: SessionBus,
+    settings: Connection,
+    _broker: Ended,
 }
 
-fn three_unrelated_agent_programs_do_the_evaluation_set_through_bande_mcp() {
-    let evaluation: Json = serde_json::from_str(EVALUATION).unwrap();
+impl Desktop {
+    fn at(&self, path: &str) -> PathBuf {
+        self.home.path().join(path)
+    }
+
+    fn agents(&self) -> Proxy<'_> {
+        Proxy::new(
+            &self.settings,
+            "org.bande.Agents",
+            "/org/bande/Agents",
+            "org.bande.Agents",
+        )
+        .unwrap()
+    }
+
+    /// Registers an agent, as the person does in Settings.
+    fn admits(&self, name: &str, set: &str, level: &str) {
+        let agents = self.agents();
+        agents
+            .call_method("Add", &(name, "an-agent --only-mcp", false, ""))
+            .unwrap();
+        agents
+            .call_method("Permit", &(name, set, level, false, false))
+            .unwrap();
+    }
+}
+
+fn desktop() -> Desktop {
     let home = tempfile::tempdir().unwrap();
     let at = |path: &str| home.path().join(path);
     for folder in ["Projects/Plans", "runtime", "manifests"] {
         fs::create_dir_all(at(folder)).unwrap();
     }
-    // SAFETY: this is the only test in this program and nothing else runs yet, so no other
-    // thread reads the environment while it is set.
+    // SAFETY: nothing else runs yet, so no other thread reads the environment while it is set.
     unsafe {
         std::env::set_var("HOME", home.path());
         std::env::set_var("XDG_DATA_HOME", at("data"));
@@ -303,13 +361,14 @@ fn three_unrelated_agent_programs_do_the_evaluation_set_through_bande_mcp() {
         .and_then(|rest| rest.split(',').next())
         .unwrap();
     std::os::unix::fs::symlink(socket, at("runtime/bus")).unwrap();
-    // SAFETY: as above; no other thread runs yet.
+    // SAFETY: as above; the owners are served after, and each in its own thread.
     unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", bus.address()) };
     serve(&bus, bande_files_intents::owner(), &at("manifests"));
     let notes = Owner::new("org.bande.Notes", "/usr/bin/bande-notes")
         .with(bande_notes::owner::domain(Arc::new(WithoutWindow)));
     serve(&bus, notes, &at("manifests"));
-    let _broker = Ended(
+    serve(&bus, loitering(), &at("manifests"));
+    let broker = Ended(
         Command::new(std::env::current_exe().unwrap())
             .env(BROKER, "1")
             .spawn()
@@ -317,13 +376,325 @@ fn three_unrelated_agent_programs_do_the_evaluation_set_through_bande_mcp() {
     );
     let settings = bus.connect().unwrap();
     started(&settings, "org.bande.Agents");
-    let agents = Proxy::new(
-        &settings,
-        "org.bande.Agents",
-        "/org/bande/Agents",
-        "org.bande.Agents",
-    )
-    .unwrap();
+    Desktop {
+        home,
+        _bus: bus,
+        settings,
+        _broker: broker,
+    }
+}
+
+/// Slow work an agent may start and a test may watch and stop.
+///
+/// A store that has nothing to look at.
+struct Loitering;
+
+impl Store for Loitering {
+    fn look(&self, _: &str, _: &[String]) -> Result<String, Refusal> {
+        Err(Refusal::not_found("There is nothing to look at"))
+    }
+}
+
+/// Take a long time over nothing, a step at a time, and stop when cancelled.
+#[derive(bande_intents::Intent)]
+#[intent(id = "tasks.slow", title = text!("Take a Long Time"), effects = [Change])]
+struct TakeAWhile {}
+
+impl Perform<Loitering> for TakeAWhile {
+    type Prepared = ();
+    type Output = ();
+
+    fn prepare(self, _: &Loitering, _: &bande_intents::Limits) -> Result<Plan<()>, Refusal> {
+        Ok(Plan {
+            effects: vec![Effect::Change],
+            summary: "Take a long time".to_owned(),
+            rows: Vec::new(),
+            references: Vec::new(),
+            prepared: (),
+        })
+    }
+
+    fn perform(_: (), _: &Loitering, job: &bande_intents::Job) -> Result<Done<()>, Refusal> {
+        job.expect(Unit::Things, 100);
+        let mut done = 0;
+        while done < 100 {
+            std::thread::sleep(Duration::from_millis(50));
+            if job.cancelled() {
+                break;
+            }
+            job.advance(1);
+            done += 1;
+        }
+        Ok(Done::new(()))
+    }
+}
+
+fn loitering() -> Owner {
+    Owner::new("org.bande.Loiter", "/usr/bin/bande-loiter")
+        .with(Domain::new(|_: &_| Ok(Loitering)).perform::<TakeAWhile>())
+}
+
+/// A stateless client that stays connected, so that it can cancel while a call is answered.
+struct Caller {
+    asked: u64,
+    input: Option<ChildStdin>,
+    lines: mpsc::Receiver<Json>,
+    child: Child,
+}
+
+impl Caller {
+    fn start(desktop: &Desktop, agent: &str) -> Self {
+        let mut child = Command::new(SERVER)
+            .args(["--agent", agent])
+            .env("BANDE_RUNTIME", desktop.at("runtime"))
+            .env("BANDE_INTENTS", desktop.at("manifests"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        let (said, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut output = BufReader::new(output);
+            let mut line = String::new();
+            while output.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(message) = serde_json::from_str::<Json>(&line)
+                    && said.send(message).is_err()
+                {
+                    return;
+                }
+                line.clear();
+            }
+        });
+        Self {
+            asked: 0,
+            input: Some(input),
+            lines,
+            child,
+        }
+    }
+
+    /// Asks something, as a stateless client does, and gives the request's id.
+    fn asks(&mut self, method: &str, params: Json, capable: bool, token: Option<&Json>) -> u64 {
+        self.asked += 1;
+        let mut meta = json!({ "protocolVersion": "2026-07-28", "clientCapabilities": {} });
+        if capable {
+            meta["clientCapabilities"]["tasks"] = json!({});
+        }
+        if let Some(token) = token {
+            meta["progressToken"] = token.clone();
+        }
+        let mut params = params;
+        params["_meta"] = meta;
+        let line =
+            json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params });
+        writeln!(self.input.as_mut().unwrap(), "{line}").unwrap();
+        self.asked
+    }
+
+    /// Tells something that needs no answer.
+    fn tells(&mut self, method: &str, params: Json) {
+        let line = json!({ "jsonrpc": "2.0", "method": method, "params": params });
+        writeln!(self.input.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    /// The answer to `id`, telling `saw` of each notification that comes first.
+    fn answered(&self, id: u64, saw: &mut dyn FnMut(&Json)) -> Json {
+        let until = Instant::now() + PATIENCE;
+        loop {
+            let rest = until.saturating_duration_since(Instant::now());
+            let Some(said) = self.lines.recv_timeout(rest).ok() else {
+                panic!("the answer to {id} did not come");
+            };
+            let asked = said.get("id").and_then(Json::as_u64) == Some(id)
+                && (said.get("result").is_some() || said.get("error").is_some());
+            if asked {
+                return said;
+            }
+            saw(&said);
+        }
+    }
+
+    /// All lines still unread.
+    fn unread(&self) -> Vec<Json> {
+        self.lines.try_iter().collect()
+    }
+}
+
+impl Drop for Caller {
+    fn drop(&mut self) {
+        self.input.take();
+        let _ = self.child.wait();
+    }
+}
+
+fn main() -> ExitCode {
+    if std::env::var_os(BROKER).is_some() {
+        return bande_agentd::run();
+    }
+    let the_desktop = desktop();
+    three_unrelated_agent_programs_do_the_evaluation_set_through_bande_mcp(&the_desktop);
+    a_stateless_client_waits_with_progress_and_stops_its_own_job(&the_desktop);
+    ExitCode::SUCCESS
+}
+
+fn a_stateless_client_waits_with_progress_and_stops_its_own_job(desktop: &Desktop) {
+    desktop.admits("stopper", "tasks", "change");
+    let mut client = Caller::start(desktop, "stopper");
+
+    let asked = client.asks("server/discover", json!({}), true, None);
+    let found = client.answered(asked, &mut |_| {})["result"].take();
+    assert!(
+        found["protocolVersions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|version| version == "2026-07-28"),
+        "{found}"
+    );
+    assert!(found["capabilities"]["tasks"].is_object(), "{found}");
+    assert_eq!(found["server"]["name"], "bande-mcp", "{found}");
+
+    let asked = client.asks("tasks/list", json!({}), false, None);
+    let refused = client.answered(asked, &mut |_| {});
+    assert_eq!(refused["error"]["code"], NO_METHOD, "{refused}");
+
+    let asked = client.asks("tools/list", json!({}), true, None);
+    let tools = client.answered(asked, &mut |_| {})["result"]["tools"].take();
+    let names: Vec<&str> = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(names[..GENERIC.len()], GENERIC[..], "{names:?}");
+    assert!(names.contains(&"tasks_slow"), "{names:?}");
+    let find = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tool| tool["name"] == "find")
+        .expect("the list has find");
+    assert_eq!(
+        find["outputSchema"]["properties"]["things"]["type"],
+        "array"
+    );
+
+    let run = client.asks(
+        "tools/call",
+        json!({ "name": "run", "arguments": { "intent": "tasks.slow" } }),
+        true,
+        Some(&json!("watching")),
+    );
+    let mut far = 0;
+    let mut whole = 0;
+    let until = Instant::now() + Duration::from_secs(5);
+    while far == 0 || whole == 0 {
+        assert!(Instant::now() < until, "the call made no progress");
+        let rest = until.saturating_duration_since(Instant::now());
+        let Some(said) = client.lines.recv_timeout(rest).ok() else {
+            panic!("no progress arrived");
+        };
+        assert_eq!(said["method"], "notifications/progress", "{said}");
+        assert_eq!(said["params"]["progressToken"], "watching", "{said}");
+        if let Some(total) = said["params"]["total"].as_u64() {
+            whole = total;
+        }
+        far = far.max(said["params"]["progress"].as_u64().unwrap_or(0));
+    }
+    assert_eq!(whole, 100, "the whole is told");
+    let handed = running_task(&mut client);
+    let asked = client.asks("tasks/get", json!({ "id": handed }), true, None);
+    let task = client.answered(asked, &mut |_| {})["result"]["task"].take();
+    assert_eq!(task["status"], "running", "{task}");
+    assert_eq!(task["progress"]["total"], 100, "{task}");
+    assert!(task["say"].is_string(), "{task}");
+
+    client.tells("notifications/cancelled", json!({ "requestId": run }));
+    waited_until(&mut client, &handed, "cancelled");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        client
+            .unread()
+            .iter()
+            .all(|said| said.get("id").and_then(Json::as_u64) != Some(run)),
+        "a cancelled request gets no answer"
+    );
+
+    client.asks(
+        "tools/call",
+        json!({
+            "name": "run",
+            "arguments": { "intent": "tasks.slow", "again": true },
+        }),
+        true,
+        None,
+    );
+    let second = running_task(&mut client);
+    assert_ne!(handed, second, "a new run is a new job");
+    let asked = client.asks(
+        "tools/call",
+        json!({ "name": "undo", "arguments": { "job": second } }),
+        true,
+        None,
+    );
+    let undone = client.answered(asked, &mut |_| {});
+    assert!(
+        !undone["result"]["isError"].as_bool().unwrap_or(false),
+        "{undone}"
+    );
+    assert_eq!(
+        undone["result"]["structuredContent"]["cancelled"], true,
+        "{undone}"
+    );
+    waited_until(&mut client, &second, "cancelled");
+}
+
+/// The one job that runs now, once the agent starts one.
+fn running_task(client: &mut Caller) -> String {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        let asked = client.asks("tasks/list", json!({}), true, None);
+        let listed = client.answered(asked, &mut |_| {})["result"]["tasks"].take();
+        let running: Vec<String> = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|task| task["status"] == "running")
+            .filter_map(|task| task["id"].as_str().map(str::to_owned))
+            .collect();
+        match running.len() {
+            1 => return running[0].clone(),
+            0 => assert!(Instant::now() < until, "no job runs: {listed}"),
+            more => panic!("{more} jobs run at once: {listed}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Waits until `task` is told to be `state`.
+fn waited_until(client: &mut Caller, task: &str, state: &str) {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        let asked = client.asks("tasks/get", json!({ "id": task }), true, None);
+        let told = client.answered(asked, &mut |_| {})["result"]["task"].take();
+        if told["status"] == state {
+            return;
+        }
+        assert!(
+            Instant::now() < until,
+            "the job {task} was not {state}: {told}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn three_unrelated_agent_programs_do_the_evaluation_set_through_bande_mcp(desktop: &Desktop) {
+    let evaluation: Json = serde_json::from_str(EVALUATION).unwrap();
+    let home = &desktop.home;
+    let at = |path: &str| home.path().join(path);
+    let agents = desktop.agents();
 
     let programs = [
         (Style::Resident, "resident"),

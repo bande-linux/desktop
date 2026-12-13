@@ -137,7 +137,20 @@ impl Connection {
             .ok()
     }
 
+    /// Ends the request this connection is answering: the broker stops the job it began.
+    pub fn stop(stopper: &mut UnixStream) -> std::io::Result<()> {
+        let mut line = json!({ "stop": 1 }).to_string().into_bytes();
+        line.push(b'\n');
+        stopper.write_all(&line).and_then(|()| stopper.flush())
+    }
+
     fn exchange(&mut self, line: &Json) -> Result<Json, Json> {
+        self.exchange_until(line, &|_, _| {})
+    }
+
+    /// Sends `line`, tells `tell` of each progress report the broker sends while it is answered,
+    /// and gives the answer.
+    fn exchange_until(&mut self, line: &Json, tell: &dyn Fn(u64, u64)) -> Result<Json, Json> {
         let lost = |error: std::io::Error| {
             unavailable(tr!(
                 "The connection to the agent broker was lost: {error}",
@@ -147,23 +160,47 @@ impl Connection {
         let mut written = line.to_string().into_bytes();
         written.push(b'\n');
         self.stream.write_all(&written).map_err(lost)?;
-        let mut answer = Vec::new();
-        let read = self
-            .reader
-            .by_ref()
-            .take(LINE)
-            .read_until(b'\n', &mut answer)
-            .map_err(lost)?;
-        if read == 0 {
-            return Err(unavailable(tr!("The agent broker ended the connection")));
+        loop {
+            let mut answer = Vec::new();
+            let read = self
+                .reader
+                .by_ref()
+                .take(LINE)
+                .read_until(b'\n', &mut answer)
+                .map_err(lost)?;
+            if read == 0 {
+                return Err(unavailable(tr!("The agent broker ended the connection")));
+            }
+            let said: Json = serde_json::from_slice(&answer).map_err(|_| {
+                unavailable(tr!("The agent broker gave an answer that is not JSON"))
+            })?;
+            let Some(progress) = said.get("progress") else {
+                return Ok(said);
+            };
+            let of = |name: &str| progress[name].as_u64().unwrap_or(0);
+            tell(of("done"), of("total"));
         }
-        serde_json::from_slice(&answer)
-            .map_err(|_| unavailable(tr!("The agent broker gave an answer that is not JSON")))
     }
 
     /// Calls one of the broker's tools: its answer, or the error it gave.
     pub fn call(&mut self, tool: &str, arguments: Json) -> Result<Json, Json> {
-        let mut said = self.exchange(&json!({ "id": 1, "tool": tool, "arguments": arguments }))?;
+        self.call_following(tool, arguments, false, &|_, _| {})
+    }
+
+    /// Calls one of the broker's tools, telling `tell` how far its job has come while the call
+    /// waits: its answer, or the error it gave.
+    pub fn call_following(
+        &mut self,
+        tool: &str,
+        arguments: Json,
+        told: bool,
+        tell: &dyn Fn(u64, u64),
+    ) -> Result<Json, Json> {
+        let said = self.exchange_until(
+            &json!({ "id": 1, "tool": tool, "arguments": arguments, "progress": told }),
+            tell,
+        );
+        let mut said = said?;
         if let Some(answer) = said.get_mut("answer") {
             return Ok(answer.take());
         }

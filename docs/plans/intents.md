@@ -9,8 +9,8 @@ by itself.
 | Part | State |
 | :--- | :--- |
 | `bande-intents`, its harness, the settings owner, command line, rows in Search, Activity | built |
-| Broker, Settings ▸ Agents, the agents' log in Activity | built; not yet: Stop and `undo` with a job cancelling the owners' jobs (`Client` gives no job to cancel), the status item, a choice of how long the log is kept, stems and synonyms in `intents`, pictures in `get`, `today` and `tomorrow`; Stop This Agent is told from a Deny by the prompt's sentence until `bande-intents` names the answer |
-| MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built; checked with scripted clients only, not with real agent programs |
+| Broker, Settings ▸ Agents, the agents' log in Activity | built; not yet: the status item, a choice of how long the log is kept, stems and synonyms in `intents`, pictures in `get`, `today` and `tomorrow`; Stop This Agent is told from a Deny by the prompt's sentence until `bande-intents` names the answer |
+| MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built at protocol revision 2026-07-28 (stateless requests, `server/discover`, the tasks extension, progress, a cancelled request stopping its job, structured content); checked with scripted clients only, not with real agent programs |
 | Sandbox `bande-agent run` with its proxy and terminal filter | built; not yet run against the real broker with the package installed |
 | Routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |

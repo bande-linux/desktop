@@ -108,7 +108,14 @@ fn hints(read_only: bool, destructive: bool, open_world: bool) -> Json {
     })
 }
 
-fn tool(name: &str, description: String, properties: Json, required: &[&str], hints: Json) -> Json {
+fn tool(
+    name: &str,
+    description: String,
+    properties: Json,
+    required: &[&str],
+    hints: Json,
+    output: Json,
+) -> Json {
     let mut schema = json!({
         "type": "object",
         "properties": properties,
@@ -122,7 +129,47 @@ fn tool(name: &str, description: String, properties: Json, required: &[&str], hi
         "description": description,
         "inputSchema": schema,
         "annotations": hints,
+        "outputSchema": output,
     })
+}
+
+/// The fields every answer starts with.
+fn answered(properties: &[(&str, &str)]) -> Json {
+    let mut fields = Map::new();
+    for (name, kind) in [
+        ("now", "string"),
+        ("zone", "string"),
+        ("language", "string"),
+    ] {
+        fields.insert(name.to_string(), json!({ "type": kind }));
+    }
+    for (name, kind) in properties {
+        fields.insert(name.to_string(), json!({ "type": kind }));
+    }
+    json!({ "type": "object", "additionalProperties": true, "properties": fields })
+}
+
+/// What the answers of a tool that acts hold: the change, or the job to wait for.
+fn acted() -> Json {
+    answered(&[
+        ("state", "string"),
+        ("job", "string"),
+        ("say", "string"),
+        ("receipt", "string"),
+        ("summary", "string"),
+        ("call", "object"),
+        ("things", "array"),
+        ("references", "array"),
+        ("more", "object"),
+        ("repeated", "boolean"),
+        ("cancelled", "boolean"),
+        ("cut", "boolean"),
+    ])
+}
+
+/// What a direct tool's answers hold: the intent's own result, whose shape the intent says.
+fn loose() -> Json {
+    json!({ "type": "object", "additionalProperties": true })
 }
 
 fn text(description: String) -> Json {
@@ -162,6 +209,17 @@ fn generic() -> Vec<Json> {
             }),
             &[],
             hints(true, false, true),
+            answered(&[
+                ("type", "string"),
+                ("things", "array"),
+                ("set", "string"),
+                ("acts", "array"),
+                ("cursor", "string"),
+                ("more", "object"),
+                ("cut", "boolean"),
+                ("found", "array"),
+                ("unanswered", "array"),
+            ]),
         ),
         tool(
             "get",
@@ -177,6 +235,7 @@ fn generic() -> Vec<Json> {
             }),
             &[],
             hints(true, false, true),
+            answered(&[("things", "array"), ("more", "object"), ("cut", "boolean")]),
         ),
         tool(
             "intents",
@@ -191,6 +250,11 @@ fn generic() -> Vec<Json> {
             }),
             &[],
             hints(true, false, false),
+            answered(&[
+                ("intents", "array"),
+                ("domains", "array"),
+                ("folders", "array"),
+            ]),
         ),
         tool(
             "run",
@@ -205,6 +269,7 @@ fn generic() -> Vec<Json> {
             }),
             &["intent"],
             hints(false, false, false),
+            acted(),
         ),
         tool(
             "ask",
@@ -220,6 +285,7 @@ fn generic() -> Vec<Json> {
             }),
             &[],
             hints(false, true, true),
+            acted(),
         ),
         tool(
             "job",
@@ -230,6 +296,7 @@ fn generic() -> Vec<Json> {
             json!({ "job": text(tr!("The job an earlier answer gave")) }),
             &["job"],
             hints(true, false, false),
+            acted(),
         ),
         tool(
             "undo",
@@ -243,6 +310,7 @@ fn generic() -> Vec<Json> {
             }),
             &[],
             hints(false, false, false),
+            acted(),
         ),
     ]
 }
@@ -332,6 +400,7 @@ fn direct(id: &str, label: String, definition: &Definition) -> Option<Json> {
                 .iter()
                 .any(|effect| matches!(effect, Effect::ReadForeign | Effect::Send)),
         ),
+        loose(),
     );
     tool["title"] = Json::String(label);
     Some(tool)

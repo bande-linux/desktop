@@ -34,7 +34,7 @@ const MOST_SEEN: usize = 256;
 const LISTING_LIMIT: Duration = Duration::from_secs(120);
 const RESTORE_LIMIT: Duration = Duration::from_secs(660);
 const RESTORED: &str = ".bande-restore-";
-const READ_AND_WRITE: u32 = 0o666;
+const PERMISSIONS: u32 = 0o7777;
 const OWNER_READ_AND_WRITE: u32 = 0o600;
 
 static NEXT_RESTORED: AtomicU64 = AtomicU64::new(0);
@@ -558,7 +558,7 @@ fn write_restored(restoring: &Restoring, written: &mut Vec<Written>) -> Result<(
         });
         rustix::fs::fchmod(
             &made,
-            Mode::from_raw_mode(version.mode & READ_AND_WRITE | OWNER_READ_AND_WRITE),
+            Mode::from_raw_mode(version.mode & PERMISSIONS | OWNER_READ_AND_WRITE),
         )
         .map_err(failed)?;
         let (from, into) = pipe_with(PipeFlags::CLOEXEC).map_err(failed)?;
@@ -652,10 +652,13 @@ impl Perform<Backups> for Restore {
                 return Err(refusal);
             }
         };
-        let files: Vec<Ref<File>> = references
-            .iter()
-            .filter_map(|reference| Ref::parse(reference))
-            .collect();
+        let mut files = Vec::new();
+        for reference in &references {
+            match Ref::parse(reference) {
+                Some(file) => files.push(file),
+                None => tracing::warn!("cannot name the restored file: {reference}"),
+            }
+        }
         let mut arguments = Dict::new();
         give(&mut arguments, "files", Refs(files.clone()))?;
         Ok(Done::undone_by(

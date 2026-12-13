@@ -132,6 +132,37 @@ pub struct Receipt {
     pub agent: String,
 }
 
+/// A plan's job at its owner, so that the caller can stop it while it runs.
+#[derive(Clone)]
+pub struct JobHandle {
+    connection: Connection,
+    owner: String,
+    path: String,
+}
+
+impl JobHandle {
+    /// Stops the job; what was done stays done and keeps its undo.
+    pub fn cancel(&self) -> Result<(), Refusal> {
+        let interrupt = |error: zbus::Error| Refusal::unavailable(error.to_string());
+        let job = JobProxyBlocking::builder(&self.connection)
+            .destination(self.owner.clone())
+            .and_then(|builder| builder.path(self.path.clone()))
+            .map_err(interrupt)?
+            .cache_properties(CacheProperties::No)
+            .build()
+            .map_err(interrupt)?;
+        job.cancel().map_err(interrupt)
+    }
+}
+
+/// What happens to a plan's job while it performs.
+pub enum Follow {
+    /// The job it runs as, which can be stopped.
+    Started(JobHandle),
+    /// How far it has come.
+    Progressed { done: u64, total: u64 },
+}
+
 /// The text `name` of `dict`, or nothing.
 pub fn text<'a>(dict: &'a Dict, name: &str) -> &'a str {
     match dict.get(name).map(|value| &**value) {
@@ -359,6 +390,16 @@ impl Client {
 
     /// Performs a plan and waits for its end.
     pub fn perform(&self, prepared: Prepared) -> Result<Performed, Refusal> {
+        self.perform_following(prepared, &|_| {})
+    }
+
+    /// Performs a plan and waits for its end, telling `following` of the job it runs as, so that
+    /// the caller can stop it, and of how far it has come.
+    pub fn perform_following(
+        &self,
+        prepared: Prepared,
+        following: &(dyn Fn(Follow) + Send + Sync),
+    ) -> Result<Performed, Refusal> {
         let reply = self
             .owner(&prepared.bus)?
             .inner()
@@ -373,11 +414,23 @@ impl Client {
                 cancelled: state == CANCELLED,
                 result,
             }),
-            _ => zbus::block_on(self.wait(performer, &job)),
+            _ => {
+                following(Follow::Started(JobHandle {
+                    connection: self.connection.clone(),
+                    owner: performer.to_owned(),
+                    path: job.to_string(),
+                }));
+                zbus::block_on(self.wait(performer, &job, following))
+            }
         }
     }
 
-    async fn wait(&self, performer: &str, path: &OwnedObjectPath) -> Result<Performed, Refusal> {
+    async fn wait(
+        &self,
+        performer: &str,
+        path: &OwnedObjectPath,
+        following: &(dyn Fn(Follow) + Send + Sync),
+    ) -> Result<Performed, Refusal> {
         let job = JobProxy::builder(self.connection.inner())
             .destination(performer.to_owned())?
             .path(path.clone())?
@@ -399,6 +452,13 @@ impl Client {
             .map(|owner| owner.is_some());
         let mut events = stream::or(changes, owners);
         loop {
+            let progressed = |done: Option<u64>, total: Option<u64>| {
+                following(Follow::Progressed {
+                    done: done.unwrap_or(0),
+                    total: total.unwrap_or(0),
+                });
+            };
+            progressed(job.done().await.ok(), job.total().await.ok());
             let state = job.state().await.map_err(|_| Refusal::interrupted())?;
             match state.as_str() {
                 DONE | CANCELLED => {

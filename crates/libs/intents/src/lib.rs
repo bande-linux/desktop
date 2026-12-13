@@ -25,7 +25,7 @@ mod refusal;
 mod value;
 
 pub use bande_intents_macros::{Intent, Record, Thing, Words};
-pub use client::{Client, Page, Performed, Prepared, Receipt};
+pub use client::{Client, Follow, JobHandle, Page, Performed, Prepared, Receipt};
 pub use definition::{
     Definition, Effect, Intent, Label, Parameter, Phrase, Property, Returns, Thing,
     ThingDefinition, domain, reject_unknown,

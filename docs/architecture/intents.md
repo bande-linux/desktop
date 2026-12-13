@@ -710,8 +710,9 @@ Each intent is reviewed for what it makes possible together with the others.
 
 ## Later and by itself
 
-**At a time.** `settings.set` (`until`), `software.install_update`, `session.stop`, `backups.start`
-and `mail.send` take a time. What was allowed is stored as intent, arguments and the digest of what
+**At a time.** `settings.set` (`until`), `session.stop`, `backups.start`
+and `mail.send` take a time, and `software.install_update` will once these shared timed plans exist.
+What was allowed is stored as intent, arguments and the digest of what
 was shown, and prepared again then: the same digest is performed, another is not and a notification
 says so. It waits with its owner, which a systemd user timer starts; Stop and removing a permission
 cancel an agent's, and a staged offline update is not prepared again. It is marked as taken before

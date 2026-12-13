@@ -17,10 +17,14 @@ use bande_packages::flatpak::{self, Permission, permissions};
 use bande_packages::{
     Class, Client, Info, Package as Available, Restart, debian_arch, running_release,
 };
+use bande_toolkit::SessionEnd;
 use zbus::blocking::Connection;
 
-pub use declared::{Find as FindPackages, FindUpdate, Get, Install, Package, Remove, StartCheck};
-use declared::{NOTES, Update};
+use declared::NOTES;
+pub use declared::{
+    Find as FindPackages, FindUnused, FindUpdate, Get, Install, InstallUpdate, Open, Package,
+    Remove, RemoveUnused, StartCheck, Then, Update,
+};
 
 use crate::catalog::{Bundle, Component, search};
 use crate::media::{Catalogue, catalogue};
@@ -40,16 +44,34 @@ const FLATPAK: &str = "flatpak";
 const DEB_UPDATE: &str = "deb-update";
 const FLATPAK_UPDATE: &str = "flatpak-update";
 
+/// What the software domain asks of its program: showing a package, and ending the session when
+/// installing updates finishes it.
+pub trait Program: Send + Sync + 'static {
+    /// Opens `arguments` as a launch with them does, showing the app of the first one.
+    fn launch(&self, arguments: Vec<String>) -> Result<(), Refusal>;
+
+    /// Asks for the session to end, restarting or shutting the computer down.
+    fn end_session(&self, ending: SessionEnd) -> Result<(), Refusal>;
+}
+
 /// The software domain, over the system's package manager and the person's Flatpaks.
 /// `changed` is called after packages were installed or removed, or the sources were checked.
-pub fn domain(changed: impl Fn() + Send + Sync + 'static) -> Domain<Packages> {
+pub fn domain(
+    program: impl Program,
+    changed: impl Fn() + Send + Sync + 'static,
+) -> Domain<Packages> {
+    let program: Arc<dyn Program> = Arc::new(program);
     let changed: Arc<dyn Fn() + Send + Sync> = Arc::new(changed);
-    Domain::new(move |_| Packages::open(Arc::clone(&changed)))
+    Domain::new(move |_| Packages::open(Arc::clone(&program), Arc::clone(&changed)))
         .find::<FindPackages>()
         .find::<FindUpdate>()
+        .find::<FindUnused>()
         .get::<Get, Package>()
         .perform::<Install>()
         .perform::<Remove>()
+        .perform::<InstallUpdate>()
+        .perform::<Open>()
+        .perform::<RemoveUnused>()
         .perform::<StartCheck>()
 }
 
@@ -105,6 +127,8 @@ pub struct Packages {
     known: Mutex<HashMap<String, Key>>,
     catalogue: Mutex<Option<Held<Catalogue>>>,
     updates: Mutex<Option<Held<Vec<Pending>>>>,
+    unused: Mutex<Option<Held<Vec<Key>>>>,
+    program: Arc<dyn Program>,
     changed: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -252,7 +276,10 @@ fn keys_of(app: &Component, catalogue: &Catalogue) -> Vec<Key> {
 }
 
 impl Packages {
-    fn open(changed: Arc<dyn Fn() + Send + Sync>) -> Result<Self, Refusal> {
+    fn open(
+        program: Arc<dyn Program>,
+        changed: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<Self, Refusal> {
         let folder = bande_xdg::data_home()
             .ok_or_else(|| Refusal::unavailable(tr!("Neither XDG_DATA_HOME nor HOME is set")))?
             .join(FOLDER);
@@ -275,6 +302,8 @@ impl Packages {
             known: Mutex::default(),
             catalogue: Mutex::default(),
             updates: Mutex::default(),
+            unused: Mutex::default(),
+            program,
             changed,
         })
     }
@@ -321,9 +350,43 @@ impl Packages {
         Ok(pending)
     }
 
+    /// The packages that nothing needs anymore: Debian packages nothing depends on, and Flatpak
+    /// runtimes nothing runs with.
+    fn unused(&self) -> Result<Arc<Vec<Key>>, Refusal> {
+        let mut held = locked(&self.unused);
+        if let Some(unused) = fresh(&held) {
+            return Ok(unused);
+        }
+        let debs = worker::unused().map_err(|reason| {
+            tracing::warn!("cannot list the packages that are no longer needed: {reason}");
+            Refusal::failed(tr!(
+                "The packages that are no longer needed could not be listed"
+            ))
+        })?;
+        let runtimes = flatpak::unused().or_else(|error| match error {
+            flatpak::Error::Missing => Ok(Vec::new()),
+            error => Err(flatpak_refused(error)),
+        })?;
+        let listed = Arc::new(
+            debs.into_iter()
+                .map(Key::Deb)
+                .chain(runtimes.into_iter().map(|installed| Key::Flatpak {
+                    remote: installed.origin,
+                    reference: installed.reference,
+                }))
+                .collect::<Vec<Key>>(),
+        );
+        *held = Some(Held {
+            at: Instant::now(),
+            value: Arc::clone(&listed),
+        });
+        Ok(listed)
+    }
+
     fn forget(&self) {
         *locked(&self.catalogue) = None;
         *locked(&self.updates) = None;
+        *locked(&self.unused) = None;
     }
 
     fn changed(&self) {
@@ -649,6 +712,34 @@ impl Find<Packages> for FindUpdate {
                 .filter(|reference: &Ref<Update>| limits.covers(DOMAIN, reference.as_str()))
                 .collect(),
         ))
+    }
+}
+
+impl Find<Packages> for FindUnused {
+    type Thing = Package;
+
+    fn find(self, packages: &Packages, limits: &Limits) -> Result<Found<Package>, Refusal> {
+        let catalogue = packages.catalogue();
+        let unused = packages.unused()?.clone();
+        let words: Vec<String> = self
+            .text
+            .map(|text| text.0.split_whitespace().map(str::to_lowercase).collect())
+            .unwrap_or_default();
+        let references = unused
+            .iter()
+            .filter(|key| {
+                let name = packages.name(key, &catalogue).to_lowercase();
+                words
+                    .iter()
+                    .all(|word| word.is_empty() || name.contains(word))
+            })
+            .map(|key| packages.package(key))
+            .filter(|reference| limits.covers(DOMAIN, reference.as_str()))
+            .collect();
+        Ok(Found {
+            references,
+            matched_foreign: false,
+        })
     }
 }
 

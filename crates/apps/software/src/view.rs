@@ -83,6 +83,7 @@ enum Intent {
 pub(crate) enum Task {
     Install,
     Remove,
+    Update,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,6 +240,7 @@ fn status_text(task: Task, progress: &Progress) -> String {
         (Status::Downloading, _) => text!("Downloading…"),
         (Status::Removing, _) | (_, Task::Remove) => text!("Removing…"),
         (Status::Installing | Status::Working, Task::Install) => text!("Installing…"),
+        (Status::Installing | Status::Working, Task::Update) => text!("Updating…"),
     };
     match progress.percent {
         Some(percent) if progress.status != Status::Authorizing => {
@@ -278,6 +280,7 @@ pub(crate) fn problem_text(problem: Problem, task: Task, name: &str) -> String {
         (Problem::NeedsX11, _) => text!("This app needs X11, which Bande doesn’t run."),
         (Problem::Other, Task::Install) => text!("Couldn’t install {name}."),
         (Problem::Other, Task::Remove) => text!("Couldn’t remove {name}."),
+        (Problem::Other, Task::Update) => text!("Couldn’t update {name}."),
     };
     id.tr_args(&[("name", &name.to_owned() as &dyn std::fmt::Display)])
 }
@@ -357,6 +360,7 @@ pub struct Software {
     places: WidgetId,
     finished: Vec<Finished>,
     settings_app: bool,
+    wanted: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -436,6 +440,7 @@ impl Software {
             places: places_id,
             finished: Vec::new(),
             settings_app: false,
+            wanted: None,
         };
         software.ask(Query::Updates);
         software.rebuild();
@@ -476,17 +481,39 @@ impl Software {
     pub fn pump(&mut self) -> bool {
         let messages = self.inbox.drain();
         let intents: Vec<Intent> = self.intents.borrow_mut().drain(..).collect();
-        if messages.is_empty() && intents.is_empty() {
-            return false;
+        let mut shown = !messages.is_empty() || !intents.is_empty();
+        if shown {
+            for intent in intents {
+                self.act(intent);
+            }
+            for message in messages {
+                self.receive(message);
+            }
         }
-        for intent in intents {
-            self.act(intent);
+        let wanted = self.wanted.clone();
+        if let Some(wanted) = wanted
+            && let Some(index) = self.apps.iter().position(|app| app.key() == wanted)
+        {
+            self.wanted = None;
+            self.act(Intent::Show(Page::App(index)));
+            shown = true;
         }
-        for message in messages {
-            self.receive(message);
+        if shown {
+            self.rebuild();
         }
-        self.rebuild();
-        true
+        shown
+    }
+
+    /// Shows the page of the package's app once the catalogue has it, or as soon as it does.
+    pub fn show_app(&mut self, key: &str) -> bool {
+        match self.apps.iter().position(|app| app.key() == key) {
+            Some(index) => self
+                .intents
+                .borrow_mut()
+                .push(Intent::Show(Page::App(index))),
+            None => self.wanted = Some(key.to_owned()),
+        }
+        self.pump()
     }
 
     pub fn set_settings_installed(&mut self, installed: bool) {
@@ -906,6 +933,11 @@ impl Software {
                 status: Status::Removing,
                 ..Progress::default()
             },
+            (Source::Flatpak(_), Task::Update) => Progress {
+                status: Status::Downloading,
+                allow_cancel: true,
+                ..Progress::default()
+            },
         };
         self.busy.insert(
             key,
@@ -1207,6 +1239,7 @@ impl Software {
                 Label::new(&(match task {
                         Task::Install => text!("Enter an administrator’s password in the dialog to install {name}, or cancel it to stop."),
                         Task::Remove => text!("Enter an administrator’s password in the dialog to remove {name}, or cancel it to stop."),
+                        Task::Update => text!("Enter an administrator’s password in the dialog to update {name}, or cancel it to stop."),
                     }).tr_args(&[("name", &app.name.clone() as &dyn std::fmt::Display)]))
                 .secondary(),
             ));

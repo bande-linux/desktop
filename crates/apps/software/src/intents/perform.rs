@@ -1,18 +1,23 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bande_fs::format_size;
 use bande_intents::{
     Done, Effect, Job, Limits, Perform, Plan, Reason, Ref, Refs, Refusal, Row, RowKind, Undo, Unit,
 };
-use bande_l10n::tr;
+use bande_l10n::{tr, trn};
 use bande_packages::flatpak::{self, Canceller, permissions};
 use bande_packages::x11::flatpak_needs_x11;
-use bande_packages::{Client, Info, Mode, native};
+use bande_packages::{Class, Client, Info, Mode, native, update};
+use bande_toolkit::SessionEnd;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, Value};
 
-use super::{Install, Remove, StartCheck};
-use super::{Key, Package, Packages, flatpak_id, flatpak_refused, refused, unanswered};
+use super::{Install, InstallUpdate, Open, Remove, RemoveUnused, StartCheck, Update};
+use super::{
+    Key, Package, Packages, Pending, Then, app_of, flatpak_id, flatpak_refused, no_update, refused,
+    unanswered,
+};
+use crate::media::Catalogue;
 use crate::view::{Source, Task, origin_name, permission_text, problem_text, source_name};
 use crate::worker::{self, Problem, origin};
 
@@ -34,6 +39,7 @@ pub struct Plans {
     debs: Vec<Frozen>,
     also: Vec<String>,
     flatpaks: Vec<Frozen>,
+    keep_data: bool,
 }
 
 fn joined(names: &[String]) -> String {
@@ -118,7 +124,7 @@ fn package_row(name: &str) -> Row {
     Row::new(RowKind::Thing, tr!("Package"), name)
 }
 
-fn deduplicated(references: Refs<Package>) -> Vec<Ref<Package>> {
+fn deduplicated<T>(references: Refs<T>) -> Vec<Ref<T>> {
     let mut seen = Vec::new();
     for reference in references.0 {
         if !seen.contains(&reference) {
@@ -139,6 +145,7 @@ fn installing(
         debs: Vec::new(),
         also: Vec::new(),
         flatpaks: Vec::new(),
+        keep_data: true,
     };
     let mut rows = Vec::new();
     for reference in deduplicated(references) {
@@ -423,6 +430,7 @@ impl Perform<Packages> for Remove {
             debs: Vec::new(),
             also: Vec::new(),
             flatpaks: Vec::new(),
+            keep_data: self.keep_data,
         };
         let mut rows = Vec::new();
         for reference in deduplicated(self.packages) {
@@ -436,9 +444,10 @@ impl Perform<Packages> for Remove {
                 Key::Deb(_) => String::new(),
                 Key::Flatpak { remote, reference } => {
                     if !self.keep_data {
-                        return Err(Refusal::invalid(
-                            "keep_data",
-                            vec![tr!("on: a Flatpak’s own files are kept when it is removed")],
+                        rows.push(Row::new(
+                            RowKind::Loss,
+                            tr!("Also removed"),
+                            tr!("The app’s own files in the home folder"),
                         ));
                     }
                     rows.push(Row::new(
@@ -573,7 +582,8 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
         };
         job.keep(undoing(undo, std::slice::from_ref(&frozen.reference))?)?;
         let removed =
-            flatpak::uninstall(&frozen.id, &|_| {}, &Canceller::default()).map_err(flatpak_refused);
+            flatpak::uninstall(&frozen.id, !plans.keep_data, &|_| {}, &Canceller::default())
+                .map_err(flatpak_refused);
         if let Err(refusal) = removed {
             job.not_done()?;
             job.failed(frozen.reference.as_str(), refusal);
@@ -588,6 +598,402 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
         job.advance(1);
     }
     Ok(())
+}
+
+/// One unused package that was prepared, with the reference it was prepared as.
+struct Swept {
+    reference: String,
+    key: Key,
+    id: String,
+}
+
+/// What removing unused packages froze.
+pub struct Sweeping {
+    swept: Vec<Swept>,
+}
+
+impl Perform<Packages> for RemoveUnused {
+    type Prepared = Sweeping;
+    type Output = ();
+
+    fn prepare(self, owner: &Packages, limits: &Limits) -> Result<Plan<Sweeping>, Refusal> {
+        let catalogue = owner.catalogue();
+        let queries = owner.queries();
+        let unused = owner.unused()?;
+        let mut swept: Vec<Swept> = Vec::new();
+        let mut rows = Vec::new();
+        for reference in deduplicated(self.packages) {
+            let key = owner.key(&reference, limits)?;
+            let name = owner.name(&key, &catalogue);
+            if !unused.contains(&key) {
+                return Err(Refusal::conflict(tr!(
+                    "{name} is needed after all",
+                    name = name.clone()
+                )));
+            }
+            rows.push(package_row(&name));
+            let id = match &key {
+                Key::Deb(_) => String::new(),
+                Key::Flatpak { reference, .. } => reference.clone(),
+            };
+            swept.push(Swept {
+                reference: reference.to_string(),
+                key,
+                id,
+            });
+        }
+        let debs: Vec<String> = swept
+            .iter()
+            .filter_map(|swept| match &swept.key {
+                Key::Deb(name) => Some(name.clone()),
+                Key::Flatpak { .. } => None,
+            })
+            .collect();
+        if !debs.is_empty() {
+            let found = queries.resolve(&debs).map_err(unanswered)?;
+            let mut ids = Vec::new();
+            for name in &debs {
+                let id = found
+                    .iter()
+                    .find(|package| package.name == *name && package.info == Info::Installed)
+                    .map(|package| package.id.clone())
+                    .ok_or_else(|| not_installed(name))?;
+                ids.push(id);
+            }
+            for (swept, id) in swept
+                .iter_mut()
+                .filter(|swept| matches!(swept.key, Key::Deb(_)))
+                .zip(ids.iter())
+            {
+                swept.id = id.clone();
+            }
+            let simulated = queries
+                .remove_with_unneeded(&ids, Mode::Simulate, &|_| {})
+                .map_err(|error| refused(&error, Task::Remove, &joined(&debs)))?;
+            let mut also: Vec<String> = simulated
+                .packages
+                .iter()
+                .filter(|package| package.info == Info::Removing && !debs.contains(&package.name))
+                .map(|package| package.name.clone())
+                .collect();
+            also.sort();
+            also.dedup();
+            if !also.is_empty() {
+                rows.push(Row::new(
+                    RowKind::Count,
+                    tr!("Also removed"),
+                    also.len().to_string(),
+                ));
+                rows.push(Row::new(RowKind::Loss, tr!("Also removed"), joined(&also)));
+            }
+        }
+        Ok(Plan {
+            effects: vec![Effect::Critical],
+            summary: trn!(
+                "Remove 1 unused package",
+                "Remove {count} unused packages",
+                count = swept.len()
+            ),
+            rows,
+            references: swept.iter().map(|swept| swept.reference.clone()).collect(),
+            prepared: Sweeping { swept },
+        })
+    }
+
+    fn perform(plans: Sweeping, owner: &Packages, job: &Job) -> Result<Done<()>, Refusal> {
+        let client = client(owner, job)?;
+        job.expect(Unit::Things, plans.swept.len() as u64);
+        let done = sweep(&plans, owner, &client, job);
+        owner.changed();
+        done?;
+        Ok(Done::new(()))
+    }
+}
+
+fn sweep(plans: &Sweeping, owner: &Packages, client: &Client, job: &Job) -> Result<(), Refusal> {
+    owner.forget();
+    let unused = owner.unused()?;
+    if plans.swept.iter().any(|swept| !unused.contains(&swept.key)) {
+        return Err(changed_since());
+    }
+    if job.cancelled() {
+        return Ok(());
+    }
+    let debs: Vec<&Swept> = plans
+        .swept
+        .iter()
+        .filter(|swept| matches!(swept.key, Key::Deb(_)))
+        .collect();
+    if !debs.is_empty() {
+        let ids: Vec<String> = debs.iter().map(|swept| swept.id.clone()).collect();
+        let named = joined(
+            &debs
+                .iter()
+                .filter_map(|swept| match &swept.key {
+                    Key::Deb(name) => Some(name.clone()),
+                    Key::Flatpak { .. } => None,
+                })
+                .collect::<Vec<_>>(),
+        );
+        let removed = client
+            .remove_with_unneeded(&ids, Mode::Apply, &|_| {})
+            .map_err(|error| refused(&error, Task::Remove, &named));
+        step(job, removed)?;
+        job.advance(debs.len() as u64);
+    }
+    for swept in plans
+        .swept
+        .iter()
+        .filter(|swept| matches!(swept.key, Key::Flatpak { .. }))
+    {
+        if job.cancelled() {
+            return Ok(());
+        }
+        let Key::Flatpak { reference, .. } = &swept.key else {
+            continue;
+        };
+        let removed = flatpak::uninstall(reference, false, &|_| {}, &Canceller::default())
+            .map_err(flatpak_refused);
+        if let Err(refusal) = removed {
+            job.not_done()?;
+            job.failed(swept.reference.as_str(), refusal);
+            continue;
+        }
+        if let Err(error) = flatpak::uninstall_unused() {
+            tracing::warn!("cannot remove the unused runtimes of {reference}: {error}");
+        }
+        job.advance(1);
+    }
+    Ok(())
+}
+
+/// One update that was prepared, with the reference it was prepared as.
+struct Chosen {
+    reference: Ref<Update>,
+    pending: Pending,
+}
+
+/// What installing updates froze: the updates, and what to do once they are installed.
+pub struct Updating {
+    chosen: Vec<Chosen>,
+    then: Then,
+}
+
+fn pending_name(pending: &Pending, owner: &Packages, catalogue: &Catalogue) -> String {
+    match pending {
+        Pending::Deb(package) => owner.name(&Key::Deb(package.name.clone()), catalogue),
+        Pending::Flatpak(update) => match update.name.is_empty() {
+            true => flatpak_id(&update.reference).to_owned(),
+            false => update.name.clone(),
+        },
+    }
+}
+
+impl Perform<Packages> for InstallUpdate {
+    type Prepared = Updating;
+    type Output = ();
+
+    fn prepare(self, owner: &Packages, limits: &Limits) -> Result<Plan<Updating>, Refusal> {
+        let catalogue = owner.catalogue();
+        let queries = owner.queries();
+        let references: Vec<Ref<Update>> = match self.updates {
+            Some(updates) => deduplicated(updates),
+            None => owner
+                .updates()?
+                .iter()
+                .map(|pending| Ref::new(&owner.update_token(pending)))
+                .collect(),
+        };
+        let chosen: Vec<Chosen> = references
+            .iter()
+            .map(|reference| {
+                owner.update(reference, limits).map(|pending| Chosen {
+                    reference: reference.clone(),
+                    pending,
+                })
+            })
+            .collect::<Result<_, Refusal>>()?;
+        if chosen.is_empty() {
+            return Err(no_update());
+        }
+        let mut rows = Vec::new();
+        for chosen in &chosen {
+            let name = pending_name(&chosen.pending, owner, &catalogue);
+            rows.push(Row::new(RowKind::Thing, tr!("Update"), name));
+        }
+        let debs: Vec<bande_packages::Package> = chosen
+            .iter()
+            .filter_map(|chosen| match &chosen.pending {
+                Pending::Deb(package) => Some(package.clone()),
+                Pending::Flatpak(_) => None,
+            })
+            .collect();
+        let deb_ids: Vec<String> = debs.iter().map(|package| package.id.clone()).collect();
+        let classes = update::Update::of(&queries, debs).map_err(unanswered)?;
+        if !deb_ids.is_empty() {
+            let download: u64 = queries
+                .details(&deb_ids)
+                .map_err(unanswered)?
+                .iter()
+                .map(|details| details.download)
+                .sum();
+            if download > 0 {
+                rows.push(Row::new(
+                    RowKind::Size,
+                    tr!("Download"),
+                    format_size(download),
+                ));
+            }
+        }
+        let restart = classes
+            .iter()
+            .any(|update| matches!(update.class, Class::Offline | Class::Boot));
+        let then = self.then.unwrap_or(Then::Nothing);
+        match (restart, then) {
+            (_, Then::Restart) => rows.push(Row::new(
+                RowKind::Text,
+                tr!("Restart"),
+                tr!("The computer restarts afterwards"),
+            )),
+            (_, Then::ShutDown) => rows.push(Row::new(
+                RowKind::Text,
+                tr!("Shut Down"),
+                tr!("The computer shuts down afterwards"),
+            )),
+            (true, Then::Nothing) => rows.push(Row::new(
+                RowKind::Text,
+                tr!("Restart"),
+                tr!("The computer has to restart afterwards"),
+            )),
+            (false, Then::Nothing) => {}
+        }
+        Ok(Plan {
+            effects: vec![Effect::Critical],
+            summary: trn!(
+                "Install 1 update",
+                "Install {count} updates",
+                count = chosen.len()
+            ),
+            rows,
+            references: references
+                .iter()
+                .map(Ref::as_str)
+                .map(str::to_owned)
+                .collect(),
+            prepared: Updating { chosen, then },
+        })
+    }
+
+    fn perform(updates: Updating, owner: &Packages, job: &Job) -> Result<Done<()>, Refusal> {
+        let client = client(owner, job)?;
+        job.expect(Unit::Things, updates.chosen.len() as u64);
+        let done = update_all(&updates, owner, &client, job);
+        owner.changed();
+        done?;
+        Ok(Done::new(()))
+    }
+}
+
+fn update_all(
+    updates: &Updating,
+    owner: &Packages,
+    client: &Client,
+    job: &Job,
+) -> Result<(), Refusal> {
+    if job.cancelled() {
+        return Ok(());
+    }
+    owner.forget();
+    let still: HashSet<String> = owner
+        .updates()?
+        .iter()
+        .map(|pending| owner.update_token(pending))
+        .collect();
+    let (mut debs, mut flatpaks) = (Vec::new(), Vec::new());
+    for chosen in &updates.chosen {
+        match still.contains(&owner.update_token(&chosen.pending)) {
+            true => match &chosen.pending {
+                Pending::Deb(package) => debs.push((package.clone(), chosen.reference.to_string())),
+                Pending::Flatpak(update) => {
+                    flatpaks.push((update.clone(), chosen.reference.to_string()))
+                }
+            },
+            false => {
+                job.not_done()?;
+                job.failed(chosen.reference.as_str(), changed_since());
+            }
+        }
+    }
+    if debs.is_empty() && flatpaks.is_empty() {
+        return Ok(());
+    }
+    let flatpak_references: Vec<String> = flatpaks
+        .iter()
+        .map(|(update, _)| update.reference.clone())
+        .collect();
+    if let Err(error) = update::update_flatpaks(&flatpak_references, false, &|_, _| {}) {
+        let refusal = flatpak_refused(error);
+        job.not_done()?;
+        for (_, reference) in &flatpaks {
+            job.failed(reference.as_str(), refusal.clone());
+        }
+    } else {
+        job.advance(flatpaks.len() as u64);
+    }
+    if !debs.is_empty() {
+        let named = joined(
+            &debs
+                .iter()
+                .map(|(package, _)| package.name.clone())
+                .collect::<Vec<_>>(),
+        );
+        let classes = update::Update::of(
+            client,
+            debs.iter().map(|(package, _)| package.clone()).collect(),
+        )
+        .map_err(unanswered)?;
+        let installed =
+            match update::apply(&owner.system, client, &classes, flatpaks.len(), &|_, _| {}) {
+                Ok(_) => Ok(()),
+                Err(failed) => Err(match worker::failure(&failed.error) {
+                    Some(_) => refused(&failed.error, Task::Update, &named),
+                    None => Refusal::new(Reason::Declined, tr!("It was cancelled")),
+                }),
+            };
+        step(job, installed)?;
+        job.advance(debs.len() as u64);
+    }
+    match updates.then {
+        Then::Nothing => {}
+        Then::Restart => step(job, owner.program.end_session(SessionEnd::Restart))?,
+        Then::ShutDown => step(job, owner.program.end_session(SessionEnd::ShutDown))?,
+    }
+    Ok(())
+}
+
+impl Perform<Packages> for Open {
+    type Prepared = String;
+    type Output = ();
+
+    fn prepare(self, owner: &Packages, limits: &Limits) -> Result<Plan<String>, Refusal> {
+        let catalogue = owner.catalogue();
+        let key = owner.key(&self.package, limits)?;
+        let app = app_of(&catalogue, &key)
+            .ok_or_else(|| Refusal::not_found(tr!("There is no app for this package")))?;
+        let name = app.name.clone();
+        Ok(Plan {
+            effects: vec![Effect::Show],
+            summary: tr!("Show {name} in Software", name = name.clone()),
+            rows: vec![package_row(&name)],
+            references: vec![self.package.to_string()],
+            prepared: app.key().to_owned(),
+        })
+    }
+
+    fn perform(app: String, owner: &Packages, _job: &Job) -> Result<Done<()>, Refusal> {
+        owner.program.launch(vec![app])?;
+        Ok(Done::new(()))
+    }
 }
 
 impl Perform<Packages> for StartCheck {

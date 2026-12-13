@@ -407,10 +407,47 @@ pub fn install(
 
 pub fn uninstall(
     reference: &str,
+    delete_data: bool,
     progress: &dyn Fn(Option<u32>),
     canceller: &Canceller,
 ) -> Result<(), Error> {
-    transact("uninstall", &[reference], progress, canceller)
+    match delete_data {
+        true => transact(
+            "uninstall",
+            &["--delete-data", reference],
+            progress,
+            canceller,
+        ),
+        false => transact("uninstall", &[reference], progress, canceller),
+    }
+}
+
+/// The ref column lists runtimes without their `runtime/` kind; keep one that has it.
+fn runtime_reference(reference: &str) -> String {
+    match reference.starts_with("runtime/") {
+        true => reference.to_owned(),
+        false => format!("runtime/{reference}"),
+    }
+}
+
+/// The runtimes that nothing installed uses anymore, as `flatpak uninstall --unused` would remove
+/// them.
+pub fn unused() -> Result<Vec<Installed>, Error> {
+    let listed = output(
+        "list",
+        &["--unused", "--columns=application,version,origin,ref"],
+    )?;
+    Ok(columns(&listed)
+        .filter_map(|row| match row.as_slice() {
+            [id, version, origin, reference, ..] => Some(Installed {
+                id: (*id).to_owned(),
+                version: (*version).to_owned(),
+                origin: (*origin).to_owned(),
+                reference: runtime_reference(reference),
+            }),
+            _ => None,
+        })
+        .collect())
 }
 
 pub fn uninstall_unused() -> Result<(), Error> {

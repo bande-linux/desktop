@@ -205,6 +205,59 @@ pub(crate) fn origin(data: &str) -> String {
     data.rsplit(':').next().unwrap_or(data).to_owned()
 }
 
+const APT_GET: &str = "apt-get";
+const REMOVED_HEADING: &str = "The following packages will be REMOVED:";
+
+/// The Debian packages that no installed package needs anymore, as `apt-get autoremove`
+/// would remove them; `Err` says why they could not be listed.
+pub(crate) fn unused() -> Result<Vec<String>, String> {
+    let listed = match std::process::Command::new(APT_GET)
+        .env("LC_ALL", "C")
+        .arg("--simulate")
+        .arg("autoremove")
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => return Err(error.to_string()),
+    };
+    if !listed.status.success() {
+        return Err(String::from_utf8_lossy(&listed.stderr).into_owned());
+    }
+    let text = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let mut removed: Vec<String> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        match (inside, line.starts_with(REMOVED_HEADING)) {
+            (_, true) => inside = true,
+            (false, _) => {}
+            (true, _) => {
+                let trimmed = line.trim();
+                if trimmed
+                    .chars()
+                    .next()
+                    .is_some_and(|first| first.is_ascii_digit())
+                {
+                    break;
+                }
+                removed.extend(trimmed.split_whitespace().filter_map(|name| {
+                    let name = name.trim_end_matches('*');
+                    // Package names are never anything but these; anything else is not one.
+                    let named = !name.is_empty()
+                        && name.chars().all(|character| {
+                            character.is_ascii_lowercase()
+                                || character.is_ascii_digit()
+                                || matches!(character, '+' | '-' | '.' | ':')
+                        });
+                    named.then(|| name.to_owned())
+                }));
+            }
+        }
+    }
+    removed.sort();
+    removed.dedup();
+    Ok(removed)
+}
+
 pub(crate) struct Pulled {
     pub download: u64,
     pub packages: Vec<Package>,
@@ -336,12 +389,13 @@ fn transact(
                         flatpak_progress(Status::Removing, percent),
                     ));
                 };
-                let removed = flatpak::uninstall(&reference, &progress, flatpaks).map(|()| {
-                    if let Err(error) = flatpak::uninstall_unused() {
-                        tracing::warn!("cannot remove the unused runtimes: {error}");
-                    }
-                    Message::Removed(key.clone())
-                });
+                let removed =
+                    flatpak::uninstall(&reference, false, &progress, flatpaks).map(|()| {
+                        if let Err(error) = flatpak::uninstall_unused() {
+                            tracing::warn!("cannot remove the unused runtimes: {error}");
+                        }
+                        Message::Removed(key.clone())
+                    });
                 flatpak_settled(key, removed)
             }
         };

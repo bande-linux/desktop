@@ -1,4 +1,4 @@
-use bande_intents::{Intent, List, Name, Ref, Refs, Text, Thing};
+use bande_intents::{Intent, List, Name, Ref, Refs, Text, Thing, Words};
 use bande_l10n::text;
 
 pub const NOTES: usize = 64 * 1024;
@@ -83,6 +83,58 @@ pub struct Remove {
     pub packages: Refs<Package>,
     /// Keep a Flatpak's own files in the home folder.
     pub keep_data: bool,
+}
+
+/// What to do after installing the updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Words)]
+pub enum Then {
+    Nothing,
+    Restart,
+    ShutDown,
+}
+
+/// Install the updates of packages, with everything that goes with them; the ones that only a
+/// restart can apply are staged for it.
+#[derive(Intent)]
+#[intent(
+    id = "software.install_update",
+    title = text!("Install Updates"),
+    effects = [Critical]
+)]
+pub struct InstallUpdate {
+    /// The updates to install; all of them when left out.
+    pub updates: Option<Refs<Update>>,
+    pub then: Option<Then>,
+}
+
+/// Show a package's page in Software.
+#[derive(Intent)]
+#[intent(
+    id = "software.open",
+    title = text!("Show in Software"),
+    effects = [Show],
+    phrases = [phrase(text!("open {package}"))]
+)]
+pub struct Open {
+    pub package: Ref<Package>,
+}
+
+/// Find packages and runtimes that nothing needs anymore.
+#[derive(Intent)]
+#[intent(id = "software.find_unused", title = text!("Find Unused Packages"), effects = [Read])]
+pub struct FindUnused {
+    pub text: Option<Text<256>>,
+}
+
+/// Remove packages that nothing needs anymore, with everything only they needed.
+#[derive(Intent)]
+#[intent(
+    id = "software.remove_unused",
+    title = text!("Remove Unused Packages"),
+    effects = [Critical]
+)]
+pub struct RemoveUnused {
+    pub packages: Refs<Package>,
 }
 
 /// Ask the sources what is new: refreshes the package lists, the catalogue and the updates.

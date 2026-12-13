@@ -1,10 +1,11 @@
 use std::os::fd::BorrowedFd;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use bande_app::{Cx, Info, Keys, Kind, MainLoop, Menus, Program, View, WindowId};
 use bande_app_menu::{Entry, edit_submenu};
-use bande_intents::Owner;
+use bande_intents::{Owner, Refusal};
 use bande_l10n::{Text, text, tr};
 use bande_notify::Urgency;
 use bande_notify::client::{Request as Notification, notify};
@@ -13,7 +14,7 @@ use bande_software::{
     COMMAND_BACK, COMMAND_DISCOVER, COMMAND_FIND, COMMAND_INSTALLED, Finished, SETTINGS_ID,
     Software, WINDOW_SIZE, intents,
 };
-use bande_toolkit::{Appearance, Rect, Scene, TextSystem, Window, WindowEvent};
+use bande_toolkit::{Appearance, Rect, Scene, SessionEnd, TextSystem, Window, WindowEvent};
 
 const PROGRAM: &str = "/usr/bin/bande-software";
 
@@ -103,6 +104,39 @@ struct Store {
     parked: Option<Pane>,
 }
 
+struct Running(MainLoop<Store>);
+
+fn closing() -> Refusal {
+    Refusal::unavailable(tr!("Software is closing"))
+}
+
+impl intents::Program for Running {
+    fn launch(&self, arguments: Vec<String>) -> Result<(), Refusal> {
+        self.0.launch(arguments)
+    }
+
+    fn end_session(&self, ending: SessionEnd) -> Result<(), Refusal> {
+        let asked = self
+            .0
+            .run(move |store: &mut Store, cx| {
+                store.reopen(cx);
+                let Some((window, _)) = store.main.and_then(|main| cx.window(main)) else {
+                    return false;
+                };
+                if let Err(error) = window.ask_to_end_session(ending) {
+                    tracing::warn!("cannot ask to end the session: {error}");
+                    return false;
+                }
+                true
+            })?
+            .ok_or_else(closing)?;
+        match asked {
+            true => Ok(()),
+            false => Err(Refusal::unavailable(tr!("The session could not be ended"))),
+        }
+    }
+}
+
 fn open_main(cx: &mut Cx<Store>, mut pane: Pane) -> Result<WindowId, bande_toolkit::WindowError> {
     cx.open(Kind::Main, &tr!("Software"), WINDOW_SIZE, |appearance| {
         pane.0.ui().set_appearance(appearance);
@@ -149,6 +183,16 @@ impl Program for Store {
         match open_main(cx, pane) {
             Ok(main) => self.main = Some(main),
             Err(error) => tracing::warn!("cannot open Software: {error}"),
+        }
+    }
+
+    fn open(&mut self, cx: &mut Cx<Self>, arguments: Vec<String>, _directory: &Path) {
+        self.reopen(cx);
+        if let Some((window, pane)) = self.main.and_then(|main| cx.window(main))
+            && let Some(app) = arguments.first()
+            && pane.0.show_app(app)
+        {
+            window.request_redraw();
         }
     }
 
@@ -233,13 +277,16 @@ impl Program for Store {
     }
 
     fn intents(main_loop: &MainLoop<Self>) -> Option<Owner> {
-        let main_loop = main_loop.clone();
-        let changed = move || {
-            if let Err(error) = main_loop.run(|store: &mut Self, cx| store.reload(cx)) {
-                tracing::warn!("cannot show the change in Software: {}", error.message);
+        let changed = {
+            let main_loop = main_loop.clone();
+            move || {
+                if let Err(error) = main_loop.run(|store: &mut Self, cx| store.reload(cx)) {
+                    tracing::warn!("cannot show the change in Software: {}", error.message);
+                }
             }
         };
-        Some(Owner::new(INFO.id, PROGRAM).with(intents::domain(changed)))
+        let program = Running(main_loop.clone());
+        Some(Owner::new(INFO.id, PROGRAM).with(intents::domain(program, changed)))
     }
 
     fn command(&mut self, cx: &mut Cx<Self>, _window: Option<WindowId>, command: &str) {

@@ -113,19 +113,6 @@ fn is_encrypted(bytes: &[u8]) -> bool {
     })
 }
 
-/// The first object number at or after `from` that `xref` has no object for, so appended objects
-/// shadow nothing even when the file's /Size understates how many objects it has.
-fn first_free(xref: &XRef, from: i32) -> i32 {
-    let mut number = from.max(1);
-    while xref
-        .get::<Object<'_>>(ObjectIdentifier::new(number, 0))
-        .is_some()
-    {
-        number += 1;
-    }
-    number
-}
-
 /// Makes `change` to the PDF `sources`; an update appends to the first.
 pub fn edit(sources: &[Arc<Vec<u8>>], change: &Change, made: Made) -> Result<Edited, Refused> {
     for (index, bytes) in sources.iter().enumerate() {
@@ -729,29 +716,40 @@ impl Writer {
     }
 }
 
-struct Numbers(Cell<i64>);
+struct Numbers<'x>(Cell<i64>, Option<&'x XRef>);
 
-impl Numbers {
-    /// The next object number, until PDF object numbers run out.
+impl Numbers<'_> {
+    /// The next object number the source has none of, until PDF object numbers run out.
     fn next(&self) -> Option<ObjRef> {
-        let number = self.0.get();
-        self.0.set(number + 1);
-        i32::try_from(number)
-            .ok()
-            .map(|number| ObjRef::new(number, 0))
+        loop {
+            let number = self.0.get();
+            self.0.set(number + 1);
+            let Ok(number) = i32::try_from(number) else {
+                return None;
+            };
+            let taken = match self.1 {
+                None => false,
+                Some(xref) => xref
+                    .get::<Object<'_>>(ObjectIdentifier::new(number, 0))
+                    .is_some(),
+            };
+            if !taken {
+                return Some(ObjRef::new(number, 0));
+            }
+        }
     }
 }
 
-struct Copier<'a, 'n> {
+struct Copier<'a, 'n, 'x> {
     xref: &'a XRef,
-    numbers: &'n Numbers,
+    numbers: &'n Numbers<'x>,
     mapped: HashMap<ObjRef, Option<ObjRef>>,
     pages: HashMap<ObjRef, ObjRef>,
     queue: Vec<(ObjRef, ObjRef)>,
 }
 
-impl<'a, 'n> Copier<'a, 'n> {
-    fn new(xref: &'a XRef, numbers: &'n Numbers) -> Self {
+impl<'a, 'n, 'x> Copier<'a, 'n, 'x> {
+    fn new(xref: &'a XRef, numbers: &'n Numbers<'x>) -> Self {
         Self {
             xref,
             numbers,
@@ -780,7 +778,7 @@ fn is_structure(object: &Object<'_>) -> bool {
         .is_some_and(|kind| matches!(kind.as_ref(), b"Page" | b"Pages" | b"Catalog"))
 }
 
-impl Refs for Copier<'_, '_> {
+impl Refs for Copier<'_, '_, '_> {
     fn map(&mut self, reference: ObjRef) -> Option<ObjRef> {
         if let Some(page) = self.pages.get(&reference) {
             return Some(*page);
@@ -930,7 +928,7 @@ fn new_file(pdfs: &[Pdf], placed: &[Placed]) -> Result<Vec<u8>, Refused> {
         bytes: HEADER.to_vec(),
         offsets: Vec::new(),
     };
-    let numbers = Numbers(Cell::new(3));
+    let numbers = Numbers(Cell::new(3), None);
     let catalog = ObjRef::new(1, 0);
     let tree = ObjRef::new(2, 0);
     let kids = copy_pages(pdfs, placed, tree, &numbers, &mut writer)?;
@@ -975,10 +973,10 @@ fn copy_pages(
     pdfs: &[Pdf],
     placed: &[Placed],
     tree: ObjRef,
-    numbers: &Numbers,
+    numbers: &Numbers<'_>,
     writer: &mut Writer,
 ) -> Result<Vec<ObjRef>, Refused> {
-    let mut copiers: Vec<Copier<'_, '_>> = pdfs
+    let mut copiers: Vec<Copier<'_, '_, '_>> = pdfs
         .iter()
         .map(|pdf| Copier::new(pdf.xref(), numbers))
         .collect();
@@ -1108,7 +1106,7 @@ fn update(
     if !matches!(writer.bytes.last(), Some(b'\n' | b'\r')) {
         writer.bytes.push(b'\n');
     }
-    let numbers = Numbers(Cell::new(i64::from(first_free(pdf.xref(), size))));
+    let numbers = Numbers(Cell::new(i64::from(size).max(1)), Some(pdf.xref()));
     let mut rewrites: HashMap<ObjRef, Rewrite> = HashMap::new();
     let mut breaks_signature = false;
     let mut placed_count = count;
@@ -1193,7 +1191,7 @@ fn place_pages(
     pdfs: &[Pdf],
     placed: &[Placed],
     tree: ObjRef,
-    numbers: &Numbers,
+    numbers: &Numbers<'_>,
     writer: &mut Writer,
     rewrites: &mut HashMap<ObjRef, Rewrite>,
 ) -> Result<Vec<ObjRef>, Refused> {
@@ -1437,7 +1435,7 @@ fn fill(
     pdf: &Pdf,
     catalog: &Dict<'_>,
     values: &[(String, String)],
-    numbers: &Numbers,
+    numbers: &Numbers<'_>,
     writer: &mut Writer,
     rewrites: &mut HashMap<ObjRef, Rewrite>,
 ) -> Result<(), Refused> {
@@ -1811,6 +1809,53 @@ mod tests {
             ),
             Err(Refused::NoPage { source: 0, page: 3 })
         );
+    }
+
+    #[test]
+    fn an_update_skips_object_numbers_a_sparse_xref_keeps_above_its_size() {
+        // The page's contents come from object 7, which a sparse subsection keeps above /Size 6.
+        let mut bytes = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>",
+        ];
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+        }
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(
+            b"7 0 obj\n<< /Length 9 >>\nstream\nBT () Tj ET\nendstream\nendobj\n",
+        );
+        let start = bytes.len();
+        bytes.extend_from_slice(b"xref\n0 1\n0000000000 65535 f\r\n");
+        bytes.extend_from_slice(b"1 4\n");
+        for offset in &offsets[..3] {
+            bytes.extend_from_slice(format!("{offset:010} 00000 n\r\n").as_bytes());
+        }
+        bytes.extend_from_slice(b"7 1\n");
+        bytes.extend_from_slice(format!("{:010} 00000 n\r\n", offsets[3]).as_bytes());
+        bytes.extend_from_slice(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n");
+        bytes.extend_from_slice(format!("{start}\n%%EOF\n").as_bytes());
+        let placed = (1..=3).map(|turns| Pages::one(0, 0, turns)).collect();
+        let edited = run(
+            &[&bytes],
+            &Change {
+                pages: Some(placed),
+                fields: Vec::new(),
+            },
+            Made::Update,
+        )
+        .unwrap();
+        let appended = &edited.bytes[bytes.len()..];
+        assert!(
+            !appended.windows(8).any(|window| window == b"7 0 obj\n"),
+            "a new object shadowed the kept object 7: {:?}",
+            String::from_utf8_lossy(appended)
+        );
+        assert_eq!(Pdf::new(Arc::new(edited.bytes)).unwrap().pages().len(), 3);
     }
 
     #[test]

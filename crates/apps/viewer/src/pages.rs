@@ -119,7 +119,7 @@ impl PageEdit {
 }
 
 /// Writes `earlier` back over the document at `path`.
-pub fn put_back(path: &Path, earlier: Vec<u8>) -> Result<(), String> {
+pub fn put_back(path: &Path, earlier: &[u8]) -> Result<(), String> {
     bande_xdg::replace_file(path, earlier).map_err(|error| {
         tracing::warn!("cannot write {}: {error}", path.display());
         tr!("You may not have permission to change it, or the disk is full.")

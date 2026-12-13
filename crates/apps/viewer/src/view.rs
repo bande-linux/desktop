@@ -79,7 +79,8 @@ pub enum Saving {
 }
 
 type Saved = (PathBuf, Result<(), Refusal>);
-type PagesEdited = Result<PageEdited, String>;
+/// Why pages could not be changed, with `None`, or the undo to put back when undoing failed.
+type PagesEdited = Result<PageEdited, (String, Option<(PathBuf, Vec<u8>)>)>;
 const CHANGE_PAGES: &str = "change-pages";
 /// The most bytes of earlier pages kept for Undo; older ones are let go.
 const UNDO_PAGES_BYTES: usize = 512 << 20;
@@ -665,12 +666,15 @@ impl FileView {
 
     /// Shows the open document at `page`, from 0, finding `text` there, once it is open.
     pub fn reveal(&mut self, page: Option<usize>, text: Option<String>) {
-        match self.session.as_ref().map(Session::phase) {
-            Some(Phase::Open) => self.show_at(page, text),
-            _ => {
-                let path = self.path().map(Path::to_path_buf);
-                self.wanted = path.map(|path| (path, page, text));
+        let path = self.path().map(Path::to_path_buf);
+        match (self.session.as_ref().map(Session::phase), path) {
+            (Some(Phase::Open), _) => self.show_at(page, text),
+            (Some(Phase::Failed), Some(path)) => {
+                self.wanted = Some((path, page, text));
+                self.load_current();
             }
+            (_, Some(path)) => self.wanted = Some((path, page, text)),
+            (_, None) => {}
         }
     }
 
@@ -735,7 +739,7 @@ impl FileView {
             return;
         };
         let count = self.page_count();
-        self.run_page_job(move || edit.make(&path, count));
+        self.run_page_job(move || edit.make(&path, count).map_err(|detail| (detail, None)));
     }
 
     fn run_page_job(&mut self, job: impl FnOnce() -> PagesEdited + Send + 'static) {
@@ -774,12 +778,13 @@ impl FileView {
             return;
         };
         let page = self.pdf_view().map_or(0, PdfView::current_page);
-        self.run_page_job(move || {
-            put_back(&path, earlier).map(|()| PageEdited {
+        self.run_page_job(move || match put_back(&path, &earlier) {
+            Ok(()) => Ok(PageEdited {
                 path,
                 earlier: None,
                 page,
-            })
+            }),
+            Err(detail) => Err((detail, Some((path, earlier)))),
         });
     }
 
@@ -815,7 +820,10 @@ impl FileView {
                     }
                     self.requests.push(Request::Rewrote(edited.path));
                 }
-                Err(detail) => {
+                Err((detail, undo)) => {
+                    if let Some(undo) = undo {
+                        self.earlier_pages.push(undo);
+                    }
                     let alert =
                         Alert::new(&tr!("The pages could not be changed."), &detail, |_| {})
                             .primary(&tr!("OK"), "ok");

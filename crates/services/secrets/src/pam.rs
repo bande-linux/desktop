@@ -126,7 +126,9 @@ async fn answer(daemon: Arc<Daemon>, mut stream: Async<UnixStream>) -> io::Resul
     reply(&mut stream, done).await
 }
 
-async fn change_outside_bande(data_home: PathBuf, old: Secret, new: Secret) -> bool {
+/// Follows a password change in the login keyring's files on disk, for when this daemon does not
+/// hold them open: outside a Bande session, or before the keyring's first use in one.
+pub(crate) async fn change_on_disk(data_home: PathBuf, old: Secret, new: Secret) -> bool {
     let mut store = Store::load(data_home).await;
     if !store.exists(LOGIN) {
         return true;
@@ -169,7 +171,7 @@ async fn answer_outside_bande(data_home: PathBuf, stream: UnixStream) -> io::Res
         return Ok(());
     }
     let done = match request(&mut stream).await? {
-        Some(Request::Change { old, new }) => change_outside_bande(data_home, old, new).await,
+        Some(Request::Change { old, new }) => change_on_disk(data_home, old, new).await,
         Some(Request::Unlock(_)) => {
             tracing::info!("left the keyring locked outside a Bande session");
             false

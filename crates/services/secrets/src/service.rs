@@ -803,21 +803,26 @@ impl Daemon {
     }
 
     /// Follows a change of the login password, or keeps both passwords in locked memory for the
-    /// keyring's first use.
+    /// keyring's first use. The files on disk follow at once either way, so a restart before the
+    /// first use loses nothing: the session in which a password changes has the home folder open.
     pub async fn change_login(self: &Arc<Self>, old: Secret, new: Secret) -> bool {
-        {
+        let parked = {
             let mut pending = guard(&self.pending);
-            if !self.opening.load(Ordering::Acquire) {
-                let new = Held::new(&new);
+            let parked = !self.opening.load(Ordering::Acquire);
+            if parked {
+                let held = Held::new(&new);
                 *pending = Some(match pending.take() {
-                    Some(Kept::Change { old, .. }) => Kept::Change { old, new },
+                    Some(Kept::Change { old, .. }) => Kept::Change { old, new: held },
                     _ => Kept::Change {
                         old: Held::new(&old),
-                        new,
+                        new: held,
                     },
                 });
-                return true;
             }
+            parked
+        };
+        if parked {
+            return crate::pam::change_on_disk(self.data_home.clone(), old, new).await;
         }
         let changed = self.change_open_login(old, new).await;
         self.locked_changed(LOGIN).await;

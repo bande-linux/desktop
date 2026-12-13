@@ -368,7 +368,9 @@ UI.
   password from the PAM hook (or the old and new one of a password change, the first old one
   kept when the password changes again) is kept in memory that is never swapped out (`mlock`),
   and zeroed once used; the login password also when the last Bande session ends, a password
-  change only once it is made or the daemon exits. A list read before the files' keyrings and
+  change only once it is made or the daemon exits. A password change follows the keyring's files
+  on disk at once, before their first use as well as after it, so the keyring that opens at the
+  next sign-in takes the new password even if this service never opened the files. A list read before the files' keyrings and
   items are on the bus (`Collections`, `Items`) holds only what is: the login and session
   keyrings, without items; `PropertiesChanged` then sends the full lists.
 - A restart would lock the login keyring and hand the name to a GNOME Keyring waiting in the

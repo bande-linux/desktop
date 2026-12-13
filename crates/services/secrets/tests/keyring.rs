@@ -554,6 +554,43 @@ fn only_root_can_pass_a_login_password_and_a_wrong_old_password_changes_nothing(
 }
 
 #[test]
+fn a_password_change_before_the_keyring_s_first_use_survives_the_service_stopping() {
+    let bus = SessionBus::start().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    another_apps_item(home.path(), "");
+    let (daemon, _connection) = serve(&bus, home.path(), PathBuf::from("/nonexistent"));
+    async_io::block_on(async {
+        assert!(daemon.login(Secret::text(PASSWORD)).await);
+        assert!(
+            !daemon
+                .change_login(Secret::text("a guess"), Secret::text("attacker"))
+                .await,
+            "the login keyring needs its real old password"
+        );
+        assert!(
+            daemon
+                .change_login(Secret::text(PASSWORD), Secret::text("sesame-open"))
+                .await,
+            "the files on disk follow the password change before the first use"
+        );
+    });
+    drop(daemon);
+
+    let bus = SessionBus::start().unwrap();
+    let (restarted, _connection) = serve(&bus, home.path(), PathBuf::from("/nonexistent"));
+    let client = bus.connect().unwrap();
+    assert!(async_io::block_on(restarted.login(Secret::text(PASSWORD))));
+    assert!(
+        collection_locked(&client),
+        "the old login password opens nothing"
+    );
+    assert!(async_io::block_on(
+        restarted.login(Secret::text("sesame-open"))
+    ));
+    assert!(!collection_locked(&client));
+}
+
+#[test]
 fn the_login_password_opens_a_keyring_whose_folder_appears_only_after_the_login_hook() {
     let bus = SessionBus::start().unwrap();
     let home = tempfile::tempdir().unwrap();

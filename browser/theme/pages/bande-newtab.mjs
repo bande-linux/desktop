@@ -147,6 +147,10 @@ function tile(entry) {
     event.preventDefault();
     if (event.button == 2) {
       const { clientX, clientY } = event;
+      if (Services.prefs.getBoolPref("ui.context_menus.after_mouseup", false)) {
+        openMenu(entry, more, clientX, clientY);
+        return;
+      }
       const openOnRelease = release => release.button == 2 && openMenu(entry, more, clientX, clientY);
       window.addEventListener("pointerup", openOnRelease, { once: true });
       return;

@@ -137,7 +137,7 @@ pub(crate) enum Intent {
     StartHotspot(Option<String>),
     OpenPrinter(String),
     OpenReport(String),
-    CopyReport(String),
+    CopyText(String),
     DeleteReport(String),
     SendReport(String),
     SetSendingReports(bool),
@@ -1815,7 +1815,7 @@ impl SettingsView {
                 Intent::ProxyMode(index) => self.set_proxy_mode(index),
                 Intent::StartHotspot(password) => self.start_hotspot(password),
                 Intent::OpenReport(id) => self.open_report(id),
-                Intent::CopyReport(text) => self.commands.push(Command::CopyText(text)),
+                Intent::CopyText(text) => self.commands.push(Command::CopyText(text)),
                 Intent::DeleteReport(id) => {
                     self.detail = None;
                     self.commands

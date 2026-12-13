@@ -533,9 +533,9 @@ fn permission(set: &str, title: &str, level: &str, folders: bool) -> AgentPermis
     }
 }
 
-const NOT_SHOWN: [&str; 12] = [
+const NOT_SHOWN: [&str; 11] = [
     "intent", "receipt", "plan", "broker", "grant", "mandate", "effect", "domain", "token",
-    "owner", "mcp", "foreign",
+    "owner", "foreign",
 ];
 
 #[test]
@@ -655,6 +655,21 @@ fn an_agent_is_added_given_notes_and_a_folder_and_undone_from_the_keyboard_in_it
             }
         }
     }
+    let setup = r#"{
+  "mcpServers": {
+    "bande": {
+      "args": [
+        "--agent",
+        "Organiser"
+      ],
+      "command": "/usr/bin/bande-mcp"
+    }
+  }
+}"#;
+    assert!(shows(&view, "\"mcpServers\""));
+    focus(&mut view, "Copy");
+    press(&mut view, Key::Space);
+    assert_eq!(view.take_commands(), [Command::CopyText(setup.to_owned())]);
     focus(&mut view, "Undo");
     press(&mut view, Key::Space);
     assert_eq!(

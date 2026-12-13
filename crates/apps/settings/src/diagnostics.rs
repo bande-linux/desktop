@@ -554,7 +554,7 @@ impl SettingsView {
         )));
         let mut delete = intent(&self.intents, Intent::DeleteReport);
         let target = id.clone();
-        let mut copy = intent(&self.intents, Intent::CopyReport);
+        let mut copy = intent(&self.intents, Intent::CopyText);
         let copied = text.clone();
         let mut save = intent(&self.intents, Intent::SaveReport);
         let saved = (id.clone(), text.clone());

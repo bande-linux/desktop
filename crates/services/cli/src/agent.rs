@@ -461,3 +461,55 @@ fn copy_skill(folder: &Path) -> Result<String, Refusal> {
         folder = to.display().to_string()
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_client_s_config_gains_the_server_in_sorted_order_and_what_is_not_json_is_refused() {
+        let place = tempfile::tempdir().unwrap();
+        let config = place.path().join("client.json");
+        let client = |key: Vec<&str>| Client {
+            command: "a-client".to_owned(),
+            config: config.clone(),
+            key: key.into_iter().map(str::to_owned).collect(),
+        };
+        fs::write(
+            &config,
+            r#"{"zLast": 1, "mcpServers": {"other": {"command": "x"}}, "aFirst": [true]}"#,
+        )
+        .unwrap();
+        let written =
+            serde_json::to_string(&client(vec!["mcpServers"]).configured("Aide").unwrap()).unwrap();
+        assert_eq!(
+            written,
+            r#"{"aFirst":[true],"mcpServers":{"bande":{"args":["--agent","Aide"],"command":"/usr/bin/bande-mcp"},"other":{"command":"x"}},"zLast":1}"#
+        );
+
+        fs::write(&config, r#"{"custom": {"on": 1}}"#).unwrap();
+        let written = serde_json::to_string(
+            &client(vec!["custom", "servers"])
+                .configured("Aide")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            written,
+            r#"{"custom":{"on":1,"servers":{"bande":{"args":["--agent","Aide"],"command":"/usr/bin/bande-mcp"}}}}"#
+        );
+
+        fs::write(&config, "{ nothing more follows: ").unwrap();
+        assert!(client(Vec::new()).configured("Aide").is_err());
+
+        fs::remove_file(&config).unwrap();
+        let written =
+            serde_json::to_string(&client(vec!["mcpServers"]).configured("Aide").unwrap()).unwrap();
+        assert_eq!(
+            written,
+            r#"{"mcpServers":{"bande":{"args":["--agent","Aide"],"command":"/usr/bin/bande-mcp"}}}"#
+        );
+    }
+}

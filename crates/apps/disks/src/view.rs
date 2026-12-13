@@ -1498,7 +1498,11 @@ impl DisksView {
         let content = match self.selection() {
             Some(Selected::Disk(disk)) => scrolled(self.disk_detail(disk)),
             Some(Selected::Volume(disk, volume)) => scrolled(self.volume_detail(disk, volume)),
-            None => boxed(EmptyState::new(&tr!("No Disks"), "", Vec::new())),
+            None => boxed(EmptyState::new(
+                &tr!("No Disks"),
+                &tr!("Connect a disk to see it here."),
+                Vec::new(),
+            )),
         };
         let tools = self.tools();
         if let Some(root) = self.ui.widget_as::<Root>(self.root) {

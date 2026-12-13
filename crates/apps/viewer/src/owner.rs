@@ -6,7 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bande_content::pdf::edit::{Change, Made, Pages, Refused};
+use bande_content::pdf::edit::{Change, MAX_PLACED, Made, Pages, Refused};
 use bande_content::{EDIT_SOURCES, EDIT_TOTAL, EditFailure, MAX_FILE_BYTES, edit_confined};
 use bande_intents::{
     Access, Client, Dict, Domain, Done, Effect, Job, Limits, Manifests, Perform, Plan, Ref,
@@ -129,6 +129,10 @@ fn refused(failure: EditFailure, names: &[String]) -> Refusal {
         EditFailure::Refused(Refused::NoPages) => {
             Refusal::invalid("pages", vec![tr!("at least one page")])
         }
+        EditFailure::Refused(Refused::TooMany) => Refusal::invalid(
+            "pages",
+            vec![tr!("at most {count} pages", count = MAX_PLACED)],
+        ),
         EditFailure::Refused(Refused::NoPage { source, page }) => Refusal::invalid(
             "pages",
             vec![tr!(

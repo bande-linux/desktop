@@ -134,6 +134,9 @@ fn failure_text(failure: EditFailure, new: bool) -> String {
         EditFailure::Refused(Refused::Unreadable(_)) => {
             tr!("The file to insert is damaged or is not a PDF document.")
         }
+        EditFailure::Refused(Refused::TooMany) => {
+            tr!("The document has too many pages to change that way.")
+        }
         EditFailure::Refused(Refused::Locked(0) | Refused::Encrypted) => {
             tr!("Viewer does not change encrypted PDF documents.")
         }

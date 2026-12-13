@@ -18,6 +18,8 @@ const INHERITED: [&[u8]; 3] = [b"Resources", b"MediaBox", b"CropBox"];
 const MAX_TREE_DEPTH: usize = 32;
 const MAX_FIELDS: usize = 10_000;
 const MAX_NESTING: usize = 64;
+/// The most pages one edit places, bounding its placement and output memory.
+pub const MAX_PLACED: usize = 1_000_000;
 const DEFAULT_FONT_SIZE: f32 = 12.0;
 const LEADING: f32 = 1.15;
 const PADDING: f32 = 2.0;
@@ -93,6 +95,7 @@ pub enum Refused {
     Encrypted,
     Damaged,
     NoPages,
+    TooMany,
     NoPage { source: usize, page: usize },
     NoField(String),
     Value(String),
@@ -102,7 +105,12 @@ pub enum Refused {
 /// Whether a PDF's trailer declares encryption. Files protected only with an owner password read
 /// anyway; their pages are never taken, so their content and protection stay in them.
 fn is_encrypted(bytes: &[u8]) -> bool {
-    tail(bytes).is_some_and(|tail| tail.dict.contains_key("Encrypt"))
+    tail(bytes).is_some_and(|tail| {
+        !matches!(
+            tail.dict.get_raw::<Object<'_>>("Encrypt"),
+            None | Some(MaybeRef::NotRef(Object::Null(_)))
+        )
+    })
 }
 
 /// The first object number at or after `from` that `xref` has no object for, so appended objects
@@ -167,6 +175,9 @@ fn placements(pdfs: &[Pdf], pages: &[Pages]) -> Result<Vec<Placed>, Refused> {
                 source: range.source,
                 page: range.first.max(last),
             });
+        }
+        if placed.len() + (last - range.first + 1) > MAX_PLACED {
+            return Err(Refused::TooMany);
         }
         placed.extend((range.first..=last).map(|page| Placed {
             source: range.source,
@@ -406,6 +417,7 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
         return found;
     };
     let mut seen = HashSet::new();
+    let mut left_out = false;
     let mut stack: Vec<(Referenced<'a>, Vec<Dict<'a>>, String)> = dicts_in(xref, &fields)
         .into_iter()
         .rev()
@@ -413,6 +425,7 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
         .collect();
     while let Some(((reference, dict), mut chain, prefix)) = stack.pop() {
         if found.len() >= MAX_FIELDS || chain.len() >= MAX_TREE_DEPTH {
+            left_out = true;
             continue;
         }
         if let Some(reference) = reference
@@ -453,6 +466,11 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
         for kid in below.into_iter().rev() {
             stack.push((kid, chain.clone(), name.clone()));
         }
+    }
+    if left_out {
+        tracing::warn!(
+            "a form larger than {MAX_FIELDS} fields or deeper than {MAX_TREE_DEPTH} was left partly unread"
+        );
     }
     found
 }
@@ -1246,7 +1264,7 @@ impl Encoding {
             .map(|character| {
                 let code = u32::from(character);
                 match (self, code) {
-                    (_, 0x20..=0x7e) => Some(code as u8),
+                    (_, 0x09 | 0x0d | 0x20..=0x7e) => Some(code as u8),
                     (Self::WinAnsi, 0xa0..=0xff) => Some(code as u8),
                     (Self::WinAnsi, _) => WIN_ANSI_HIGH
                         .iter()
@@ -1726,6 +1744,18 @@ mod tests {
             Refused::Value("agree".to_owned())
         );
         assert_eq!(refused("name", "名前"), Refused::Font("name".to_owned()));
+        let tabbed = run(
+            &[&form],
+            &Change {
+                pages: None,
+                fields: vec![("name".to_owned(), "a\tb".to_owned())],
+            },
+            Made::Update,
+        )
+        .unwrap();
+        let pdf = Pdf::new(Arc::new(tabbed.bytes)).unwrap();
+        let (fields, _) = super::form(&pdf);
+        assert_eq!(fields[0].value, "a b");
     }
 
     #[test]

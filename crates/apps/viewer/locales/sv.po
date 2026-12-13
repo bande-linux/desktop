@@ -331,6 +331,9 @@ msgstr "PDF-dokumentet är skadat; dess sidor kan sparas som ett nytt dokument"
 msgid "at least one page"
 msgstr "minst en sida"
 
+msgid "at most {count} pages"
+msgstr "högst {count} sidor"
+
 msgid "a page of {name}; it has no page {page}"
 msgstr "en sida i {name}; det har ingen sida {page}"
 
@@ -408,6 +411,9 @@ msgstr "Dokumentet är skadat eller inte ett PDF-dokument."
 
 msgid "The file to insert is damaged or is not a PDF document."
 msgstr "Filen som ska infogas är skadad eller inte ett PDF-dokument."
+
+msgid "The document has too many pages to change that way."
+msgstr "Dokumentet har för många sidor för att ändras på det sättet."
 
 msgid "Viewer does not change encrypted PDF documents."
 msgstr "Visare ändrar inte krypterade PDF-dokument."

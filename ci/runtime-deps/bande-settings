@@ -24,3 +24,4 @@ apt-cache apt required
 /usr/sbin/sshd openssh-server optional
 /usr/share/i18n/SUPPORTED locales depends
 /usr/share/X11/xkb/rules/evdev.lst xkb-data depends
+/usr/bin/bande-mcp bande-agent optional

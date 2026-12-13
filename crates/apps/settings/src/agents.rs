@@ -5,10 +5,11 @@ use bande_app::choose_folder;
 use bande_datetime::local_zone;
 use bande_l10n::tr;
 use bande_settings_panes::PaneId;
-use bande_toolkit::ui::{Axis, Button, PopUpButton, Stack, TextField, Toggle, Widget};
+use bande_toolkit::ui::{Axis, Button, PopUpButton, Stack, TextField, TextView, Toggle, Widget};
 use bande_toolkit::{Spacing, TextRole};
 use jiff::Timestamp;
 use serde::Deserialize;
+use serde_json::json;
 use zbus::blocking::{Connection, Proxy};
 
 use crate::follow::{Update, Updates, spawn};
@@ -20,9 +21,12 @@ use crate::widgets::{Caption, Card, Header, Row, Text, Tone};
 const BUS: &str = "org.bande.Agents";
 const SANDBOX: &str = "/usr/bin/bande-agent";
 const BWRAP: &str = "/usr/bin/bwrap";
+const MCP: &str = "/usr/bin/bande-mcp";
+const SERVER: &str = "bande";
 const PATH: &str = "/org/bande/Agents";
 const LOGGED: u32 = 200;
 const SHOWN_PER_AGENT: usize = 20;
+const JSON_FONT_SIZE: f32 = 12.0;
 const LEVELS: [&str; 3] = ["off", "read", "change"];
 const NEW_NAME: &str = "new-agent-name";
 const NEW_COMMAND: &str = "new-agent-command";
@@ -134,6 +138,13 @@ fn installed(session: &Connection) -> bool {
 
 fn can_sandbox() -> bool {
     Path::new(SANDBOX).exists() && Path::new(BWRAP).exists()
+}
+
+/// The agent's server as a client registers it: the same JSON `bande agent add` prints.
+fn server_setup(name: &str) -> String {
+    let server = json!({ "command": MCP, "args": ["--agent", name] });
+    let whole = json!({ "mcpServers": { SERVER: server } });
+    serde_json::to_string_pretty(&whole).unwrap_or_else(|_| whole.to_string())
 }
 
 fn read(agents: &Proxy<'_>) -> zbus::Result<(Vec<Agent>, Vec<Logged>)> {
@@ -778,6 +789,31 @@ impl SettingsView {
             )));
         }
         page.push(boxed(Card::new(rows)));
+        page.push(boxed(Caption::new(Text::label(&tr!("Use in a Client")))));
+        let setup = server_setup(&agent.name);
+        let mut copy = intent(&self.intents, Intent::CopyText);
+        let copied = setup.clone();
+        let button = Button::new(&tr!("Copy"), move || copy(copied.clone()));
+        self.anchors
+            .push((Anchor::Item("agent-copy".to_owned()), button.id()));
+        let mut shown = TextView::document(&setup)
+            .read_only()
+            .borderless()
+            .named(&tr!("Server settings"));
+        shown.set_font(true, JSON_FONT_SIZE);
+        page.push(boxed(Card::new(vec![
+            boxed(Row::new(
+                Text::new(
+                    &tr!(
+                        "Paste this into a client that speaks MCP to register {agent} as its server.",
+                        agent = agent.name.clone()
+                    ),
+                    Tone::Muted,
+                ),
+                Some(boxed(button)),
+            )),
+            boxed(shown),
+        ])));
         page.push(boxed(Caption::new(Text::label(&tr!("Permissions")))));
         let mut rows = Vec::new();
         for permission in &agent.permissions {

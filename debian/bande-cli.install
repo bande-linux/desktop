@@ -1,2 +1,3 @@
 debian/build/bin/bande usr/bin/
+crates/services/cli/data/agents.d usr/share/bande/
 debian/build/l10n/development/bande/* usr/share/bande/l10n/bande/

@@ -1,0 +1,5 @@
+{
+  "command": "claude --restricted --strict-mcp-config --mcp-config ~/.claude.json",
+  "config": "~/.claude.json",
+  "key": "mcpServers"
+}

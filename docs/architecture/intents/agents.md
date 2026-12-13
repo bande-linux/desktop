@@ -207,12 +207,15 @@ resources or prompts being read, since clients support them unevenly.
 ### Connecting
 
 Settings ▸ Agents ▸ Add Agent… and `bande agent add <name>` do the same; the command prints the
-command, the same as `mcpServers` JSON, and the skill's path. With `--client <id>` it reads
+command, the same as `mcpServers` JSON, and the skill's path. An agent's page in Settings shows the
+same JSON with what it is for — registering the agent with a client — and copies it whole; pasting
+it there needs no network and no file access. With `--client <id>` it reads
 `bande/agents.d/<id>.json` from the data directories: `command`, which starts the client with only
 these tools, `config`, its JSON configuration file, and `key`, the object of its servers there. It
 shows the change and writes after a yes, keeping the rest of the file in sorted order; a file that
-is not plain JSON is left alone. Such files come with a client's package or from the person; Bande
-ships none. `bande agent test <name>` starts its MCP server as the client would, lists, finds, makes a note
+is not plain JSON is left alone. Bande ships one descriptor, `claude-code`, because that client's
+own configuration file (`~/.claude.json`, the `mcpServers` object there) is a public JSON format;
+any other client's descriptor comes with its package or from the person. `bande agent test <name>` starts its MCP server as the client would, lists, finds, makes a note
 and undoes it.
 
 A shell-owning agent may use the command line instead. `/usr/share/bande/skills/bande-desktop/` is

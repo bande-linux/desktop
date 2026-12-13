@@ -187,6 +187,18 @@ msgstr "Ta bort…"
 msgid "Connect starts it once to see whether it answers."
 msgstr "Anslut startar den en gång för att se om den svarar."
 
+msgid "Use in a Client"
+msgstr "Använd i en klient"
+
+msgid "Copy"
+msgstr "Kopiera"
+
+msgid "Server settings"
+msgstr "Serverinställningar"
+
+msgid "Paste this into a client that speaks MCP to register {agent} as its server."
+msgstr "Klistra in det här i en klient som talar MCP för att registrera {agent} som dess server."
+
 msgid "Permissions"
 msgstr "Behörigheter"
 
@@ -608,9 +620,6 @@ msgstr "Granska…"
 
 msgid "Send"
 msgstr "Skicka"
-
-msgid "Copy"
-msgstr "Kopiera"
 
 msgid "Save"
 msgstr "Spara"

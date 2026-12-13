@@ -811,6 +811,7 @@ dependencies = [
  "bande-log",
  "bande-xdg",
  "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bande_backup::client::{OBJECT_PATH, Status, Version, phase};
+use bande_intents::Dict;
 use bande_test_bus::SessionBus;
 use bande_test_intents::{Change, Owned, stands};
 use zbus::zvariant::{OwnedFd, OwnedValue, Value};
@@ -164,11 +165,10 @@ fn serve_files(owned: &Owned, home: &Path, manifests: &Path) -> zbus::blocking::
     files
 }
 
-fn find_versions(owned: &Owned) -> Vec<(String, i64)> {
-    let arguments = owned.arguments("backups.find_version", &["files.file:notes"]);
+fn find_versions(owned: &Owned, arguments: &Dict) -> Vec<(String, i64)> {
     let found = owned
         .client()
-        .find(owned.name(), "backups.find_version", &arguments, "", 10)
+        .find(owned.name(), "backups.find_version", arguments, "", 10)
         .unwrap();
     found
         .things
@@ -209,7 +209,10 @@ fn the_owner_stands_what_every_owner_must_and_answers_the_command_line() {
     let home = tempfile::tempdir().unwrap();
     fs::write(home.path().join("notes.txt"), "now").unwrap();
     let _files = serve_files(&owned, home.path(), manifests.path());
-    let versions = find_versions(&owned);
+    let versions = find_versions(
+        &owned,
+        &owned.arguments("backups.find_version", &["files.file:notes"]),
+    );
     assert_eq!(
         versions,
         [
@@ -217,6 +220,18 @@ fn the_owner_stands_what_every_owner_must_and_answers_the_command_line() {
             (format!("backups.version:{SAME}.notes"), 7),
         ],
         "one version for each content, the newest first"
+    );
+    let before = find_versions(
+        &owned,
+        &owned.arguments(
+            "backups.find_version",
+            &["files.file:notes", "1970-01-01T00:02:00Z"],
+        ),
+    );
+    assert_eq!(
+        before,
+        [(format!("backups.version:{SAME}.notes"), 7)],
+        "only versions made before are listed"
     );
 
     let restoring = owned.arguments(

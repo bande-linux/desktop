@@ -339,7 +339,9 @@ impl<D: Disk, B: Backend> Pair<D, B> {
                 self.disk.trash(&conflict.path)?;
                 self.disk.rename(&conflict.copy, &conflict.path)?;
                 self.disk.flush(parent(&conflict.path))?;
-                self.disk.flush(parent(&conflict.copy))?;
+                if parent(&conflict.copy) != parent(&conflict.path) {
+                    self.disk.flush(parent(&conflict.copy))?;
+                }
             }
             Keep::This => {
                 self.disk.trash(&conflict.copy)?;

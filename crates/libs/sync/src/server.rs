@@ -210,9 +210,17 @@ impl<'a, B: Backend> Server<'a, B> {
                         .write(&path, &mut io::empty(), meta, Condition::New)
                     {
                         Ok(_) => {}
-                        Err(fault) => return self.clear_lock(&lock, &[token]).and(Err(fault)),
+                        Err(fault) => {
+                            if let Err(cleared) = self.clear_lock(&lock, &[token]) {
+                                tracing::warn!("cannot clean up the lock: {cleared}");
+                            }
+                            return Err(fault);
+                        }
                     }
                     if self.lock_names(&lock)?.as_deref() != Some(std::slice::from_ref(&token)) {
+                        if let Err(cleared) = self.clear_lock(&lock, &[token]) {
+                            tracing::warn!("cannot clean up the lock: {cleared}");
+                        }
                         return Err(Fault::Locked);
                     }
                     self.turn.borrow_mut().seen = None;
@@ -329,7 +337,11 @@ impl<'a, B: Backend> Server<'a, B> {
                         };
                         let names = self.lock_names(&lock())?;
                         if names.as_deref() != Some(std::slice::from_ref(&mine.token)) {
+                            let token = mine.token.clone();
                             *held = None;
+                            if let Err(cleared) = self.clear_lock(&lock(), &[token]) {
+                                tracing::warn!("cannot clean up the lock: {cleared}");
+                            }
                             return Err(Fault::Locked);
                         }
                     }

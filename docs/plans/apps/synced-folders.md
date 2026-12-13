@@ -43,10 +43,9 @@ by the last sync.**
   time, digest, and the server's version. A sync compares here, there and that, in one pure function
   from three listings to a list of actions. Changed on one side: copied. On both, differently: kept
   as both. Edited here and deleted there, or the other way: the edit wins and the file comes back.
-- **Listings are the truth, watching is a hint.** Local changes are noticed by `bande-watch` and
-  settled for three seconds; folders are watched before they are listed; a full look happens at
-  start, after an overflow or resume, and daily. When watches run out the pair looks every ten
-  minutes and says so once. Only a name absent from a completed listing of its parent is deleted. A
+- **Listings are the truth.** A sync lists both sides; a file whose change time is within three
+  seconds waits until it is quiet, since two writes within one tick of the clock look the same. Only
+  a name absent from a completed listing of its parent is deleted. A
   path that became a link, special file, mount point, left out or unreadable is suspended with
   everything under it and listed; leaving a folder out drops its records and removes nothing. A
   folder that could not be listed suspends only itself.
@@ -136,7 +135,7 @@ by the last sync.**
 | `crates/libs/sync` | the pure comparison, the database, the runner, `trait Disk` (this computer, one system call at a time) and `trait Backend` (the server, one request at a time: `capabilities`, `now`, `list`, `stat`, `read`, `write` with a condition, `rename`, `link`, `remove`, `remove_folder`, `make_folder`, `holds`), so that the rules are built on steps the simulator can cut between; a folder on this computer is the first backend and the test one |
 | SFTP | the protocol over `ssh -s <host> sftp` as a child, so keys, agent and `~/.ssh/config` (a `ProxyCommand` is the person's own) are OpenSSH's, with `ClearAllForwardings`, no `LocalCommand`, `RemoteCommand`, terminal or multiplexing, `StrictHostKeyChecking=yes` and keep-alives; a host key is accepted only in the sheet. Automount's askpass moves to a library and answers only this user and host's password question. The connection is reused. No options come from the address |
 | WebDAV | the sign-in and multistatus code Calendar has, in `crates/libs/dav`, with streamed bodies and stall instead of total timeouts; `PROPFIND` depth 1; TLS always, except to this computer |
-| `crates/services/sync` | `bande-sync`, a user service that runs while a pair is on: at low I/O priority, one pair at a time and four transfers, pausing on low battery and metered networks as asked; Files is its client over `org.bande.Sync`. Automatic means five seconds after a change here, and the server at the larger of five minutes and twenty times the last listing, and after network or wake. Subtrees are skipped by folder ETag only where set-up proved that a nested change alters every ancestor's. It talks to nothing the person did not set up |
+| `crates/services/sync` | `bande-sync`, a user service that runs while a pair is on: at low I/O priority, one pair at a time and four transfers, pausing on low battery and metered networks as asked; Files is its client over `org.bande.Sync`. Local changes are noticed with `bande-watch`; a folder is watched before it is listed, and a full look happens at start, after an overflow or resume, and daily. When watches run out it looks every ten minutes and says so once. Automatic means five seconds after a change here, and the server at the larger of five minutes and twenty times the last listing, and after network or wake. Subtrees are skipped by folder ETag only where set-up proved that a nested change alters every ancestor's. It talks to nothing the person did not set up |
 | Passwords | in the keyring under its own identity, the pair with its own address; a locked keyring means waiting without a question, and Sync Now may ask |
 | Files | Settings ▸ Synced Folders, the mark, the line, the list; a removed or moved folder asks whether to stop or follow |
 | Package | `bande-sync`, `Suggests` of `bande-files`; without it the settings page offers to install it |

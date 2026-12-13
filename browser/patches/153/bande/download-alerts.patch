@@ -43,7 +43,7 @@ Last-Update: 2026-11-29
 +      Ci.nsIAlertNotification
 +    );
 +    alert.init(
-+      download.target.path ?? "",
++      download.target.path,
 +      "chrome://branding/content/about-logo.png",
 +      lazy.l10n.formatValueSync("bande-download-finished"),
 +      isPrivate

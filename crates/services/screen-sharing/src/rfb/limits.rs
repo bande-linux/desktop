@@ -131,7 +131,7 @@ impl Limits {
     /// A place for a viewer, while fewer than four have one.
     pub fn seat(self: &Arc<Self>) -> Option<Seat> {
         self.viewers
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |viewers| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |viewers| {
                 (viewers < MOST_VIEWERS).then_some(viewers + 1)
             })
             .ok()

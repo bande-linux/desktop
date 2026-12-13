@@ -149,7 +149,7 @@ grep -qP '^\toptional\tpam_bande_secrets.so$' "$root/usr/share/pam-configs/libpa
 field libpam-bande-secrets Depends | grep -qw libpam0g
 dpkg-deb --control "$debs/libpam-bande-secrets_${version}_$architecture.deb" "$root/DEBIAN"
 grep -q 'pam-auth-update --package --remove libpam-bande-secrets' "$root/DEBIAN/prerm"
-grep -q 'echo libpam-bande-secrets >> "$seen"' "$root/DEBIAN/preinst"
+grep -q 'echo libpam-bande-secrets >> "$pam/seen"' "$root/DEBIAN/preinst"
 
 echo "== the automount service's user unit"
 root=$(extract bande-automount)

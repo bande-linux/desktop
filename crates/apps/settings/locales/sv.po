@@ -361,11 +361,11 @@ msgstr "Cirka {minutes} min kvar"
 msgid "Pause"
 msgstr "Pausa"
 
-msgid "Removing old versions"
-msgstr "Tar bort gamla versioner"
-
 msgid "Connecting to {disk}…"
 msgstr "Ansluter till {disk}…"
+
+msgid "Removing old versions"
+msgstr "Tar bort gamla versioner"
 
 msgid "Checking the backups"
 msgstr "Kontrollerar säkerhetskopiorna"

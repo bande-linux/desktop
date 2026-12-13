@@ -15,6 +15,8 @@ const SNAPSHOT_ID: usize = 64;
 const PERMISSIONS: u32 = 0o7777;
 const FILE: &str = "file";
 const ROOT: u32 = 0;
+const LIST_LOCK_WAIT: &str = "40s";
+const RESTORE_LOCK_WAIT: &str = "120s";
 
 #[derive(Deserialize)]
 struct Hits {
@@ -81,53 +83,71 @@ fn owned_files(output: &[u8], paths: &[String], caller: u32) -> io::Result<Vec<(
 
 fn find(
     repository: &Repository,
+    stopper: &Stopper,
     host: &str,
     paths: &[String],
     snapshot: Option<&str>,
     caller: u32,
+    wait: &str,
 ) -> io::Result<Vec<(String, Node)>> {
-    let mut args = ["find", "--json", "--path"].map(str::to_owned).to_vec();
+    let mut args = ["find", "--json", "--path", "--retry-lock", wait]
+        .map(str::to_owned)
+        .to_vec();
     match snapshot {
         Some(snapshot) => args.extend(["--snapshot".to_owned(), snapshot.to_owned()]),
         None => args.extend(["--host".to_owned(), host.to_owned()]),
     }
     args.push("--".to_owned());
     args.extend(paths.iter().map(|path| literal_pattern(path)));
-    let output = repository.output(&args, Stdio::piped())?;
+    let output = repository.output(stopper, &args, Stdio::piped())?;
     owned_files(&output, paths, caller)
 }
 
 pub fn list(
     repository: &Repository,
+    stopper: &Stopper,
     host: &str,
     paths: &[String],
     caller: u32,
 ) -> io::Result<Vec<Version>> {
     let saved: HashMap<String, u64> = repository
-        .snapshots(&Stopper::default(), host)?
+        .snapshots(stopper, host)?
         .into_iter()
         .map(|snapshot| {
             let saved = snapshot.seconds();
             (snapshot.id, saved)
         })
         .collect();
-    Ok(find(repository, host, paths, None, caller)?
-        .into_iter()
-        .filter_map(|(snapshot, node)| {
-            Some(Version {
-                saved: *saved.get(&snapshot)?,
-                path: node.path,
-                snapshot,
-                modified: seconds(&node.mtime),
-                size: node.size,
-                mode: node.mode & PERMISSIONS,
-            })
-        })
-        .collect())
+    Ok(find(
+        repository,
+        stopper,
+        host,
+        paths,
+        None,
+        caller,
+        LIST_LOCK_WAIT,
+    )?
+    .into_iter()
+    .filter_map(|(snapshot, node)| match saved.get(&snapshot) {
+        Some(&saved) => Some(Version {
+            saved,
+            path: node.path,
+            snapshot,
+            modified: seconds(&node.mtime),
+            size: node.size,
+            mode: node.mode & PERMISSIONS,
+        }),
+        None => {
+            tracing::warn!("cannot tell when the backup {snapshot} was made");
+            None
+        }
+    })
+    .collect())
 }
 
 pub fn restore(
     repository: &Repository,
+    stopper: &Stopper,
     host: &str,
     path: &str,
     snapshot: &str,
@@ -135,21 +155,40 @@ pub fn restore(
     into: OwnedFd,
 ) -> io::Result<()> {
     let ours = repository
-        .snapshots(&Stopper::default(), host)?
+        .snapshots(stopper, host)?
         .iter()
         .any(|ours| ours.id == snapshot);
     let paths = [path.to_owned()];
     let held = ours
-        && find(repository, host, &paths, Some(snapshot), caller)?
-            .iter()
-            .any(|(found, _)| found == snapshot);
+        && find(
+            repository,
+            stopper,
+            host,
+            &paths,
+            Some(snapshot),
+            caller,
+            RESTORE_LOCK_WAIT,
+        )?
+        .iter()
+        .any(|(found, _)| found == snapshot);
     if !held {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "the backup does not hold that file",
         ));
     }
-    repository.output(&["dump", "--", snapshot, path], Stdio::from(into))?;
+    repository.output(
+        stopper,
+        &[
+            "dump",
+            "--retry-lock",
+            RESTORE_LOCK_WAIT,
+            "--",
+            snapshot,
+            path,
+        ],
+        Stdio::from(into),
+    )?;
     Ok(())
 }
 

@@ -51,6 +51,7 @@ pub enum StopReason {
     Reconfigured,
     Released,
     Stopped,
+    ReadingAbandoned,
 }
 
 #[derive(Debug, Default)]
@@ -280,15 +281,20 @@ impl Repository {
 
     pub fn output<S: AsRef<std::ffi::OsStr>>(
         &self,
+        stopper: &Stopper,
         args: &[S],
         into: Stdio,
     ) -> io::Result<Vec<u8>> {
-        let output = self
+        let child = self
             .process()
             .args(args)
             .stdout(into)
             .stderr(Stdio::piped())
-            .output()?;
+            .spawn()?;
+        stopper.set_pid(Some(child.id()));
+        let output = child.wait_with_output();
+        stopper.set_pid(None);
+        let output = output?;
         match Exit::of(output.status) {
             Exit::Done => Ok(output.stdout),
             exit => Err(io::Error::other(format!(

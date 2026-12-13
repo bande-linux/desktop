@@ -19,7 +19,7 @@ use crate::client::{
     BUS_NAME, DiskChoice, HOUR, MOST_PATHS, OBJECT_PATH, Status, Version, setup_error,
 };
 use crate::disk::{self, NetworkPlace};
-use crate::restic::StopReason;
+use crate::restic::{StopReason, Stopper};
 use crate::store::Destination;
 use crate::versions;
 use crate::worker::{Command, Reading, Shared, Worker, stop_when_unplugged};
@@ -158,18 +158,28 @@ impl Service {
     async fn read<T: Send + 'static>(
         &self,
         limit: Duration,
-        work: impl FnOnce(&crate::restic::Repository, &str) -> std::io::Result<T> + Send + 'static,
+        work: impl FnOnce(&crate::restic::Repository, &Stopper, &str) -> std::io::Result<T>
+        + Send
+        + 'static,
     ) -> fdo::Result<T> {
+        let stopper = Stopper::default();
+        let held = stopper.clone();
         let (answer, answered) = mpsc::channel();
         let reading: Reading = Box::new(move |opened| {
-            let read = opened.and_then(|(repository, host)| work(&repository, &host));
+            let read = opened.and_then(|(repository, host)| work(&repository, &held, &host));
             let _ = answer.send(read);
         });
         self.send(Command::Read(reading))?;
-        blocking::unblock(move || answered.recv_timeout(limit))
-            .await
-            .map_err(|_| fdo::Error::Failed("the backups did not answer in time".to_owned()))?
-            .map_err(|error| unread(&error))
+        let waited = blocking::unblock(move || answered.recv_timeout(limit)).await;
+        match waited {
+            Ok(read) => read.map_err(|error| unread(&error)),
+            Err(_) => {
+                stopper.stop(StopReason::ReadingAbandoned);
+                Err(fdo::Error::Failed(
+                    "the backups did not answer in time".to_owned(),
+                ))
+            }
+        }
     }
 }
 
@@ -340,8 +350,8 @@ impl Service {
         if paths.is_empty() {
             return Ok(Vec::new());
         }
-        self.read(LIST_LIMIT, move |repository, host| {
-            versions::list(repository, host, &paths, caller)
+        self.read(LIST_LIMIT, move |repository, stopper, host| {
+            versions::list(repository, stopper, host, &paths, caller)
         })
         .await
     }
@@ -365,8 +375,8 @@ impl Service {
                 "a plain path, a backup and a pipe to write to".to_owned(),
             ));
         }
-        self.read(RESTORE_LIMIT, move |repository, host| {
-            versions::restore(repository, host, &path, &snapshot, caller, into)
+        self.read(RESTORE_LIMIT, move |repository, stopper, host| {
+            versions::restore(repository, stopper, host, &path, &snapshot, caller, into)
         })
         .await
     }

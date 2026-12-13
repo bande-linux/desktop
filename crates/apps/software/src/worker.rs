@@ -241,7 +241,6 @@ pub(crate) fn unused() -> Result<Vec<String>, String> {
                 }
                 removed.extend(trimmed.split_whitespace().filter_map(|name| {
                     let name = name.trim_end_matches('*');
-                    // Package names are never anything but these; anything else is not one.
                     let named = !name.is_empty()
                         && name.chars().all(|character| {
                             character.is_ascii_lowercase()

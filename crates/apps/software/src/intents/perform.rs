@@ -272,6 +272,7 @@ fn pulled_in(client: &Client, debs: &[Frozen]) -> Result<(worker::Pulled, Vec<St
     let mut also: Vec<String> = pulled
         .packages
         .iter()
+        .filter(|package| package.info == Info::Installing)
         .filter(|package| !debs.iter().any(|frozen| frozen.id == package.id))
         .map(|package| package.name.clone())
         .collect();
@@ -360,7 +361,7 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
         let new: Vec<&String> = pulled
             .packages
             .iter()
-            .filter(|package| package.info == Info::Installing && also.contains(&package.name))
+            .filter(|package| also.contains(&package.name))
             .map(|package| &package.name)
             .collect();
         let references: Vec<Ref<Package>> = plans

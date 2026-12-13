@@ -226,7 +226,7 @@ impl<'a, B: Backend> Server<'a, B> {
             let left_behind =
                 !names.is_empty() && names.iter().all(|name| computer_of(name) == self.computer);
             let stale = match &self.turn.borrow().seen {
-                _ if names.is_empty() || left_behind => true,
+                _ if left_behind => true,
                 Some((seen, since)) => *seen == names && now - since > STALE_LOCK,
                 None => false,
             };

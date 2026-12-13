@@ -79,8 +79,8 @@ by the last sync.**
   while a file is sent, so a long upload cannot let it go stale, and a lost or stale lock stops the
   batch. Who breaks a stale lock first removes what its holder was
   uploading, so that a rename still on its way finds nothing, and a computer whose answer was lost
-  leaves its lock to go stale; one's own from before a crash, and one that holds no token, is taken
-  over at once, and nothing of the server's is removed that was not listed first. Just before
+  leaves its lock to go stale; one's own from before a crash is taken over at once, and nothing of
+  the server's is removed that was not listed first. Just before
   replacing, the version there is kept in `.bande-sync/replaced` (`hardlink@openssh.com`) and
   compared; if it is not the known one it becomes a conflict. The gap left is another program
   writing between those two requests; set-up says so. Without hard links or atomic replace, the

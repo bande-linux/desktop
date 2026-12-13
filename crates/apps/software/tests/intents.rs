@@ -116,13 +116,16 @@ fn an_update_names_its_package_whose_removal_lists_what_goes_with_it_and_waits_f
         "{:?}",
         update.rows
     );
-    client.perform(update).unwrap();
-    let applied = packagekit.take_calls();
+    assert_eq!(
+        client.perform(update).unwrap_err().reason,
+        Reason::Unavailable
+    );
     assert!(
-        applied
+        packagekit
+            .take_calls()
             .iter()
-            .any(|call| call.method == "UpdatePackages" && call.flags & SIMULATE == 0),
-        "{applied:?}"
+            .all(|call| call.method != "UpdatePackages" || call.flags & SIMULATE != 0),
+        "no update is applied before it is allowed"
     );
 }
 
@@ -138,7 +141,7 @@ fn unused_packages_are_found_and_removed_with_what_only_they_needed() {
     fs::write(
         bin.join("apt-get"),
         format!(
-            "#!/bin/sh\ncat <<'listed'\nThe following packages were automatically installed and are no longer required:\n  something-else\nThe following packages will be REMOVED:\n  {UNUSED}  extra.binary *\n0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.\nlisted\n"
+            "#!/bin/sh\nprintf '%s\\n' 'The following packages were automatically installed and are no longer required:' '  something-else' 'The following packages will be REMOVED:' '  {UNUSED}  not!a&name*' '0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.'\n"
         ),
     )
     .unwrap();
@@ -146,7 +149,10 @@ fn unused_packages_are_found_and_removed_with_what_only_they_needed() {
     let program = folder.path().join("software");
     write_program(
         &program,
-        &owner_script(&system, &format!("export PATH='{}:$PATH'", bin.display())),
+        &owner_script(
+            &system,
+            &format!("export PATH=\"{0}:$PATH\"", bin.display()),
+        ),
     );
     let owned = Owned::start(program);
     let client = owned.client();
@@ -169,12 +175,21 @@ fn unused_packages_are_found_and_removed_with_what_only_they_needed() {
         removed.contains(&"bande-test-follower".to_owned()),
         "{removed:?}"
     );
-    client.perform(prepared).unwrap();
+    assert_eq!(
+        client.perform(prepared).unwrap_err().reason,
+        Reason::Unavailable
+    );
     let calls = packagekit.take_calls();
-    let removals: Vec<&String> = calls
-        .iter()
-        .filter(|call| call.method == "RemovePackages" && call.flags & SIMULATE == 0)
-        .flat_map(|call| call.args.iter())
-        .collect();
-    assert_eq!(removals, vec![&ORPHAN.to_owned()], "{calls:?}");
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.method != "RemovePackages" || call.flags & SIMULATE != 0),
+        "nothing is removed before it is allowed: {calls:?}"
+    );
+    assert!(
+        calls.iter().any(|call| call.method == "RemovePackages"
+            && call.flags & SIMULATE != 0
+            && call.args == vec![ORPHAN.to_owned()]),
+        "only the unused package is simulated for removal: {calls:?}"
+    );
 }

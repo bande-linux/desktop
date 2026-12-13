@@ -28,6 +28,21 @@ msgstr "Installera"
 msgid "Remove"
 msgstr "Ta bort"
 
+msgid "Install Updates"
+msgstr "Installera uppdateringar"
+
+msgid "Show in Software"
+msgstr "Visa i Programvara"
+
+msgid "open {package}"
+msgstr "öppna {package}"
+
+msgid "Find Unused Packages"
+msgstr "Hitta oanvända paket"
+
+msgid "Remove Unused Packages"
+msgstr "Ta bort oanvända paket"
+
 msgid "Check for Updates"
 msgstr "Sök efter uppdateringar"
 
@@ -57,6 +72,9 @@ msgstr "PackageKit kunde inte slå upp paketen"
 
 msgid "Neither XDG_DATA_HOME nor HOME is set"
 msgstr "Varken XDG_DATA_HOME eller HOME är satt"
+
+msgid "The packages that are no longer needed could not be listed"
+msgstr "Paketen som inte längre behövs kunde inte listas"
 
 msgid "{name} is already installed"
 msgstr "{name} är redan installerat"
@@ -94,17 +112,45 @@ msgstr "Datorn måste startas om efteråt"
 msgid "Install {packages}"
 msgstr "Installera {packages}"
 
-msgid "on: a Flatpak’s own files are kept when it is removed"
-msgstr "on: ett Flatpaks egna filer behålls när det tas bort"
+msgid "Also removed"
+msgstr "Tas också bort"
+
+msgid "The app’s own files in the home folder"
+msgstr "Appens egna filer i hemmappen"
 
 msgid "The desktop needs this, so it cannot be removed"
 msgstr "Skrivbordet behöver detta, så det kan inte tas bort"
 
-msgid "Also removed"
-msgstr "Tas också bort"
-
 msgid "Remove {packages}"
 msgstr "Ta bort {packages}"
+
+msgid "{name} is needed after all"
+msgstr "{name} behövs ändå"
+
+msgid "Remove 1 unused package"
+msgid_plural "Remove {count} unused packages"
+msgstr[0] "Ta bort 1 oanvänt paket"
+msgstr[1] "Ta bort {count} oanvända paket"
+
+msgid "The computer restarts afterwards"
+msgstr "Datorn startas om efteråt"
+
+msgid "Shut Down"
+msgstr "Stäng av"
+
+msgid "The computer shuts down afterwards"
+msgstr "Datorn stängs av efteråt"
+
+msgid "Install 1 update"
+msgid_plural "Install {count} updates"
+msgstr[0] "Installera 1 uppdatering"
+msgstr[1] "Installera {count} uppdateringar"
+
+msgid "There is no app for this package"
+msgstr "Det finns ingen app för det här paketet"
+
+msgid "Show {name} in Software"
+msgstr "Visa {name} i Programvara"
 
 msgid "Check for updates"
 msgstr "Sök efter uppdateringar"
@@ -120,6 +166,12 @@ msgstr "Paketlistorna kunde inte hämtas"
 
 msgid "Software"
 msgstr "Programvara"
+
+msgid "Software is closing"
+msgstr "Programvara håller på att stängas"
+
+msgid "The session could not be ended"
+msgstr "Sessionen kunde inte avslutas"
 
 msgid "{name} is installed"
 msgstr "{name} har installerats"
@@ -239,6 +291,9 @@ msgstr "Tar bort…"
 msgid "Installing…"
 msgstr "Installerar…"
 
+msgid "Updating…"
+msgstr "Uppdaterar…"
+
 msgid "{status} {percent}%"
 msgstr "{status} {percent} %"
 
@@ -278,6 +333,9 @@ msgstr "Det gick inte att installera {name}."
 msgid "Couldn’t remove {name}."
 msgstr "Det gick inte att ta bort {name}."
 
+msgid "Couldn’t update {name}."
+msgstr "Det gick inte att uppdatera {name}."
+
 msgid "Search apps"
 msgstr "Sök appar"
 
@@ -313,6 +371,9 @@ msgstr "Ange en administratörs lösenord i dialogrutan för att installera {nam
 
 msgid "Enter an administrator’s password in the dialog to remove {name}, or cancel it to stop."
 msgstr "Ange en administratörs lösenord i dialogrutan för att ta bort {name}, eller avbryt för att sluta."
+
+msgid "Enter an administrator’s password in the dialog to update {name}, or cancel it to stop."
+msgstr "Ange en administratörs lösenord i dialogrutan för att uppdatera {name}, eller avbryt för att sluta."
 
 msgid "{source} {version}"
 msgstr "{source} {version}"

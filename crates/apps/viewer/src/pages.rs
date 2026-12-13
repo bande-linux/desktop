@@ -1,3 +1,5 @@
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bande_content::pdf::edit::{Change, Made, Pages, Refused};
@@ -85,6 +87,7 @@ impl PageEdit {
             .pages(count)
             .ok_or_else(|| tr!("This page cannot be changed that way."))?;
         let earlier = read_file(path).map_err(|_| tr!("The file cannot be read."))?;
+        let read: [u8; 32] = Sha256::digest(&earlier).into();
         let mut sources = vec![earlier.as_slice()];
         let inserted = match self {
             Self::Insert { from, .. } => {
@@ -109,6 +112,9 @@ impl PageEdit {
             Self::Extract { to, .. } => (to.clone(), None),
             _ => (path.to_path_buf(), Some(earlier)),
         };
+        if self.changes_document() && !still_holds(path, &read)? {
+            return Err(tr!("The document was changed by something else"));
+        }
         bande_xdg::replace_file(&target, edited.bytes).map_err(|error| {
             tracing::warn!("cannot write {}: {error}", target.display());
             tr!("You may not have permission to change it, or the disk is full.")
@@ -120,6 +126,22 @@ impl PageEdit {
             page: shown,
         })
     }
+}
+
+/// Whether the document at `path` still holds the content of the digest `read`, so an edit
+/// made from it will not write over what something else left there.
+fn still_holds(path: &Path, read: &[u8; 32]) -> Result<bool, String> {
+    let mut file = fs::File::open(path).map_err(|_| tr!("The file cannot be read."))?;
+    let mut hasher = Sha256::new();
+    let mut held = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut held) {
+            Ok(0) => break,
+            Ok(count) => hasher.update(&held[..count]),
+            Err(_) => return Err(tr!("The file cannot be read.")),
+        }
+    }
+    Ok(hasher.finalize().as_slice() == read)
 }
 
 /// Writes `earlier` back over the document at `path` when its content is still what the edit
@@ -179,6 +201,16 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn an_edit_goes_only_into_the_document_that_still_holds_what_was_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("one.pdf");
+        std::fs::write(&path, b"read").unwrap();
+        assert!(still_holds(&path, &Sha256::digest(b"read").into()).unwrap());
+        std::fs::write(&path, b"written over").unwrap();
+        assert!(!still_holds(&path, &Sha256::digest(b"read").into()).unwrap());
+    }
 
     #[test]
     fn earlier_pages_go_back_only_into_what_the_edit_left() {

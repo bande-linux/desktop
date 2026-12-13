@@ -377,6 +377,7 @@ impl<'a> Found<'a> {
             Some(Object::Name(value)) => field_text(value.as_ref()).unwrap_or_default(),
             Some(Object::Array(values)) => values
                 .iter::<PdfString<'_>>()
+                .take(MAX_OPTIONS)
                 .filter_map(|value| field_text(value.as_bytes()))
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -798,10 +799,11 @@ impl Writer {
     }
 }
 
-struct Numbers<'x>(Cell<i64>, Option<&'x XRef>);
+struct Numbers<'x>(Cell<i64>, Option<&'x XRef>, HashSet<i32>);
 
 impl Numbers<'_> {
-    /// The next object number the source has none of, until PDF object numbers run out.
+    /// The next object number the source has none of, in any generation, until PDF object
+    /// numbers run out.
     fn next(&self) -> Option<ObjRef> {
         loop {
             let number = self.0.get();
@@ -809,12 +811,11 @@ impl Numbers<'_> {
             let Ok(number) = i32::try_from(number) else {
                 return None;
             };
-            let taken = match self.1 {
-                None => false,
-                Some(xref) => xref
-                    .get::<Object<'_>>(ObjectIdentifier::new(number, 0))
-                    .is_some(),
-            };
+            let taken = self.2.contains(&number)
+                || matches!(self.1, Some(xref)
+                    if xref
+                        .get::<Object<'_>>(ObjectIdentifier::new(number, 0))
+                        .is_some());
             if !taken {
                 return Some(ObjRef::new(number, 0));
             }
@@ -1015,7 +1016,7 @@ fn new_file(pdfs: &[Pdf], placed: &[Placed], most: u64) -> Result<Vec<u8>, Refus
         offsets: Vec::new(),
         most,
     };
-    let numbers = Numbers(Cell::new(3), None);
+    let numbers = Numbers(Cell::new(3), None, HashSet::new());
     let catalog = ObjRef::new(1, 0);
     let tree = ObjRef::new(2, 0);
     let kids = copy_pages(pdfs, placed, tree, &numbers, &mut writer)?;
@@ -1127,6 +1128,49 @@ struct Tail<'a> {
     stream: bool,
 }
 
+/// Every number whose "N G obj" header appears in `bytes`, whatever generation it names, so an
+/// update allocates none of them; headers inside streams only make it skip numbers.
+fn object_numbers(bytes: &[u8]) -> HashSet<i32> {
+    let mut numbers = HashSet::new();
+    for (at, window) in bytes.windows(4).enumerate() {
+        if window != b"obj\n" && window != b"obj\r" {
+            continue;
+        }
+        let mut after = at;
+        while after > 0 && bytes[after - 1].is_ascii_whitespace() {
+            after -= 1;
+        }
+        let mut generation = after;
+        while generation > 0 && bytes[generation - 1].is_ascii_digit() {
+            generation -= 1;
+        }
+        if generation == after {
+            continue;
+        }
+        let mut between = generation;
+        while between > 0 && bytes[between - 1].is_ascii_whitespace() {
+            between -= 1;
+        }
+        if between == generation {
+            continue;
+        }
+        let mut before = between;
+        while before > 0 && bytes[before - 1].is_ascii_digit() {
+            before -= 1;
+        }
+        if before == between {
+            continue;
+        }
+        let number = std::str::from_utf8(&bytes[before..between])
+            .ok()
+            .and_then(|number| number.parse::<i32>().ok());
+        if let Some(number) = number {
+            numbers.insert(number);
+        }
+    }
+    numbers
+}
+
 fn tail(bytes: &[u8]) -> Option<Tail<'_>> {
     let at = bytes
         .windows(b"startxref".len())
@@ -1179,6 +1223,12 @@ fn update(
 ) -> Result<Edited, Refused> {
     let tail = tail(bytes).ok_or(Refused::Damaged)?;
     let size = tail.dict.get::<i32>("Size").ok_or(Refused::Damaged)?;
+    if matches!(
+        tail.dict.get_raw::<Object<'_>>("Root"),
+        None | Some(MaybeRef::NotRef(Object::Null(_)))
+    ) {
+        return Err(Refused::Damaged);
+    }
     let catalog = catalog(pdf).ok_or(Refused::Damaged)?;
     let (_, signatures) = form(pdf);
     let count = pdf.pages().len();
@@ -1205,7 +1255,11 @@ fn update(
     if !matches!(writer.bytes.last(), Some(b'\n' | b'\r')) {
         writer.bytes.push(b'\n');
     }
-    let numbers = Numbers(Cell::new(i64::from(size).max(1)), Some(pdf.xref()));
+    let numbers = Numbers(
+        Cell::new(i64::from(size).max(1)),
+        Some(pdf.xref()),
+        object_numbers(bytes),
+    );
     let mut rewrites: HashMap<ObjRef, Rewrite> = HashMap::new();
     let mut breaks_signature = false;
     let mut placed_count = count;
@@ -1221,7 +1275,8 @@ fn update(
     }
     if !fields.is_empty() {
         let certified = certification(&catalog);
-        breaks_signature |= !signatures.is_empty() && certified == Some(NO_CHANGES);
+        breaks_signature |=
+            !signatures.is_empty() && certified.is_none_or(|allowed| allowed == NO_CHANGES);
         fill(pdf, &catalog, fields, &numbers, &mut writer, &mut rewrites)?;
     }
     for (reference, rewrite) in &rewrites {
@@ -2060,6 +2115,75 @@ mod tests {
             String::from_utf8_lossy(appended)
         );
         assert_eq!(Pdf::new(Arc::new(edited.bytes)).unwrap().pages().len(), 3);
+    }
+
+    #[test]
+    fn an_update_skips_object_numbers_taken_in_other_generations() {
+        let mut bytes = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 7 1 R >>",
+        ];
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(bytes.len());
+            bytes.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+        }
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(
+            b"7 1 obj\n<< /Length 9 >>\nstream\nBT () Tj ET\nendstream\nendobj\n",
+        );
+        let start = bytes.len();
+        bytes.extend_from_slice(b"xref\n0 1\n0000000000 65535 f\r\n");
+        bytes.extend_from_slice(b"1 3\n");
+        for offset in &offsets[..3] {
+            bytes.extend_from_slice(format!("{offset:010} 00000 n\r\n").as_bytes());
+        }
+        bytes.extend_from_slice(b"7 1\n");
+        bytes.extend_from_slice(format!("{:010} 00001 n\r\n", offsets[3]).as_bytes());
+        bytes.extend_from_slice(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n");
+        bytes.extend_from_slice(format!("{start}\n%%EOF\n").as_bytes());
+        let placed = (1..=3).map(|turns| Pages::one(0, 0, turns)).collect();
+        let edited = run(
+            &[&bytes],
+            &Change {
+                pages: Some(placed),
+                fields: Vec::new(),
+            },
+            Made::Update,
+        )
+        .unwrap();
+        let appended = &edited.bytes[bytes.len()..];
+        assert!(
+            !appended.windows(8).any(|window| window == b"7 0 obj\n"),
+            "a new object shadowed object 7 in another generation: {:?}",
+            String::from_utf8_lossy(appended)
+        );
+        assert_eq!(Pdf::new(Arc::new(edited.bytes)).unwrap().pages().len(), 3);
+    }
+
+    #[test]
+    fn an_update_refuses_a_trailer_without_a_root() {
+        let mut rootless = pages(&["one"]);
+        let at = rootless
+            .windows(b"/Root".len())
+            .rposition(|window| window == b"/Root")
+            .unwrap();
+        rootless.splice(at..at + b"/Root".len(), *b"/Joot");
+        let turn = Change {
+            pages: Some(vec![Pages::one(0, 0, 1)]),
+            fields: Vec::new(),
+        };
+        assert_eq!(
+            run(&[&rootless], &turn, Made::Update),
+            Err(Refused::Damaged)
+        );
+        assert_eq!(
+            run(&[&rootless], &turn, Made::New).unwrap().pages,
+            1,
+            "the same pages are still taken into a new document"
+        );
     }
 
     #[test]

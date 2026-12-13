@@ -500,7 +500,7 @@ impl Perform<Documents> for UpdateForm {
             rows.push(Row::new(
                 RowKind::Loss,
                 tr!("Signature"),
-                tr!("The document is certified against changes, so its signature will show as broken"),
+                tr!("The document is signed, so its signature will show as changed by this"),
             ));
         }
         let editing = Editing {

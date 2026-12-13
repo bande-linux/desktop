@@ -385,8 +385,8 @@ msgstr "ett värde för varje namn"
 msgid "Signature"
 msgstr "Signatur"
 
-msgid "The document is certified against changes, so its signature will show as broken"
-msgstr "Dokumentet är certifierat mot ändringar, så dess signatur kommer att visas som bruten"
+msgid "The document is signed, so its signature will show as changed by this"
+msgstr "Dokumentet är signerat, så dess signatur kommer att visas som ändrad av detta"
 
 msgid "Fill in the form {name}"
 msgstr "Fyll i formuläret {name}"

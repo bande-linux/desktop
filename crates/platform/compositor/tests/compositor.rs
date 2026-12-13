@@ -1596,3 +1596,76 @@ fn only_frames_of_a_display_count_towards_its_gpu_time() {
     output.vulkan.wait_idle().expect("the GPU finishes");
     assert_eq!(output.vulkan.gpu_frame_time(&output.name), display);
 }
+
+#[test]
+fn a_client_side_window_with_a_shadow_margin_resizes_from_the_corner_it_shows() {
+    let mut server = headless(560, 520);
+    let mut app = TestClient::connect(&mut server);
+    app.use_seat(&mut server);
+    let bytes = RED.repeat(360 * 240);
+    let image = ShmImage {
+        width: 360,
+        height: 240,
+        stride: 1440,
+        format: Format::Xrgb8888,
+        bytes: &bytes,
+    };
+    app.show_window(&mut server, &image);
+    app.set_app_id(&mut server, 0, "org.example.Shadowed");
+    app.set_window_geometry(&mut server, 0, 20, 20, 320, 200);
+    roundtrip(&mut server, &mut [&mut app]);
+    let corner = |server: &Compositor| {
+        let shown = server.windows()[0].geometry().expect("mapped");
+        (f64::from(shown.loc.x), f64::from(shown.loc.y))
+    };
+    let side = |server: &Compositor| {
+        let shown = server.windows()[0].geometry().expect("mapped");
+        (
+            f64::from(shown.loc.x),
+            f64::from(shown.loc.y + shown.size.h / 2),
+        )
+    };
+    let grab = |server: &mut Compositor, app: &mut TestClient, from: (f64, f64)| {
+        let was = app.configured_size();
+        let presses = app.buttons().len();
+        server.move_pointer_to(from.into(), 0);
+        server.press_button(BTN_LEFT, true, 0);
+        server.move_pointer_to((from.0 - 40.0, from.1 - 30.0).into(), 10);
+        server.press_button(BTN_LEFT, false, 20);
+        roundtrip(server, &mut [app]);
+        let offered = app.configured_size();
+        if offered != was && offered != (0, 0) {
+            app.fill_configured_size(server, 0);
+            roundtrip(server, &mut [app]);
+        }
+        (offered, app.buttons().len() > presses)
+    };
+    let reset = |server: &mut Compositor, app: &mut TestClient| {
+        app.commit_buffer(0, &image, (0, 0, 360, 240));
+        app.set_window_geometry(server, 0, 20, 20, 320, 200);
+    };
+
+    let from = corner(&server);
+    let (offered, reached) = grab(&mut server, &mut app, (from.0 - 10.0, from.1 - 10.0));
+    assert!(
+        offered == (360, 230) && !reached,
+        "the clipped corner never resized the window from the corner"
+    );
+    reset(&mut server, &mut app);
+
+    let from = side(&server);
+    let (offered, reached) = grab(&mut server, &mut app, (from.0 - 4.0, from.1));
+    assert!(
+        offered == (360, 200) && !reached,
+        "the clipped edge never resized the window sideways"
+    );
+    reset(&mut server, &mut app);
+
+    let from = side(&server);
+    let was = app.configured_size();
+    let (offered, reached) = grab(&mut server, &mut app, (from.0 - 12.0, from.1));
+    assert!(
+        (offered == was || offered == (0, 0)) && !reached,
+        "a press past the resize band, into the clipped shadow, resized ({offered:?} from {was:?}) or reached the app"
+    );
+}

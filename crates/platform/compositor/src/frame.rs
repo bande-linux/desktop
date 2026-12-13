@@ -117,8 +117,7 @@ fn zone_at(window: &Window, location: Point<f64, Logical>, buttons: WindowButton
     let rect = window.geometry()?;
     let point = local_point(rect, location);
     let frame = Rect::new(0.0, 0.0, rect.size.w as f32, rect.size.h as f32);
-    let ours = height > 0 || frame.contains(point);
-    if let Some(edge) = resize_band(window, frame, point).filter(|_| ours) {
+    if let Some(edge) = resize_band(window, frame, point) {
         return Some(Zone::Resize(edge));
     }
     if height == 0 || !frame.contains(point) || point.y >= height as f32 {
@@ -131,17 +130,12 @@ fn zone_at(window: &Window, location: Point<f64, Logical>, buttons: WindowButton
     }
 }
 
-fn outer_band(window: &Window, location: Point<f64, Logical>) -> Option<Zone> {
-    if window.title_bar_height() != 0 {
-        return None;
-    }
+fn content_at(window: &Window, location: Point<f64, Logical>) -> Option<Target> {
     let rect = window.geometry()?;
-    let point = local_point(rect, location);
-    let frame = Rect::new(0.0, 0.0, rect.size.w as f32, rect.size.h as f32);
-    if frame.contains(point) {
-        return None;
-    }
-    resize_band(window, frame, point).map(Zone::Resize)
+    rect.to_f64()
+        .contains(location)
+        .then(|| surface_at(window.surface(), window.surface_origin(), location))
+        .flatten()
 }
 
 fn resizable(window: &Window) -> bool {
@@ -236,11 +230,7 @@ impl State {
                     .walled_band(window, location)
                     .or_else(|| zone_at(window, location, self.decorations.buttons))
                     .map(|zone| Target::Frame(window.surface().clone(), zone))
-                    .or_else(|| surface_at(window.surface(), window.surface_origin(), location))
-                    .or_else(|| {
-                        outer_band(window, location)
-                            .map(|zone| Target::Frame(window.surface().clone(), zone))
-                    }),
+                    .or_else(|| content_at(window, location)),
                 Placed::Closing(_) | Placed::Overview(_) | Placed::Backdrop(_) => None,
             })
     }

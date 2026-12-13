@@ -359,8 +359,11 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
         let references: Vec<Ref<Package>> = plans
             .debs
             .iter()
-            .map(|frozen| frozen.reference.clone())
-            .chain(new.into_iter().map(|name| owner.deb(name)))
+            .map(|frozen| owner.remember(&frozen.key))
+            .chain(
+                new.into_iter()
+                    .map(|name| owner.remember(&Key::Deb(name.clone()))),
+            )
             .collect();
         let undo = Remove {
             packages: Refs(references.clone()),
@@ -393,7 +396,7 @@ fn install(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Resul
             continue;
         }
         let undo = Remove {
-            packages: Refs(vec![frozen.reference.clone()]),
+            packages: Refs(vec![owner.remember(&frozen.key)]),
             keep_data: true,
         };
         job.keep(undoing(undo, std::slice::from_ref(&frozen.reference))?)?;
@@ -549,7 +552,7 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
                 Key::Flatpak { .. } => None,
             })
             .chain(&also)
-            .map(|name| owner.deb(name))
+            .map(|name| owner.remember(&Key::Deb(name.clone())))
             .collect();
         let undo = Install {
             packages: Refs(references.clone()),
@@ -566,7 +569,7 @@ fn remove(plans: &Plans, owner: &Packages, client: &Client, job: &Job) -> Result
             return Ok(());
         }
         let undo = Install {
-            packages: Refs(vec![frozen.reference.clone()]),
+            packages: Refs(vec![owner.remember(&frozen.key)]),
         };
         job.keep(undoing(undo, std::slice::from_ref(&frozen.reference))?)?;
         let removed =
@@ -610,8 +613,8 @@ impl Perform<Packages> for StartCheck {
         let refreshed = client.refresh(false, &|_| {}).map_err(|error| {
             let refusal = unanswered(error);
             match refusal.reason {
-                Reason::Unavailable | Reason::Declined => refusal,
-                _ => Refusal::failed(tr!("The package lists could not be fetched")),
+                Reason::Unavailable => refusal,
+                reason => Refusal::new(reason, tr!("The package lists could not be fetched")),
             }
         });
         let flatpaks = flatpak::refresh_catalogue().or_else(|error| match error {

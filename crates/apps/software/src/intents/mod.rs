@@ -53,10 +53,29 @@ pub fn domain(changed: impl Fn() + Send + Sync + 'static) -> Domain<Packages> {
         .perform::<StartCheck>()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Key {
     Deb(String),
     Flatpak { remote: String, reference: String },
+}
+
+impl Key {
+    fn line(&self) -> String {
+        match self {
+            Self::Deb(name) => format!("{name}\n"),
+            Self::Flatpak { remote, reference } => format!("{remote}\t{reference}\n"),
+        }
+    }
+
+    fn parse(line: &str) -> Self {
+        match line.split_once('\t') {
+            Some((remote, reference)) => Self::Flatpak {
+                remote: remote.to_owned(),
+                reference: reference.to_owned(),
+            },
+            None => Self::Deb(line.to_owned()),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -82,7 +101,7 @@ pub struct Packages {
     arch: &'static str,
     references: References,
     remembered: PathBuf,
-    debs: Mutex<BTreeSet<String>>,
+    kept: Mutex<BTreeSet<Key>>,
     known: Mutex<HashMap<String, Key>>,
     catalogue: Mutex<Option<Held<Catalogue>>>,
     updates: Mutex<Option<Held<Vec<Pending>>>>,
@@ -197,6 +216,17 @@ fn app_of<'a>(catalogue: &'a Catalogue, key: &Key) -> Option<&'a Component> {
     }
 }
 
+fn installed_flatpaks() -> Result<HashSet<String>, Refusal> {
+    match flatpak::installed() {
+        Ok(installed) => Ok(installed
+            .into_iter()
+            .map(|installed| installed.reference)
+            .collect()),
+        Err(flatpak::Error::Missing) => Ok(HashSet::new()),
+        Err(error) => Err(flatpak_refused(error)),
+    }
+}
+
 fn flatpak_id(reference: &str) -> &str {
     reference.split('/').nth(1).unwrap_or(reference)
 }
@@ -229,8 +259,8 @@ impl Packages {
         fs::create_dir_all(&folder).map_err(|error| unreachable(&error))?;
         let references = References::of(&folder).map_err(|error| unreachable(&error))?;
         let remembered = folder.join(REMEMBERED);
-        let debs = match fs::read_to_string(&remembered) {
-            Ok(text) => text.lines().map(str::to_owned).collect(),
+        let kept = match fs::read_to_string(&remembered) {
+            Ok(text) => text.lines().map(Key::parse).collect(),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
             Err(error) => return Err(unreachable(&error)),
         };
@@ -241,7 +271,7 @@ impl Packages {
             arch: debian_arch(),
             references,
             remembered,
-            debs: Mutex::new(debs),
+            kept: Mutex::new(kept),
             known: Mutex::default(),
             catalogue: Mutex::default(),
             updates: Mutex::default(),
@@ -320,16 +350,16 @@ impl Packages {
         Ref::new(&self.token(key))
     }
 
-    fn deb(&self, name: &str) -> Ref<Package> {
-        let mut debs = locked(&self.debs);
-        if debs.insert(name.to_owned()) {
-            let listed: String = debs.iter().map(|name| format!("{name}\n")).collect();
+    fn remember(&self, key: &Key) -> Ref<Package> {
+        let mut kept = locked(&self.kept);
+        if kept.insert(key.clone()) {
+            let listed: String = kept.iter().map(Key::line).collect();
             if let Err(error) = bande_xdg::replace_private_file(&self.remembered, listed) {
-                tracing::warn!("cannot remember the package {name}: {error}");
+                tracing::warn!("cannot remember the package {key:?}: {error}");
             }
         }
-        drop(debs);
-        self.package(&Key::Deb(name.to_owned()))
+        drop(kept);
+        self.package(key)
     }
 
     fn key(&self, reference: &Ref<Package>, limits: &Limits) -> Result<Key, Refusal> {
@@ -352,10 +382,10 @@ impl Packages {
             remote: installed.origin.clone(),
             reference: installed.reference.clone(),
         });
-        let debs: Vec<Key> = locked(&self.debs).iter().cloned().map(Key::Deb).collect();
+        let kept: Vec<Key> = locked(&self.kept).iter().cloned().collect();
         let found = catalogued
             .chain(installed)
-            .chain(debs)
+            .chain(kept)
             .find(|key| self.token(key) == token);
         found.ok_or_else(no_package)
     }
@@ -432,12 +462,7 @@ impl Packages {
     fn installed_now(&self, key: &Key) -> Result<bool, Refusal> {
         match key {
             Key::Deb(name) => self.deb_installed(name),
-            Key::Flatpak { reference, .. } => {
-                let installed = flatpak::installed().map_err(flatpak_refused)?;
-                Ok(installed
-                    .iter()
-                    .any(|installed| installed.reference == *reference))
-            }
+            Key::Flatpak { reference, .. } => Ok(installed_flatpaks()?.contains(reference)),
         }
     }
 
@@ -584,21 +609,20 @@ impl Find<Packages> for FindPackages {
         let catalogue = packages.catalogue();
         let text = self.text.map(|text| text.0).unwrap_or_default();
         let described = limits.allows(DOMAIN, Effect::ReadForeign);
+        let mut seen = HashSet::new();
         let keys: Vec<Key> = search(&catalogue.apps, &text, described)
             .into_iter()
             .filter_map(|index| catalogue.apps.get(index))
             .flat_map(|app| keys_of(app, &catalogue))
+            .filter(|key| seen.insert(key.clone()))
             .collect();
-        let debs = match self.installed {
-            Some(_) => packages.installed_debs(&keys)?,
-            None => HashSet::new(),
+        let (debs, flatpaks) = match self.installed {
+            Some(_) => (packages.installed_debs(&keys)?, installed_flatpaks()?),
+            None => (HashSet::new(), HashSet::new()),
         };
         let installed = |key: &Key| match key {
             Key::Deb(name) => debs.contains(name),
-            Key::Flatpak { reference, .. } => catalogue
-                .flatpaks
-                .values()
-                .any(|installed| installed.reference == *reference),
+            Key::Flatpak { reference, .. } => flatpaks.contains(reference),
         };
         let references = keys
             .iter()
@@ -703,7 +727,7 @@ impl Describe<Update> for Packages {
                 Update {
                     reference: reference.clone(),
                     title: Name::new(&self.name(&key, &catalogue)),
-                    package: Some(self.deb(&package.name)),
+                    package: Some(self.remember(&Key::Deb(package.name.clone()))),
                     version: Some(Text::clipped(&package.version)),
                     size,
                     restart,

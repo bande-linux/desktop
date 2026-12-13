@@ -113,7 +113,9 @@ by the last sync.**
   states again; an action is done only when seen on both sides. What is here is flushed before it is
   recorded, and so is the staging folder a placed file came from, so that a power cut does not look
   like a deletion; more than 20 files at once with one `syncfs`, and new downloads a hundred at a
-  time. A request whose answer was lost may still be carried out later, so what was to be moved away
+  time. A download that was interrupted is put in place, kept as a conflict copy or moved to Trash,
+  never removed, since the copy it came from may have changed by the time the computer finds its feet
+  again. A request whose answer was lost may still be carried out later, so what was to be moved away
   is looked for for another day and put back if it is not what was taken, file or folder. Moving to
   Trash, into place and to `deleted` or `replaced` is written down first and checked again by the
   next run. A full disk, a quota or one unacceptable file holds that file, not the pair.

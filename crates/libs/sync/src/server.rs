@@ -191,6 +191,18 @@ impl<'a, B: Backend> Server<'a, B> {
         }
     }
 
+    /// Takes the lock folder back when writing this process's token into it failed and no other
+    /// token is in it, so that a fresh process does not wait a stale lock out for an empty one.
+    fn take_back_the_lock_it_took_for_the_failed_token(&self, lock: &str) {
+        if let Ok(Some(names)) = self.lock_names(lock) {
+            if names.is_empty() {
+                if let Err(fault) = self.clear_lock(lock, &names) {
+                    tracing::warn!("cannot take back the lock: {fault}");
+                }
+            }
+        }
+    }
+
     fn take_lock(&self) -> Result<Held> {
         let lock = lock();
         for _ in 0..3 {
@@ -205,8 +217,13 @@ impl<'a, B: Backend> Server<'a, B> {
                         exec: false,
                     };
                     let began = (self.uptime)();
-                    self.backend
-                        .write(&path, &mut io::empty(), meta, Condition::New)?;
+                    if let Err(fault) =
+                        self.backend
+                            .write(&path, &mut io::empty(), meta, Condition::New)
+                    {
+                        self.take_back_the_lock_it_took_for_the_failed_token(&lock);
+                        return Err(fault);
+                    }
                     if self.lock_names(&lock)?.as_deref() != Some(std::slice::from_ref(&token)) {
                         return Err(Fault::Locked);
                     }

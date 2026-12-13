@@ -253,6 +253,9 @@ msgstr "Den här anslutningen tillhör en annan agent."
 msgid "{agent} runs in a sandbox; start it from Settings or with bande-agent run."
 msgstr "{agent} körs i en sandlåda; starta den från Inställningar eller med bande-agent run."
 
+msgid "This request can’t be answered now"
+msgstr "Den här förfrågningen kan inte besvaras nu"
+
 msgid "{agent} has not ended yet. Try again in a moment."
 msgstr "{agent} har inte avslutats än. Försök igen om en stund."
 
@@ -334,8 +337,8 @@ msgstr "Ange ”job”"
 msgid "There is no such job any more"
 msgstr "Det jobbet finns inte längre"
 
-msgid "A job can’t be stopped from here yet. Wait for it with job, then undo its receipt."
-msgstr "Ett jobb kan inte stoppas härifrån än. Vänta på det med job och ångra sedan dess kvitto."
+msgid "Give a “receipt” or a “job”, not both"
+msgstr "Ange ”receipt” eller ”job”, inte båda"
 
 msgid "Name the “receipt”"
 msgstr "Ange ”receipt”"

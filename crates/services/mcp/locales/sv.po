@@ -34,6 +34,15 @@ msgstr "Ange verktyget som ska anropas"
 msgid "The arguments are an object"
 msgstr "Argumenten är ett objekt"
 
+msgid "The progress token is text or a number"
+msgstr "Förloppsbeviset är text eller ett tal"
+
+msgid "Name the task"
+msgstr "Ange uppgiften"
+
+msgid "This client has not said it has the tasks extension"
+msgstr "Den här klienten har inte sagt att den har tillägget tasks"
+
 msgid "This line is not JSON"
 msgstr "Den här raden är inte JSON"
 

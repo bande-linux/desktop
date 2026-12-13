@@ -139,7 +139,6 @@ Each has a [plan of its own](README.md). The app serves its domain from the firs
 | A8 | [Fingerprint and security keys](apps/fingerprint.md) | | D19 | its part of `crates/apps/settings`, `crates/shell/lock`, `crates/services/polkit` | M |
 | A9 | [Mouse keys, dwell and colour filters](apps/assistive-input.md) | | | `crates/platform` | M |
 | A10 | [Passwords](apps/passwords.md) | none | | its part of `crates/apps/settings`, `crates/services/secrets` | M |
-| A11a | [Synced folders](apps/synced-folders.md): the engine and its simulator | | nothing | `crates/libs/sync` | L |
 | A11b | [Synced folders](apps/synced-folders.md): SFTP and WebDAV | | A11a | `crates/libs/sync`, `crates/libs/dav`, `crates/libs/askpass`, `crates/services/automount` | L |
 | A11c | [Synced folders](apps/synced-folders.md): service and Files | part of `files` | A11b | `crates/services/sync`, `crates/services/files-intents`, `crates/apps/files` | L |
 

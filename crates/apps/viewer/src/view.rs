@@ -81,6 +81,8 @@ pub enum Saving {
 type Saved = (PathBuf, Result<(), Refusal>);
 type PagesEdited = Result<PageEdited, String>;
 const CHANGE_PAGES: &str = "change-pages";
+/// The most bytes of earlier pages kept for Undo; older ones are let go.
+const UNDO_PAGES_BYTES: usize = 512 << 20;
 type Trashed = (PathBuf, Option<PathBuf>, std::io::Result<TrashItem>);
 
 struct TrashedSlot {
@@ -789,6 +791,18 @@ impl FileView {
                 Ok(edited) => {
                     if let Some(earlier) = edited.earlier {
                         self.earlier_pages.push((edited.path.clone(), earlier));
+                        let mut kept: usize = self
+                            .earlier_pages
+                            .iter()
+                            .map(|(_, earlier)| earlier.len())
+                            .sum();
+                        while kept > UNDO_PAGES_BYTES && self.earlier_pages.len() > 1 {
+                            kept -= self
+                                .earlier_pages
+                                .first()
+                                .map_or(0, |(_, earlier)| earlier.len());
+                            self.earlier_pages.remove(0);
+                        }
                     }
                     if Some(edited.path.as_path()) == self.path() {
                         self.wanted = Some((Some(edited.page), None));

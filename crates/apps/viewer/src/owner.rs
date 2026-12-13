@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bande_content::pdf::edit::{Change, Made, Pages, Refused};
-use bande_content::{EDIT_SOURCES, EditFailure, MAX_FILE_BYTES, edit_confined};
+use bande_content::{EDIT_SOURCES, EDIT_TOTAL, EditFailure, MAX_FILE_BYTES, edit_confined};
 use bande_intents::{
     Access, Client, Dict, Domain, Done, Effect, Job, Limits, Manifests, Perform, Plan, Ref,
     Refusal, Row, RowKind, Text, Undo, Written,
@@ -351,9 +351,16 @@ impl Perform<Documents> for CreateFromPages {
         let client = owner.client(limits)?;
         let mut sources = Vec::new();
         let mut names = Vec::new();
+        let mut total: u64 = 0;
         for document in &self.documents.0 {
             let (opened, name, _) = owner.opened(&client, &file_of(document), Access::Read)?;
             let bytes = read_all(&opened)?;
+            total += bytes.len() as u64;
+            if total > EDIT_TOTAL {
+                return Err(Refusal::conflict(tr!(
+                    "The PDF documents together are larger than 2 GB"
+                )));
+            }
             if !is_pdf(&bytes) {
                 return Err(not_pdf("documents"));
             }

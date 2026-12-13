@@ -100,8 +100,35 @@ pub enum Refused {
     Font(String),
 }
 
+/// Whether a PDF's trailer declares encryption. Files protected only with an owner password read
+/// anyway; their pages are never taken, so their content and protection stay in them.
+fn is_encrypted(bytes: &[u8]) -> bool {
+    tail(bytes).is_some_and(|tail| tail.dict.contains_key("Encrypt"))
+}
+
+/// The first object number at or after `from` that `xref` has no object for, so appended objects
+/// shadow nothing even when the file's /Size understates how many objects it has.
+fn first_free(xref: &XRef, from: i32) -> i32 {
+    let mut number = from.max(1);
+    while xref
+        .get::<Object<'_>>(ObjectIdentifier::new(number, 0))
+        .is_some()
+    {
+        number += 1;
+    }
+    number
+}
+
 /// Makes `change` to the PDF `sources`; an update appends to the first.
 pub fn edit(sources: &[Arc<Vec<u8>>], change: &Change, made: Made) -> Result<Edited, Refused> {
+    for (index, bytes) in sources.iter().enumerate() {
+        if is_encrypted(bytes) {
+            return Err(match index {
+                0 => Refused::Encrypted,
+                _ => Refused::Locked(index),
+            });
+        }
+    }
     let pdfs = sources
         .iter()
         .enumerate()
@@ -1038,9 +1065,6 @@ fn update(
     fields: &[(String, String)],
 ) -> Result<Edited, Refused> {
     let tail = tail(bytes).ok_or(Refused::Damaged)?;
-    if tail.dict.contains_key("Encrypt") {
-        return Err(Refused::Encrypted);
-    }
     let size = tail.dict.get::<i32>("Size").ok_or(Refused::Damaged)?;
     let catalog = catalog(pdf).ok_or(Refused::Damaged)?;
     let (_, signatures) = form(pdf);
@@ -1067,7 +1091,7 @@ fn update(
     if !matches!(writer.bytes.last(), Some(b'\n' | b'\r')) {
         writer.bytes.push(b'\n');
     }
-    let numbers = Numbers(Cell::new(size.max(1)));
+    let numbers = Numbers(Cell::new(first_free(pdf.xref(), size)));
     let mut rewrites: HashMap<ObjRef, Rewrite> = HashMap::new();
     let mut breaks_signature = false;
     let mut placed_count = count;
@@ -1755,5 +1779,21 @@ mod tests {
             ),
             Err(Refused::NoPage { source: 0, page: 3 })
         );
+    }
+
+    #[test]
+    fn an_update_numbers_new_objects_above_every_existing_one() {
+        let mut lying = pages(&["one", "two"]);
+        let size = lying
+            .windows(b"/Size 9".len())
+            .rposition(|window| window == b"/Size 9")
+            .unwrap();
+        lying.splice(size..size + b"/Size 9".len(), *b"/Size 2");
+        let twice = Change {
+            pages: Some(vec![Pages::one(0, 1, 0), Pages::one(0, 1, 0)]),
+            fields: Vec::new(),
+        };
+        let edited = run(&[&lying], &twice, Made::Update).unwrap();
+        assert_eq!(words_of(edited.bytes), "twotwo");
     }
 }

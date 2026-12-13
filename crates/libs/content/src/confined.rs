@@ -25,7 +25,9 @@ const EDIT_FLAG: &str = "--pdf-edit-worker";
 const EDIT_TIME: Duration = Duration::from_secs(120);
 /// The most PDF documents one edit reads.
 pub const EDIT_SOURCES: usize = 64;
-const EDIT_GROWTH: u64 = 64 << 20;
+/// The most bytes one edit reads across its documents.
+pub const EDIT_TOTAL: u64 = 2 << 30;
+const EDIT_GROWTH: u64 = MAX_FILE_BYTES;
 const FACTS_FLAG: &str = "--facts-worker";
 const FACTS_TIME: Duration = Duration::from_secs(15);
 const FACTS_INPUT: u64 = 256 << 20;
@@ -498,7 +500,10 @@ fn serve_edit() -> ExitCode {
     let Ok(Some(ask)) = protocol::read::<EditAsk>(&mut input) else {
         return ExitCode::FAILURE;
     };
-    if ask.sizes.len() > EDIT_SOURCES || ask.sizes.iter().any(|size| *size > MAX_FILE_BYTES) {
+    if ask.sizes.len() > EDIT_SOURCES
+        || ask.sizes.iter().any(|size| *size > MAX_FILE_BYTES)
+        || ask.sizes.iter().sum::<u64>() > EDIT_TOTAL
+    {
         return ExitCode::FAILURE;
     }
     let mut sources = Vec::new();
@@ -523,6 +528,10 @@ fn serve_edit() -> ExitCode {
         ),
         Err(refused) => (EditReply::Refused(refused), Vec::new()),
     };
+    let total: u64 = sources.iter().map(|source| source.len() as u64).sum();
+    if total + EDIT_GROWTH < payload.len() as u64 {
+        return ExitCode::FAILURE;
+    }
     match protocol::write(&mut io::stdout().lock(), &reply, &payload) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,

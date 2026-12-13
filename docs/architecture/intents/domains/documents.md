@@ -45,5 +45,6 @@ Viewer changes a PDF in its confined editor by appending an incremental update, 
 revision stays inside the file and signatures keep covering what they signed; it keeps the earlier
 content for the undo. A new PDF from pages copies only those pages and what they use. Pages are
 `3`, `2-5` or `2:1-4` (pages of the second document), every page of every document when absent,
-and `rotations` is one angle for all or one for each item. An encrypted or damaged PDF, and a value
-the field's font cannot show, are `Conflict`; a form certified against changes has a `loss` row.
+and `rotations` is one angle for all or one for each item. An encrypted PDF is neither changed nor
+read for pages, whatever password protects it; a damaged PDF, and a value the field's font cannot
+show, are `Conflict`; a form certified against changes has a `loss` row.

@@ -99,7 +99,9 @@ impl PageEdit {
             pages: Some(pages),
             fields: Vec::new(),
         };
-        let edited = edit_confined(&sources, &change, made).map_err(failure_text)?;
+        let new = !self.changes_document();
+        let edited =
+            edit_confined(&sources, &change, made).map_err(|failure| failure_text(failure, new))?;
         let (target, earlier) = match self {
             Self::Extract { to, .. } => (to.clone(), None),
             _ => (path.to_path_buf(), Some(earlier)),
@@ -124,7 +126,7 @@ pub fn put_back(path: &Path, earlier: Vec<u8>) -> Result<(), String> {
     })
 }
 
-fn failure_text(failure: EditFailure) -> String {
+fn failure_text(failure: EditFailure, new: bool) -> String {
     match failure {
         EditFailure::Refused(Refused::Unreadable(0)) => {
             tr!("The document is damaged or is not a PDF document.")
@@ -138,9 +140,12 @@ fn failure_text(failure: EditFailure) -> String {
         EditFailure::Refused(Refused::Locked(_)) => {
             tr!("The file to insert is locked with a password.")
         }
-        EditFailure::Refused(Refused::Damaged) => tr!(
-            "The document is damaged, so Viewer cannot add to it. Save its pages as a new document instead."
-        ),
+        EditFailure::Refused(Refused::Damaged) => match new {
+            true => tr!("The document is damaged, so its pages cannot be used."),
+            false => tr!(
+                "The document is damaged, so Viewer cannot add to it. Save its pages as a new document instead."
+            ),
+        },
         EditFailure::Refused(_) => tr!("This page cannot be changed that way."),
         EditFailure::Worker(failure) => {
             tracing::warn!("the PDF editor failed: {failure:?}");

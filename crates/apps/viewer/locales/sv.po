@@ -361,6 +361,9 @@ msgstr "Dokument"
 msgid "at most {count} documents"
 msgstr "högst {count} dokument"
 
+msgid "The PDF documents together are larger than 2 GB"
+msgstr "PDF-dokumenten är tillsammans större än 2 GB"
+
 msgid "Make the PDF document {name} of {count} pages"
 msgstr "Skapa PDF-dokumentet {name} med {count} sidor"
 
@@ -411,6 +414,9 @@ msgstr "Visare ändrar inte krypterade PDF-dokument."
 
 msgid "The file to insert is locked with a password."
 msgstr "Filen som ska infogas är låst med ett lösenord."
+
+msgid "The document is damaged, so its pages cannot be used."
+msgstr "Dokumentet är skadat, så dess sidor kan inte användas."
 
 msgid "The document is damaged, so Viewer cannot add to it. Save its pages as a new document instead."
 msgstr "Dokumentet är skadat, så Visare kan inte lägga till i det. Spara dess sidor som ett nytt dokument i stället."

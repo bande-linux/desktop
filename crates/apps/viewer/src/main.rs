@@ -483,29 +483,50 @@ impl Program for Viewer {
             Entry::separator(),
             bande_app_menu::print_item(file),
         ]);
-        let undo = match pages_undo {
-            true => item(text!("Undo Page Change"), UNDO_PAGES, Some("Ctrl+Z"), true),
-            false => item(
+        let trash_undo = view.is_some_and(FileView::can_undo_trash);
+        let mut undos = Vec::new();
+        if pages_undo {
+            undos.push(item(
+                text!("Undo Page Change"),
+                UNDO_PAGES,
+                Some("Ctrl+Z"),
+                true,
+            ));
+        }
+        if trash_undo {
+            let shortcut = undos.is_empty().then_some("Ctrl+Z");
+            undos.push(item(
+                text!("Undo Move to Trash"),
+                UNDO_TRASH,
+                shortcut,
+                true,
+            ));
+        }
+        if undos.is_empty() {
+            undos.push(item(
                 text!("Undo Move to Trash"),
                 UNDO_TRASH,
                 Some("Ctrl+Z"),
-                view.is_some_and(FileView::can_undo_trash),
-            ),
-        };
-        let edit = vec![
-            undo,
-            Entry::separator(),
-            item(text!("Copy"), COPY, Some("Ctrl+C"), copyable),
-            Entry::separator(),
-            item(text!("Find"), FIND, Some("Ctrl+F"), document),
-            item(text!("Find Next"), FIND_NEXT, Some("Ctrl+G"), document),
-            item(
-                text!("Find Previous"),
-                FIND_PREVIOUS,
-                Some("Shift+Ctrl+G"),
-                document,
-            ),
-        ];
+                false,
+            ));
+        }
+        let edit = [
+            undos,
+            vec![
+                Entry::separator(),
+                item(text!("Copy"), COPY, Some("Ctrl+C"), copyable),
+                Entry::separator(),
+                item(text!("Find"), FIND, Some("Ctrl+F"), document),
+                item(text!("Find Next"), FIND_NEXT, Some("Ctrl+G"), document),
+                item(
+                    text!("Find Previous"),
+                    FIND_PREVIOUS,
+                    Some("Shift+Ctrl+G"),
+                    document,
+                ),
+            ],
+        ]
+        .concat();
         let sidebar_key = match view.is_some_and(FileView::sidebar_shown) && several {
             true => text!("Hide Sidebar"),
             false => text!("Show Sidebar"),

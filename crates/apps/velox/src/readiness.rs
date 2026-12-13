@@ -93,7 +93,7 @@ impl Readiness {
             Self::Unreachable { host, reason } => {
                 let reason = reason.clone().filter(|reason| !reason.is_empty());
                 let headline = match reason {
-                    Some(_) => text!("Cannot reach {host}"),
+                    Some(_) => text!("Can’t reach {host}"),
                     None => text!("Connecting to {host} over SSH…"),
                 };
                 Advice {

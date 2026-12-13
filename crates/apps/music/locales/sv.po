@@ -144,7 +144,7 @@ msgstr "Ny spellista {name}"
 msgid "Name"
 msgstr "Namn"
 
-msgid "The playlist has lines Music cannot keep, such as stream addresses"
+msgid "The playlist has lines Music can’t keep, such as stream addresses"
 msgstr "Spellistan har rader som Musik inte kan behålla, till exempel strömadresser"
 
 msgid "Added"

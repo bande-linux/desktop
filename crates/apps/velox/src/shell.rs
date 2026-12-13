@@ -235,7 +235,7 @@ impl ShellWindow {
         *self.writer.borrow_mut() = None;
         self.finished = true;
         let text = match reason {
-            Some(reason) => tr!("Cannot connect: {reason}", reason = reason),
+            Some(reason) => tr!("Can’t connect: {reason}", reason = reason),
             None => tr!("The connection closed."),
         };
         self.feed(format!("\r\n{text}\r\n").as_bytes());

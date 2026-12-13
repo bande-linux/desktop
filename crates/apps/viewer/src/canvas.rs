@@ -5,11 +5,9 @@ use std::time::{Duration, Instant};
 
 use accesskit::{Node, Role};
 use bande_toolkit::ui::{
-    Context, Cursor, Event, Key, PointerButton, Scroll, Size, Widget, WidgetId,
+    Context, Cursor, EmptyText, Event, Key, PointerButton, Scroll, Size, Widget, WidgetId,
 };
-use bande_toolkit::{
-    Color, Image, Item, Paragraph, Point, Rect, Shape, TextAlign, TextStyle, Transform,
-};
+use bande_toolkit::{Color, Image, Item, Point, Rect, Shape, Transform};
 
 use bande_content::{Decoded, Level, Pixels};
 
@@ -19,8 +17,6 @@ const MIN_SCALE: f32 = 0.01;
 const MAX_SCALE: f32 = 64.0;
 const ZOOM_STEP: f32 = std::f32::consts::SQRT_2;
 const WHEEL_ZOOM: f32 = 240.0;
-const MESSAGE_WIDTH: f32 = 420.0;
-const LINE_GAP: f32 = 8.0;
 const KEY_PAN: f32 = 60.0;
 const LATE: Duration = Duration::from_secs(1);
 
@@ -124,7 +120,7 @@ pub struct Canvas {
     animation: Animation,
     dark: bool,
     radius: f32,
-    lines: Vec<(Point, Paragraph)>,
+    message: Option<EmptyText>,
     tiles: RefCell<HashMap<TileKey, Image>>,
     frame_image: RefCell<Option<(usize, Image)>>,
 }
@@ -153,7 +149,7 @@ impl Canvas {
             },
             dark: false,
             radius: 0.0,
-            lines: Vec::new(),
+            message: None,
             tiles: RefCell::default(),
             frame_image: RefCell::default(),
         }
@@ -194,7 +190,7 @@ impl Canvas {
     fn forget(&mut self) {
         self.tiles.borrow_mut().clear();
         self.frame_image.replace(None);
-        self.lines.clear();
+        self.message = None;
         self.dragging = None;
     }
 
@@ -520,45 +516,16 @@ impl Canvas {
     }
 
     fn lay_out_message(&mut self, cx: &mut Context) {
-        self.lines.clear();
         let Shown::Message { title, detail } = &self.shown else {
+            self.message = None;
             return;
         };
-        let width = (self.frame.width - 48.0).clamp(0.0, MESSAGE_WIDTH);
-        let palette = cx.palette;
-        let ink = if self.dark { Color::WHITE } else { palette.ink };
-        let quiet = if self.dark {
-            Color::WHITE
-        } else {
-            palette.ink2
-        };
-        let texts = [
-            (
-                title.as_str(),
-                TextStyle::new(17.0, ink).weight(TextStyle::SEMIBOLD),
-            ),
-            (detail.as_str(), TextStyle::new(13.0, quiet)),
-        ];
-        let paragraphs: Vec<Paragraph> = texts
-            .into_iter()
-            .filter(|(text, _)| !text.is_empty())
-            .map(|(text, style)| {
-                cx.text
-                    .paragraph(text, style, Some(width), TextAlign::Center)
-            })
-            .collect();
-        let total: f32 = paragraphs
-            .iter()
-            .map(|p| p.height() + LINE_GAP)
-            .sum::<f32>()
-            - LINE_GAP;
-        let mut y = self.frame.y + ((self.frame.height - total) / 2.0).max(0.0);
-        let x = self.frame.x + ((self.frame.width - width) / 2.0).max(0.0);
-        for paragraph in paragraphs {
-            let height = paragraph.height();
-            self.lines.push((Point::new(x, y.round()), paragraph));
-            y += height + LINE_GAP;
+        let mut palette = cx.palette;
+        if self.dark {
+            (palette.ink, palette.ink2) = (Color::WHITE, Color::WHITE);
         }
+        let width = (self.frame.width - 48.0).max(0.0);
+        self.message = Some(EmptyText::new(&mut cx.text, &palette, title, detail, width));
     }
 }
 
@@ -598,7 +565,7 @@ impl Widget for Canvas {
         if resized {
             self.clamp_center();
         }
-        if resized || self.lines.is_empty() {
+        if resized || self.message.is_none() {
             self.lay_out_message(cx);
         }
     }
@@ -630,10 +597,9 @@ impl Widget for Canvas {
                 items: drawn,
             });
         }
-        content.extend(self.lines.iter().map(|(origin, paragraph)| Item::Text {
-            origin: *origin,
-            paragraph: paragraph.clone(),
-        }));
+        if let Some(message) = &self.message {
+            message.paint(self.frame, false, &mut content);
+        }
         items.push(Item::Clip {
             shape: Shape::rounded(self.frame, self.radius),
             items: content,

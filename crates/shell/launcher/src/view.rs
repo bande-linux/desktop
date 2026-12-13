@@ -71,6 +71,7 @@ pub struct State {
     pub model: Model,
     pub catalog: Box<dyn Catalog>,
     pub preview: Option<Loaded>,
+    pub loads: u64,
     pub clip_picture: Option<(u64, Preview<Image>)>,
     requested: Option<PathBuf>,
     requested_clip: Option<u64>,
@@ -707,6 +708,7 @@ impl Launcher {
             model: Model::new(apps, panes, home, usage, 0),
             catalog,
             preview: None,
+            loads: 0,
             clip_picture: None,
             requested: None,
             requested_clip: None,
@@ -998,6 +1000,7 @@ impl Launcher {
         let mut state = self.state.borrow_mut();
         if state.requested_clip == Some(id) {
             state.clip_picture = Some((id, picture));
+            state.loads += 1;
         }
     }
 
@@ -1063,6 +1066,7 @@ impl Launcher {
         let mut state = self.state.borrow_mut();
         if state.requested.as_ref() == Some(&loaded.entry.path) {
             state.preview = Some(loaded);
+            state.loads += 1;
         }
     }
 
@@ -1099,4 +1103,77 @@ fn uses_results(key: Key, modifiers: Modifiers) -> bool {
 fn results_height(screen_height: f32) -> f32 {
     (screen_height * (1.0 - TOP_FRACTION) - FIELD_ROW - BOTTOM_MARGIN)
         .clamp(NO_RESULTS_HEIGHT, RESULTS_MAX_HEIGHT)
+}
+
+#[cfg(test)]
+mod tests {
+    use bande_search::FileHit;
+
+    use super::*;
+
+    struct NoIcons;
+
+    impl Catalog for NoIcons {
+        fn icon(&mut self, _hit: &Hit) -> Option<Image> {
+            None
+        }
+
+        fn kind(&mut self, _path: &Path, _folder: bool) -> String {
+            String::new()
+        }
+    }
+
+    #[test]
+    fn a_preview_that_arrives_for_the_next_file_is_shown() {
+        let mut view = Launcher::new(
+            Vec::new(),
+            Vec::new(),
+            Box::new(NoIcons),
+            PathBuf::from("/home/ada"),
+            Usage::default(),
+            Appearance::default(),
+            TextSystem::new(),
+        );
+        let paths = ["/home/ada/Paper 1.txt", "/home/ada/Paper 2.txt"].map(PathBuf::from);
+        {
+            let model = &mut view.state.borrow_mut().model;
+            model.set_query("paper");
+            let generation = model.generation;
+            model.set_files(FileResults {
+                generation,
+                hits: paths
+                    .iter()
+                    .map(|path| FileHit {
+                        path: path.clone(),
+                        folder: false,
+                        score: 500,
+                    })
+                    .collect(),
+                items: Vec::new(),
+            });
+            model.stop_holding();
+        }
+        let now = Instant::now();
+        let mut shown = Vec::new();
+        for path in &paths {
+            let index = view
+                .hits()
+                .iter()
+                .position(|hit| hit.target == Target::Path(path.clone()))
+                .expect("the file is a hit");
+            view.state.borrow_mut().model.select(index);
+            assert_eq!(view.preview_request().as_ref(), Some(path));
+            let waiting = view.scene(1280, 800, now);
+            view.set_preview(Loaded {
+                entry: Entry::read(path.clone(), String::new()),
+                content: Preview::Text(format!("The text of {}", path.display())),
+            });
+            shown.push(view.scene(1280, 800, now) != waiting);
+        }
+        assert_eq!(
+            shown,
+            [true, true],
+            "each preview is drawn once it is loaded"
+        );
+    }
 }

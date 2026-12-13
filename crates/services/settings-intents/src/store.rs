@@ -267,7 +267,7 @@ impl Perform<Settings> for Restore {
         let stored: Stored = serde_json::from_str(&self.stored.0)
             .map_err(|error| Refusal::failed(error.to_string()))?;
         let value = SettingsClient::shown(served.id(), &stored)
-            .ok_or_else(|| Refusal::failed(tr!("The earlier value cannot be read")))?;
+            .ok_or_else(|| Refusal::failed(tr!("The earlier value can’t be read")))?;
         let before = owner.client.stored(served.id())?;
         let words = (
             served.label(&owner.client.get(served.id())?),

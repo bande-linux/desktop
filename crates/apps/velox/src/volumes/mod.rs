@@ -466,7 +466,7 @@ impl Pane for Volumes {
                 acts,
                 &tr!("Prune unused volumes?"),
                 &tr!(
-                    "Removes every volume no container uses, with its data. This cannot be undone."
+                    "Removes every volume no container uses, with its data. This can’t be undone."
                 ),
                 &tr!("Prune Unused Volumes"),
                 Task::PruneVolumes,
@@ -513,7 +513,7 @@ impl Pane for Volumes {
                     acts,
                     &title,
                     &tr!(
-                        "Its data is deleted. A volume still used by a container cannot be removed."
+                        "Its data is deleted. A volume still used by a container can’t be removed."
                     ),
                     &tr!("Remove"),
                     Task::RemoveVolumes(names),
@@ -537,15 +537,15 @@ impl Pane for Volumes {
                 (tr!("Exported “{name}”", name = name.clone()), String::new())
             }
             (Task::ImportVolume(name, _), Err(message)) => (
-                tr!("Cannot import into “{name}”", name = name.clone()),
+                tr!("Can’t import into “{name}”", name = name.clone()),
                 message.clone(),
             ),
             (Task::ExportVolume(name), Err(message)) => (
-                tr!("Cannot export “{name}”", name = name.clone()),
+                tr!("Can’t export “{name}”", name = name.clone()),
                 message.clone(),
             ),
             (Task::RemoveVolumes(_) | Task::PruneVolumes, Err(message)) => {
-                (tr!("Cannot remove every volume"), message.clone())
+                (tr!("Can’t remove every volume"), message.clone())
             }
             _ => return false,
         };

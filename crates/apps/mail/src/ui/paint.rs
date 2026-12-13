@@ -15,7 +15,9 @@ use crate::ui::view::{
     Hit, MailView, PANE_DIVIDER, Pane, Panes, Quick, READER_MAX_WIDTH, TOOLBAR_HEIGHT,
 };
 use bande_toolkit::Color;
-use bande_toolkit::ui::{BUTTON_HEIGHT, Key, Scroll, ScrollPhase, ScrollSource, Size, chevron};
+use bande_toolkit::ui::{
+    BUTTON_HEIGHT, EmptyText, Key, Scroll, ScrollPhase, ScrollSource, Size, chevron,
+};
 use bande_toolkit::{
     Elevation, Item, Paragraph, Point, Radius, Rect, Scene, Shape, TextAlign, TextRole, TextStyle,
 };
@@ -48,7 +50,6 @@ const ACCOUNT_MARK: f32 = 3.0;
 const ACCOUNT_MARK_INSET: f32 = 2.0;
 const ACCOUNT_COLORS: [usize; 5] = [4, 3, 5, 1, 0];
 const GROUP_HEIGHT: f32 = 26.0;
-const EMPTY_SYMBOL: f32 = 32.0;
 const QUICK_SIZE: f32 = 22.0;
 const QUICK_GAP: f32 = 2.0;
 const SWIPE_COMMIT: f32 = 96.0;
@@ -600,68 +601,31 @@ impl MailView {
 
     pub(crate) fn empty_list_text(&self) -> (String, String) {
         match (self.search.trim(), self.filter) {
-            ("", Filter::All) => (
-                tr!("{mailbox} is empty", mailbox = self.title()),
-                self.sync_line(),
-            ),
-            ("", Filter::Unread) => (tr!("No unread messages"), String::new()),
-            ("", Filter::Flagged) => (tr!("No flagged messages"), String::new()),
+            ("", Filter::All) => (tr!("No Messages"), self.sync_line()),
+            ("", Filter::Unread) => (tr!("No Unread Messages"), String::new()),
+            ("", Filter::Flagged) => (tr!("No Flagged Messages"), String::new()),
             (search, _) => (
-                tr!("No messages match “{search}”", search = search.to_owned()),
-                tr!("Search looks in the sender, recipients, subject and text."),
+                tr!("No Results"),
+                tr!(
+                    "No message matches “{search}”. Search looks in the sender, recipients, subject and text.",
+                    search = search.to_owned()
+                ),
             ),
         }
     }
 
     fn paint_empty_list(&mut self, items: &mut Vec<Item>, frame: Rect) {
         let palette = self.palette;
-        let (heading, detail) = self.empty_list_text();
-        let symbol = match &self.place {
-            Place::All(role) => Symbol::for_role(Some(*role)),
-            Place::Flagged => Symbol::Flag,
-            Place::Mailbox(_) => Symbol::Folder,
-        };
-        let width = (frame.width - 2.0 * LIST_TEXT_X).max(0.0);
-        let heading = self.ui.context().text.paragraph(
-            &heading,
-            TextStyle::role(TextRole::BodyStrong, palette.ink2),
-            Some(width),
-            TextAlign::Center,
-        );
-        let detail = self.ui.context().text.paragraph(
+        let (title, detail) = self.empty_list_text();
+        let width = frame.width - 2.0 * LIST_TEXT_X;
+        let text = EmptyText::new(
+            &mut self.ui.context().text,
+            &palette,
+            &title,
             &detail,
-            TextStyle::role(TextRole::Callout, palette.ink3),
-            Some(width),
-            TextAlign::Center,
+            width,
         );
-        let mut y = match self.offers_everywhere() {
-            true => {
-                let block = EMPTY_SYMBOL + 12.0 + heading.height() + 4.0 + detail.height();
-                frame.y + (frame.height / 2.0).round() - block
-            }
-            false => frame.y + (frame.height / 3.0).round(),
-        };
-        self.put_symbol(
-            items,
-            symbol,
-            Rect::new(
-                frame.x + ((frame.width - EMPTY_SYMBOL) / 2.0).round(),
-                y,
-                EMPTY_SYMBOL,
-                EMPTY_SYMBOL,
-            ),
-            palette.ink3,
-        );
-        y += EMPTY_SYMBOL + 12.0;
-        let heading_height = heading.height();
-        items.push(Item::Text {
-            origin: Point::new(frame.x + LIST_TEXT_X, y),
-            paragraph: heading,
-        });
-        items.push(Item::Text {
-            origin: Point::new(frame.x + LIST_TEXT_X, y + heading_height + 4.0),
-            paragraph: detail,
-        });
+        text.paint(frame, self.offers_everywhere(), items);
     }
 
     fn paint_list(&mut self, items: &mut Vec<Item>) {
@@ -1050,7 +1014,7 @@ impl MailView {
             let (message, hint) = match (self.messages.len(), chosen) {
                 (0, _) => (String::new(), String::new()),
                 (_, 0 | 1) => (
-                    tr!("No message selected"),
+                    tr!("No Message Selected"),
                     tr!("Up and Down choose a message. Ctrl+N starts a new one."),
                 ),
                 (_, count) => (
@@ -1058,27 +1022,16 @@ impl MailView {
                     String::new(),
                 ),
             };
-            let paragraph = self.ui.context().text.paragraph(
-                &message,
-                TextStyle::role(TextRole::Heading, palette.ink3),
-                Some(frame.width),
-                TextAlign::Center,
-            );
-            let top = frame.y + (frame.height / 2.0 - paragraph.height()).round();
-            let hint = self.ui.context().text.paragraph(
-                &hint,
-                TextStyle::role(TextRole::Callout, palette.ink3),
-                Some(frame.width),
-                TextAlign::Center,
-            );
-            items.push(Item::Text {
-                origin: Point::new(frame.x, top + paragraph.height() + 8.0),
-                paragraph: hint,
-            });
-            items.push(Item::Text {
-                origin: Point::new(frame.x, top),
-                paragraph,
-            });
+            if !message.is_empty() {
+                let text = EmptyText::new(
+                    &mut self.ui.context().text,
+                    &palette,
+                    &message,
+                    &hint,
+                    frame.width,
+                );
+                text.paint(frame, false, items);
+            }
             return;
         }
         let zone = self.zone.clone();

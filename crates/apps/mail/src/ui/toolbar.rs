@@ -10,7 +10,7 @@ use crate::ui::symbols::Symbol;
 use crate::ui::view::{MailView, Panes, TOOLBAR_HEIGHT};
 use bande_toolkit::ui::{
     BUTTON_HEIGHT, Button, FreeLayout, Label, PopUpButton, SEGMENTED_HEIGHT, SearchField,
-    SegmentedControl, TEXT_FIELD_HEIGHT, TextField, WidgetId,
+    SegmentedControl, TEXT_FIELD_HEIGHT, TextField, WidgetId, actions_top,
 };
 use bande_toolkit::{Header, Image, Point, Rect};
 
@@ -193,7 +193,6 @@ pub const QUICK_REPLY_BAR: f32 = 52.0;
 const REPLY_INSET: f32 = 24.0;
 const TRY_AGAIN_WIDTH: f32 = 96.0;
 const SEARCH_ALL_WIDTH: f32 = 200.0;
-pub const SEARCH_ALL_GAP: f32 = 16.0;
 
 pub fn sort_title(sort: SortBy) -> String {
     match sort {
@@ -500,7 +499,7 @@ impl MailView {
                     .max(0.0);
                 Rect::new(
                     empty.x + ((empty.width - width) / 2.0).round(),
-                    empty.y + (empty.height / 2.0).round() + SEARCH_ALL_GAP,
+                    actions_top(empty),
                     width,
                     BUTTON_HEIGHT,
                 )

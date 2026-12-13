@@ -687,7 +687,7 @@ pub(crate) fn mapped_size(surface: &WlSurface) -> Option<Size<i32, Logical>> {
     .flatten()
 }
 
-fn send_preferred_scale(surface: &WlSurface, scale: f64) {
+pub(crate) fn send_preferred_scale(surface: &WlSurface, scale: f64) {
     with_surface_tree_downward(
         surface,
         (),

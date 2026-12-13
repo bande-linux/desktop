@@ -41,8 +41,6 @@ use bande_xdg::{
 use zbus::blocking::Connection;
 use zbus::blocking::fdo::PropertiesProxy;
 
-use crate::surfaces::Display;
-
 const TRAY_PIXELS: u32 = 32;
 const SCROLL_STEP: f32 = 1.0 / 16.0;
 const SETTINGS: &str = "org.bande.Settings";
@@ -55,7 +53,6 @@ static LAYOUTS: LazyLock<Layouts> = LazyLock::new(Layouts::load);
 
 pub struct StatusClient {
     bar: TaskbarView,
-    display: Display,
     edge: BarEdge,
     restart: Restart,
     workspaces: (usize, usize),
@@ -134,9 +131,6 @@ impl StatusClient {
     }
 
     fn report_anchors(&mut self, window: &mut Window) {
-        if !self.display.main {
-            return;
-        }
         let edge = display_edge(self.bar.edge());
         for (panel, slot) in [
             (Panel::QuickSettings, Slot::QuickSettings),
@@ -733,11 +727,7 @@ impl App for StatusClient {
 }
 
 impl StatusClient {
-    pub fn new(
-        mut view: TaskbarView,
-        display: Display,
-        status: &StatusHub,
-    ) -> std::io::Result<Self> {
+    pub fn new(mut view: TaskbarView, status: &StatusHub) -> std::io::Result<Self> {
         let inbox = Inbox::new()?;
         status.subscribe(inbox.outbox());
         let dates = DateFormats::from_env();
@@ -745,7 +735,6 @@ impl StatusClient {
         Ok(Self {
             edge: view.edge(),
             bar: view,
-            display,
             restart: Restart::default(),
             workspaces: (1, 0),
             clock_mark: ClockMark::Clear,

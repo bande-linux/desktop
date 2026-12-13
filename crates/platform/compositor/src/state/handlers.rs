@@ -478,20 +478,17 @@ impl WlrLayerShellHandler for State {
             .wl_surface()
             .client()
             .is_some_and(|client| is_approval(&client));
-        let focused_screen = || {
-            self.focused().map_or_else(
-                || self.pointer_screen(),
-                |focused| self.screen_of_surface(&focused),
-            )
-        };
         let screen = match asks {
-            true => focused_screen(),
+            true => self.asked_screen(),
             false => output
                 .as_ref()
                 .and_then(|output| self.screen_of_output(output))
                 .unwrap_or_else(|| self.screen_for_layer(&namespace)),
         };
         let mapped = MappedLayer::new(surface.clone(), namespace);
+        if output.is_none() {
+            self.place_layer_without_output(&mapped);
+        }
         let mut map = layer_map_for_output(&self.screens[screen].output);
         if map.map_layer(&mapped).is_err() {
             surface.send_close();

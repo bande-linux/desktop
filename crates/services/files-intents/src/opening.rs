@@ -44,7 +44,7 @@ static MIME: LazyLock<MimeDatabase> = LazyLock::new(|| MimeDatabase::load(&data_
 
 fn untrashed(error: std::io::Error) -> Refusal {
     Refusal::unavailable(tr!(
-        "What it replaces cannot be moved to the Trash: {error}",
+        "What it replaces can’t be moved to the Trash: {error}",
         error = error.to_string()
     ))
 }

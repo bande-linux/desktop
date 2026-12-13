@@ -240,7 +240,7 @@ impl Recorder {
             return Err(Refusal::conflict(tr!("Recorder is recording already")));
         }
         if self.unreadable {
-            return Err(unavailable(tr!("Recorder’s list cannot be read")));
+            return Err(unavailable(tr!("Recorder’s list can’t be read")));
         }
         let place = folder();
         fs::create_dir_all(&place).map_err(unavailable)?;
@@ -730,7 +730,7 @@ impl Program for Recorder {
             active: None,
             editing: None,
             problem: unreadable.then(|| {
-                tr!("Recorder’s list of recordings cannot be read, so nothing is added to it.")
+                tr!("Recorder’s list of recordings can’t be read, so nothing is added to it.")
             }),
             notices,
             notice: None,

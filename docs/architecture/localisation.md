@@ -9,7 +9,8 @@ Code is written in US English, the development language (`[workspace.metadata.l1
 - `text!("Copy")` makes a `Text` kept for later and translated with `.tr()` (gettext's `N_`).
 
 The macros check at compile time that every `{placeholder}` has an argument. Keys are always
-literals, never built at run time.
+literals, never built at run time. The English writes “can’t”, never “cannot”, with the
+typographic apostrophe.
 
 **Catalogs.** Every language, English included, is a gettext `.mo` file per program,
 `/usr/share/bande/l10n/<program>/<lang>.mo`, holding every string of every crate linked into

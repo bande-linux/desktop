@@ -88,7 +88,7 @@ pub(super) fn being_written() -> Refusal {
 }
 
 pub(super) fn being_sent() -> Refusal {
-    Refusal::conflict(tr!("The draft is being sent and cannot be changed"))
+    Refusal::conflict(tr!("The draft is being sent and can’t be changed"))
 }
 
 pub(super) fn changed_since() -> Refusal {
@@ -740,7 +740,7 @@ pub(super) fn earlier(bytes: Vec<u8>) -> Result<Text<EARLIER>, Refusal> {
     match bytes.len() <= EARLIER {
         true => String::from_utf8(bytes).map(Text).map_err(|_| {
             Refusal::unavailable(tr!(
-                "This draft cannot be changed in a way that can be undone"
+                "This draft can’t be changed in a way that can be undone"
             ))
         }),
         false => Err(Refusal::unavailable(tr!(

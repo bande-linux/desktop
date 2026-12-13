@@ -698,7 +698,7 @@ impl Perform<Music> for UpdatePlaylist {
         let (playlist, earlier) = music.playlist_text(self.playlist.token())?;
         if !library::is_rewritable(&earlier) {
             return Err(Refusal::conflict(tr!(
-                "The playlist has lines Music cannot keep, such as stream addresses"
+                "The playlist has lines Music can’t keep, such as stream addresses"
             )));
         }
         let name = match &self.name {

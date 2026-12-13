@@ -631,7 +631,7 @@ impl Perform<Recordings> for CreateExport {
         if limits.agent().is_some() && entry.agent.is_some() {
             return Err(Refusal::new(
                 Reason::NotGranted,
-                tr!("What an agent recorded cannot be exported by an agent"),
+                tr!("What an agent recorded can’t be exported by an agent"),
             ));
         }
         if owner.going()?.is_some_and(|going| going.id == entry.id) {

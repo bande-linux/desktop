@@ -385,7 +385,7 @@ fn beside_window<T>(
     }
     view.flush().map_err(|error| {
         Refusal::unavailable(tr!(
-            "What is typed in Notes cannot be kept: {error}",
+            "What is typed in Notes can’t be kept: {error}",
             error = error.to_string()
         ))
     })?;

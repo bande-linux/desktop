@@ -4,7 +4,7 @@ use std::time::Instant;
 use accesskit::TreeUpdate;
 use bande_app::View;
 use bande_l10n::{Text, text, tr};
-use bande_toolkit::ui::{Context, Label, Ui, Widget, WidgetId};
+use bande_toolkit::ui::{Centered, Context, Label, Ui, Widget, WidgetId};
 use bande_toolkit::{
     Appearance, FrameRegions, Header, HeaderInsets, Rect, Scene, TextSystem, WINDOW_HEADER_HEIGHT,
     Window, WindowEvent,
@@ -12,7 +12,6 @@ use bande_toolkit::{
 
 use super::console::{Console, Outcome};
 use super::widgets::{Bar, Slot};
-use crate::ui::Centered;
 
 const TOOLBAR: f32 = WINDOW_HEADER_HEIGHT as f32;
 const CENTER_WIDTH: f32 = 360.0;

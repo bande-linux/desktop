@@ -476,6 +476,14 @@ pub struct Window {
     pub(crate) appearance: Rc<RefCell<AppearanceWatch>>,
 }
 
+fn within(size: (u32, u32), chrome: (u32, u32), bounds: Option<(u32, u32)>) -> (u32, u32) {
+    let (width, height) = bounds.unwrap_or((u32::MAX, u32::MAX));
+    (
+        size.0.saturating_add(chrome.0).min(width),
+        size.1.saturating_add(chrome.1).min(height),
+    )
+}
+
 fn fix_size(toplevel: &XdgToplevel, (width, height): (u32, u32)) {
     let (width, height) = (width as i32, height as i32);
     toplevel.set_min_size(width, height);
@@ -728,13 +736,10 @@ impl Window {
             (0, 0)
         };
         let resizable = chrome.as_ref().is_some_and(|chrome| !chrome.fixed);
-        let bounds = state
-            .bounds
-            .filter(|_| resizable)
-            .unwrap_or((u32::MAX, u32::MAX));
-        let size = state.suggested_size.unwrap_or((
-            size.0.saturating_add(extra_width).min(bounds.0),
-            size.1.saturating_add(extra_height).min(bounds.1),
+        let size = state.suggested_size.unwrap_or(within(
+            size,
+            (extra_width, extra_height),
+            state.bounds.filter(|_| resizable),
         ));
         let scale = match surface_scale {
             Some(_) => state.scaling.scale(),
@@ -888,8 +893,11 @@ impl Window {
                 return;
             }
         }
-        let (extra_width, extra_height) = self.frame().chrome_size();
-        let frame = (size.0 + extra_width, size.1 + extra_height);
+        let frame = within(
+            size,
+            self.frame().chrome_size(),
+            self.state.bounds.filter(|_| sizing == Sizing::Resizable),
+        );
         self.state.suggested_size = None;
         self.size = frame;
         self.keep_fixed_size(frame);

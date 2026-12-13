@@ -358,7 +358,7 @@ impl Fleet {
                     .map_or_else(|| id.clone(), |entry| entry.name().to_owned());
                 self.notices.push(Notice {
                     id: Some(id),
-                    title: tr!("Cannot connect a USB device to “{name}”", name = name),
+                    title: tr!("Can’t connect a USB device to “{name}”", name = name),
                     message,
                 });
             }
@@ -420,7 +420,7 @@ impl Fleet {
                 if let Err(message) = installed {
                     self.notices.push(Notice {
                         id: None,
-                        title: tr!("Cannot install virtualization"),
+                        title: tr!("Can’t install virtualization"),
                         message,
                     });
                 }
@@ -445,7 +445,7 @@ impl Fleet {
                 {
                     self.notices.push(Notice {
                         id: None,
-                        title: tr!("Cannot create “{name}”", name = entry.name),
+                        title: tr!("Can’t create “{name}”", name = entry.name),
                         message,
                     });
                 }
@@ -456,18 +456,18 @@ impl Fleet {
                     .get(&id)
                     .map_or_else(|| id.clone(), |entry| entry.name().to_owned());
                 let title = match act {
-                    Act::Start => text!("Cannot start “{name}”"),
-                    Act::ShutDown => text!("Cannot shut down “{name}”"),
-                    Act::ForceStop => text!("Cannot force “{name}” to stop"),
-                    Act::Restart => text!("Cannot restart “{name}”"),
-                    Act::Delete => text!("Cannot delete “{name}”"),
-                    Act::Pause => text!("Cannot pause “{name}”"),
-                    Act::Resume => text!("Cannot resume “{name}”"),
-                    Act::TakeSnapshot => text!("Cannot take a snapshot of “{name}”"),
-                    Act::Revert => text!("Cannot revert “{name}”"),
-                    Act::DeleteSnapshot => text!("Cannot delete the snapshot of “{name}”"),
-                    Act::Clone => text!("Cannot clone “{name}”"),
-                    Act::Suspend => text!("Cannot suspend “{name}”"),
+                    Act::Start => text!("Can’t start “{name}”"),
+                    Act::ShutDown => text!("Can’t shut down “{name}”"),
+                    Act::ForceStop => text!("Can’t force “{name}” to stop"),
+                    Act::Restart => text!("Can’t restart “{name}”"),
+                    Act::Delete => text!("Can’t delete “{name}”"),
+                    Act::Pause => text!("Can’t pause “{name}”"),
+                    Act::Resume => text!("Can’t resume “{name}”"),
+                    Act::TakeSnapshot => text!("Can’t take a snapshot of “{name}”"),
+                    Act::Revert => text!("Can’t revert “{name}”"),
+                    Act::DeleteSnapshot => text!("Can’t delete the snapshot of “{name}”"),
+                    Act::Clone => text!("Can’t clone “{name}”"),
+                    Act::Suspend => text!("Can’t suspend “{name}”"),
                 };
                 self.notices.push(Notice {
                     id: Some(id),

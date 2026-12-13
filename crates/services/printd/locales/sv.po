@@ -79,7 +79,7 @@ msgstr "Skrivarens identitet har ändrats, så dokumentet skickades inte. Om skr
 msgid "Waiting for the printer to come back"
 msgstr "Väntar på att skrivaren ska komma tillbaka"
 
-msgid "The printer cannot take this kind of document."
+msgid "The printer can’t take this kind of document."
 msgstr "Skrivaren kan inte ta emot den här typen av dokument."
 
 msgid "The printer is busy"

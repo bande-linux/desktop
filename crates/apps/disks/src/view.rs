@@ -14,7 +14,7 @@ use crate::widgets::{
 use bande_design::Accent;
 use bande_fs::format_size;
 use bande_toolkit::ui::{
-    Alert, Axis, Button, Cell, Closable, Column, Context, Form, FormLine,
+    Alert, Axis, Button, Cell, Closable, Column, Context, EmptyState, Form, FormLine,
     Heading as SidebarHeading, Label, PopUpButton, ProgressBar, Row, ScrollView, SecureField,
     Stack, Table, TextField, Ui, Widget, WidgetId,
 };
@@ -1487,20 +1487,26 @@ impl DisksView {
                 sidebar.select(&[key]);
             }
         }
-        let children = match self.selection() {
-            Some(Selected::Disk(disk)) => self.disk_detail(disk),
-            Some(Selected::Volume(disk, volume)) => self.volume_detail(disk, volume),
-            None => vec![boxed(Label::new(&tr!("No disks found.")))],
+        let scrolled = |children| {
+            boxed(ScrollView::new(Stack::new(
+                Axis::Vertical,
+                CONTENT_SPACING,
+                CONTENT_PADDING,
+                children,
+            )))
         };
-        let content = ScrollView::new(Stack::new(
-            Axis::Vertical,
-            CONTENT_SPACING,
-            CONTENT_PADDING,
-            children,
-        ));
+        let content = match self.selection() {
+            Some(Selected::Disk(disk)) => scrolled(self.disk_detail(disk)),
+            Some(Selected::Volume(disk, volume)) => scrolled(self.volume_detail(disk, volume)),
+            None => boxed(EmptyState::new(
+                &tr!("No Disks"),
+                &tr!("Connect a disk to see it here."),
+                Vec::new(),
+            )),
+        };
         let tools = self.tools();
         if let Some(root) = self.ui.widget_as::<Root>(self.root) {
-            root.set_content(boxed(content));
+            root.set_content(content);
             root.set_tools(tools);
         }
     }

@@ -64,7 +64,7 @@ struct PreviewKey {
     revision: u64,
     selected: usize,
     copied: bool,
-    loaded: bool,
+    loads: u64,
     palette: Palette,
     frame: Rect,
 }
@@ -354,7 +354,7 @@ impl Widget for PreviewPane {
                 revision: state.model.revision,
                 selected: state.model.selected,
                 copied: state.model.copied,
-                loaded: state.preview.is_some() || state.clip_picture.is_some(),
+                loads: state.loads,
                 palette: cx.palette,
                 frame,
             }

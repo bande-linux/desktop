@@ -74,7 +74,7 @@ impl Describe<Document> for Files {
             true => {
                 let file = opened(&reached.at, OFlags::NONBLOCK)?;
                 let read = read_document(file, reading, SHOWN_TEXT + char::MAX_LEN_UTF8);
-                Some(read.ok_or_else(|| Refusal::failed(tr!("The document cannot be read")))?)
+                Some(read.ok_or_else(|| Refusal::failed(tr!("The document can’t be read")))?)
             }
             false => None,
         };

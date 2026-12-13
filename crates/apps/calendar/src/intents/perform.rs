@@ -53,7 +53,7 @@ fn left_out_if_unchanged(job: &Job, refusal: Refusal) -> Refusal {
 
 fn read_only(info: &CalendarInfo) -> Refusal {
     Refusal::failed(tr!(
-        "The calendar “{calendar}” cannot be changed",
+        "The calendar “{calendar}” can’t be changed",
         calendar = info.name.clone()
     ))
 }
@@ -63,7 +63,7 @@ pub(super) fn parsed(data: &str) -> Result<CalendarObject, Refusal> {
     CalendarObject::parse(data)
         .ok()
         .and_then(|objects| objects.into_iter().next())
-        .ok_or_else(|| Refusal::failed(tr!("The earlier event cannot be read")))
+        .ok_or_else(|| Refusal::failed(tr!("The earlier event can’t be read")))
 }
 
 fn start_text(formats: &DateFormats, found: &Occurrence) -> String {

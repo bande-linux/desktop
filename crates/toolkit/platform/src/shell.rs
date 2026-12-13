@@ -52,7 +52,6 @@ struct Toplevel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppWindow {
     pub identifier: String,
-    pub app_id: String,
     pub title: String,
 }
 
@@ -115,7 +114,6 @@ impl Window {
             .filter(|toplevel| toplevel.app_id == app_id)
             .map(|toplevel| AppWindow {
                 identifier: toplevel.identifier.clone(),
-                app_id: toplevel.app_id.clone(),
                 title: toplevel.title.clone(),
             })
             .collect()
@@ -195,7 +193,8 @@ impl Window {
     }
 
     pub fn show_launcher(&mut self, pressed: Option<u32>) -> Result<(), WindowError> {
-        self.shell()?.show_launcher(pressed.unwrap_or_default());
+        self.shell()?
+            .show_launcher(pressed.unwrap_or_default(), &self.surface);
         self.flush()
     }
 
@@ -336,7 +335,7 @@ impl Window {
     }
 
     pub fn toggle_panel(&mut self, panel: bande_shell_v1::Panel) -> Result<(), WindowError> {
-        self.shell()?.toggle_panel(panel);
+        self.shell()?.toggle_panel(panel, &self.surface);
         self.flush()
     }
 

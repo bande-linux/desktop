@@ -375,7 +375,7 @@ impl SettingsView {
         });
         let detail = match form.sandboxed {
             _ if !self.agents.sandbox => tr!(
-                "This computer cannot run agents in a sandbox yet, so an agent can do anything you can."
+                "This computer can’t run agents in a sandbox yet, so an agent can do anything you can."
             ),
             true => {
                 tr!("It sees only what you permit here, and reaches only the host its model is on.")

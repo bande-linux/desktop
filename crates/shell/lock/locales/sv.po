@@ -22,7 +22,7 @@ msgstr "Ditt lösenord har gått ut. Välj ett nytt."
 msgid "This account has expired. Ask your administrator to renew it."
 msgstr "Det här kontot har gått ut. Be din administratör att förnya det."
 
-msgid "This account cannot sign in here."
+msgid "This account can’t sign in here."
 msgstr "Det här kontot kan inte logga in här."
 
 msgid "Too many attempts. Wait a moment and try again."

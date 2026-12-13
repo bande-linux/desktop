@@ -2709,7 +2709,7 @@ fn power_pane() -> Pane {
                         SettingId::SleepStatus,
                         tr!("Hibernation"),
                         tr!(
-                            "hibernate, hibernation, deep sleep, swap, battery runs out, can't sleep"
+                            "hibernate, hibernation, deep sleep, swap, battery runs out, can’t sleep"
                         ),
                         List::SleepStatus,
                     ),

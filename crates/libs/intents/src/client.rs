@@ -258,7 +258,7 @@ impl Client {
     ) -> Result<FilesProxyBlocking<'static>, Refusal> {
         let manifest = manifests
             .thing(kind)
-            .ok_or_else(|| Refusal::unavailable(bande_l10n::tr!("Files cannot be opened now")))?;
+            .ok_or_else(|| Refusal::unavailable(bande_l10n::tr!("Files can’t be opened now")))?;
         Ok(FilesProxyBlocking::builder(&self.connection)
             .destination(manifest.bus.clone())?
             .cache_properties(CacheProperties::No)

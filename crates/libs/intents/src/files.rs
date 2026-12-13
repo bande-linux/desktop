@@ -67,7 +67,7 @@ pub trait Files: Store {
     ) -> Result<Vec<String>, Refusal> {
         Err(Refusal::new(
             Reason::UnknownIntent,
-            bande_l10n::tr!("Files cannot be written here"),
+            bande_l10n::tr!("Files can’t be written here"),
         ))
     }
 }

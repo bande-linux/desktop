@@ -63,7 +63,7 @@ fn bound(args: &mut Vec<OsString>, kind: &str, from: &Path, to: &Path) {
 
 fn unmade(error: std::io::Error) -> String {
     tr!(
-        "The sandbox cannot be made: {error}",
+        "The sandbox can’t be made: {error}",
         error = error.to_string()
     )
 }

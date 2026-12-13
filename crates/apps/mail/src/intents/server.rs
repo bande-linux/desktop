@@ -12,7 +12,7 @@ use crate::sync::{fetch_body, flush, sync_mailbox};
 
 fn offline(account: &Account, error: &Error) -> Refusal {
     Refusal::unavailable(tr!(
-        "{email} cannot be reached: {error}",
+        "{email} can’t be reached: {error}",
         email = account.email.clone(),
         error = error.to_string()
     ))
@@ -25,7 +25,7 @@ pub(super) fn password(account: &Account) -> Result<String, Refusal> {
         .and_then(|keyring| keyring.password(&key))
         .map_err(|error| {
             Refusal::unavailable(tr!(
-                "The password of {email} cannot be read: {error}",
+                "The password of {email} can’t be read: {error}",
                 email = account.email.clone(),
                 error = error.to_string()
             ))

@@ -31,7 +31,7 @@ fn refused(error: zbus::Error) -> String {
     match error {
         zbus::Error::MethodError(_, Some(message), _) => message,
         error => tr!(
-            "The agent cannot be started: {error}",
+            "The agent can’t be started: {error}",
             error = error.to_string()
         ),
     }
@@ -85,7 +85,7 @@ fn run_agent(agent: &str) -> Result<u8, String> {
     let home = PathBuf::from(home);
     private_folder(&home).map_err(|error| {
         tr!(
-            "The agent’s home cannot be made: {error}",
+            "The agent’s home can’t be made: {error}",
             error = error.to_string()
         )
     })?;

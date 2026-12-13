@@ -37,7 +37,7 @@ fn texts(kind: &str, disk: &str) -> Option<(String, String)> {
             ),
         )),
         problem::CANNOT_OPEN => Some((
-            tr!("Can't open the backups"),
+            tr!("Can’t open the backups"),
             tr!(
                 "The backups on {disk} are missing or use another password.",
                 disk = disk

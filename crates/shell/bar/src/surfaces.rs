@@ -60,7 +60,7 @@ pub fn open(
         icon_size,
     );
     view.set_form(form);
-    let status = StatusClient::new(view, display.clone(), services.status)?;
+    let status = StatusClient::new(view, services.status)?;
     let restart = status.restart();
     let surfaces: Vec<(Window, Box<dyn App>)> =
         vec![(window, Box::new(BarClient::new(taskbar, status)))];

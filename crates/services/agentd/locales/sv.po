@@ -13,7 +13,7 @@ msgstr "{agent} har ändrat så mycket den får den här timmen. Försök igen s
 msgid "No handle can be made: {error}"
 msgstr "Inget handtag kan skapas: {error}"
 
-msgid "Your agents cannot be saved: {error}"
+msgid "Your agents can’t be saved: {error}"
 msgstr "Dina agenter kan inte sparas: {error}"
 
 msgid "There is no agent called “{name}”."
@@ -34,13 +34,13 @@ msgstr "Skriv värden som modellen finns på, till exempel localhost:11434, elle
 msgid "There is no permission called “{name}”."
 msgstr "Det finns ingen behörighet som heter ”{name}”."
 
-msgid "Folders cannot be given."
+msgid "Folders can’t be given."
 msgstr "Mappar kan inte ges."
 
-msgid "A program in a sandbox cannot change agents"
+msgid "A program in a sandbox can’t change agents"
 msgstr "Ett program i en sandlåda kan inte ändra agenter"
 
-msgid "Agents cannot run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
+msgid "Agents can’t run in a sandbox on this computer yet. Turn off Run in a sandbox to add it."
 msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Stäng av Kör i en sandlåda för att lägga till den."
 
 msgid "A permission is off, read or change."
@@ -58,22 +58,22 @@ msgstr "Detta pågick när det avbröts och kan vara gjort delvis eller helt. Ti
 msgid "Your home folder is not known."
 msgstr "Din hemmapp är okänd."
 
-msgid "Choose a folder inside your home folder; the home folder itself cannot be given."
+msgid "Choose a folder inside your home folder; the home folder itself can’t be given."
 msgstr "Välj en mapp i din hemmapp; själva hemmappen kan inte ges."
 
-msgid "Files cannot be given now, since Bande’s file service is not installed."
+msgid "Files can’t be given now, since Bande’s file service is not installed."
 msgstr "Filer kan inte ges nu, eftersom Bandes filtjänst inte är installerad."
 
 msgid "Choose a folder by its own name, without links."
 msgstr "Välj en mapp med dess eget namn, utan länkar."
 
-msgid "“{folder}” cannot be given: hidden folders and what is in them are never shown to agents."
+msgid "“{folder}” can’t be given: hidden folders and what is in them are never shown to agents."
 msgstr "”{folder}” kan inte ges: dolda mappar och det som finns i dem visas aldrig för agenter."
 
 msgid "Choose a folder inside your home folder."
 msgstr "Välj en mapp i din hemmapp."
 
-msgid "The agent’s home cannot be removed: {error}"
+msgid "The agent’s home can’t be removed: {error}"
 msgstr "Agentens hemmapp kan inte tas bort: {error}"
 
 msgid "{agent} was stopped. Start it again in Settings."
@@ -82,13 +82,13 @@ msgstr "{agent} stoppades. Starta den igen i Inställningar."
 msgid "{agent} is not connected the way it was added."
 msgstr "{agent} är inte ansluten på det sätt den lades till."
 
-msgid "The permissions of {agent} cannot be passed on."
+msgid "The permissions of {agent} can’t be passed on."
 msgstr "Behörigheterna för {agent} kan inte skickas vidare."
 
-msgid "The connection cannot be kept: {error}"
+msgid "The connection can’t be kept: {error}"
 msgstr "Anslutningen kan inte behållas: {error}"
 
-msgid "What the agent does cannot be logged: {error}"
+msgid "What the agent does can’t be logged: {error}"
 msgstr "Det agenten gör kan inte loggas: {error}"
 
 msgid "Files"
@@ -241,7 +241,7 @@ msgstr "Får se dina rutiner."
 msgid "May also ask to make and change routines."
 msgstr "Får också fråga om att skapa och ändra rutiner."
 
-msgid "The run cannot be made: {error}"
+msgid "The run can’t be made: {error}"
 msgstr "Körningen kan inte skapas: {error}"
 
 msgid "The first line names the agent: {example}"
@@ -259,10 +259,10 @@ msgstr "{agent} har inte avslutats än. Försök igen om en stund."
 msgid "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
 msgstr "Agenter behöver bubblewrap för att köras i en sandlåda. Installera paketet bubblewrap."
 
-msgid "Agents cannot run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
+msgid "Agents can’t run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
 msgstr "Agenter kan inte köras i en sandlåda på den här datorn än. Ta bort den och lägg till den igen utan Kör i en sandlåda."
 
-msgid "{agent} cannot be started: {error}"
+msgid "{agent} can’t be started: {error}"
 msgstr "{agent} kan inte startas: {error}"
 
 msgid "{agent} answered."
@@ -271,7 +271,7 @@ msgstr "{agent} svarade."
 msgid "{agent} did not answer. Check the command, or use Open in Terminal to see what it says."
 msgstr "{agent} svarade inte. Kontrollera kommandot, eller använd Öppna i Terminal för att se vad den säger."
 
-msgid "The terminal cannot be opened: {error}"
+msgid "The terminal can’t be opened: {error}"
 msgstr "Terminalen kan inte öppnas: {error}"
 
 msgid "“arguments” is an object"
@@ -334,7 +334,7 @@ msgstr "Ange ”job”"
 msgid "There is no such job any more"
 msgstr "Det jobbet finns inte längre"
 
-msgid "A job cannot be stopped from here yet. Wait for it with job, then undo its receipt."
+msgid "A job can’t be stopped from here yet. Wait for it with job, then undo its receipt."
 msgstr "Ett jobb kan inte stoppas härifrån än. Vänta på det med job och ångra sedan dess kvitto."
 
 msgid "Name the “receipt”"

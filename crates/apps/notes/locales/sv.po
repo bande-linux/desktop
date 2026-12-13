@@ -157,7 +157,7 @@ msgstr "en anteckning"
 msgid "The note is being written in now"
 msgstr "Det skrivs i anteckningen just nu"
 
-msgid "What is typed in Notes cannot be kept: {error}"
+msgid "What is typed in Notes can’t be kept: {error}"
 msgstr "Det som skrivs i Anteckningar kan inte sparas: {error}"
 
 msgid "New note: {title}"
@@ -207,7 +207,7 @@ msgstr "Det skrivs i en annan anteckning just nu"
 msgid "Accounts"
 msgstr "Konton"
 
-msgid "The accounts cannot be read: {error}"
+msgid "The accounts can’t be read: {error}"
 msgstr "Kontona kan inte läsas: {error}"
 
 msgid "Notes are kept on this computer. To keep them in a mail account as well, choose File ▸ Add Account…."
@@ -243,7 +243,7 @@ msgstr "Redigera ändå"
 msgid "{account} — {status}"
 msgstr "{account} – {status}"
 
-msgid "This note has pictures or attachments that Notes cannot show. Editing it here keeps only its text."
+msgid "This note has pictures or attachments that Notes can’t show. Editing it here keeps only its text."
 msgstr "Anteckningen har bilder eller bilagor som Anteckningar inte kan visa. Om du redigerar den här behålls bara texten."
 
 msgid "No Notes"

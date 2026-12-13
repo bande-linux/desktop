@@ -110,7 +110,7 @@ msgstr "Filen kan inte läsas"
 msgid "This can’t be played here"
 msgstr "Det här kan inte spelas upp här"
 
-msgid "This document cannot be shown"
+msgid "This document can’t be shown"
 msgstr "Det här dokumentet kan inte visas"
 
 msgid "This document is locked"

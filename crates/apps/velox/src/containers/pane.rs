@@ -6,7 +6,7 @@ use bande_app_menu::Entry;
 use bande_l10n::{Text, text, tr, trn};
 use bande_toolkit::Palette;
 use bande_toolkit::ui::{
-    Alert, Axis, Button, Label, SearchField, Stack, Table, Ui, Widget, WidgetId,
+    Alert, Button, EmptyState, Label, SearchField, Table, Ui, Widget, WidgetId,
 };
 
 use super::compose::{Compose, Verb};
@@ -20,14 +20,13 @@ use super::widgets::{PortLinks, Split};
 use super::work::{Event, Request as Work};
 use crate::engine::{Action, Container, Engine, EngineInfo, Flavor, Sample};
 use crate::shell::ShellTarget;
-use crate::ui::{Centered, Request, symbol};
+use crate::ui::{Request, symbol};
 
 const START_SYMBOL: &str = include_str!("../../data/symbols/start.svg");
 const STOP_SYMBOL: &str = include_str!("../../data/symbols/stop.svg");
 const RESTART_SYMBOL: &str = include_str!("../../data/symbols/restart.svg");
 const DELETE_SYMBOL: &str = include_str!("../../data/symbols/delete.svg");
 const INSPECTOR_SYMBOL: &str = include_str!("../../data/symbols/inspector.svg");
-const EMPTY_WIDTH: f32 = 360.0;
 const SHELL: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,9 +407,9 @@ impl Containers {
                 drop(model);
                 if let Some(message) = failure {
                     let title = match verb {
-                        Verb::Up => text!("Cannot start the project “{name}”"),
-                        Verb::Down => text!("Cannot take down the project “{name}”"),
-                        Verb::Restart => text!("Cannot restart the project “{name}”"),
+                        Verb::Up => text!("Can’t start the project “{name}”"),
+                        Verb::Down => text!("Can’t take down the project “{name}”"),
+                        Verb::Restart => text!("Can’t restart the project “{name}”"),
                     };
                     alert(
                         ui,
@@ -720,17 +719,10 @@ impl Containers {
     }
 
     fn empty_page() -> Box<dyn Widget> {
-        boxed(Centered::new(
-            boxed(Stack::new(
-                Axis::Vertical,
-                6.0,
-                0.0,
-                vec![
-                    boxed(Label::new(&tr!("No Containers"))),
-                    boxed(Label::new(&tr!("Run one with docker run.")).secondary()),
-                ],
-            )),
-            EMPTY_WIDTH,
+        boxed(EmptyState::new(
+            &tr!("No Containers"),
+            &tr!("Run one with docker run."),
+            Vec::new(),
         ))
     }
 
@@ -961,13 +953,13 @@ impl Containers {
 
 fn failure_title(action: Action, name: &str) -> String {
     let key = match action {
-        Action::Start => text!("Cannot start “{name}”"),
-        Action::Stop => text!("Cannot stop “{name}”"),
-        Action::Restart => text!("Cannot restart “{name}”"),
-        Action::Pause => text!("Cannot pause “{name}”"),
-        Action::Resume => text!("Cannot resume “{name}”"),
-        Action::Kill => text!("Cannot kill “{name}”"),
-        Action::Remove => text!("Cannot delete “{name}”"),
+        Action::Start => text!("Can’t start “{name}”"),
+        Action::Stop => text!("Can’t stop “{name}”"),
+        Action::Restart => text!("Can’t restart “{name}”"),
+        Action::Pause => text!("Can’t pause “{name}”"),
+        Action::Resume => text!("Can’t resume “{name}”"),
+        Action::Kill => text!("Can’t kill “{name}”"),
+        Action::Remove => text!("Can’t delete “{name}”"),
     };
     key.tr_args(&[("name", &name.to_owned() as &dyn std::fmt::Display)])
 }

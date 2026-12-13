@@ -178,7 +178,7 @@ impl SettingsView {
                     ),
                     Some(boxed(buttons)),
                 )
-                .detail(Text::new(&tr!("This cannot be undone."), Tone::Muted).caption())
+                .detail(Text::new(&tr!("This can’t be undone."), Tone::Muted).caption())
                 .highlighted(true),
             );
         }

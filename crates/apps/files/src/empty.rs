@@ -1,12 +1,12 @@
 use bande_l10n::tr;
-use bande_toolkit::ui::{Axis, Button, Stack, Table, WidgetId};
-use bande_toolkit::{ControlSize, Item, Point, Rect, TextAlign, TextRole, TextStyle};
+use bande_toolkit::ui::{Axis, Button, EmptyText, Stack, Table, WidgetId, actions_top};
+use bande_toolkit::{ControlSize, Item, Rect, TextAlign, TextRole, TextStyle};
 use bande_volumes::{connected_volume_of, on_connected_volume};
 
 use crate::browser::Location;
 use crate::controls::{Signal, sender};
 use crate::tabs::location_title;
-use crate::view::{FilesView, Request};
+use crate::view::{COLUMN_WIDTH, FilesView, Request};
 use crate::views::ViewMode;
 
 const GAP: f32 = 8.0;
@@ -15,34 +15,43 @@ const BUTTON_PADDING: f32 = 16.0;
 const TROUBLE_WIDTH: f32 = 220.0;
 
 impl FilesView {
-    pub(crate) fn empty_message(&self, index: usize) -> Option<String> {
+    pub(crate) fn empty_message(&self, index: usize) -> Option<(String, String)> {
         let column = self.browser.columns().get(index)?;
         let connected = column.folder().is_some_and(on_connected_volume);
         if column.entries.is_empty() && connected && column.is_listing() {
-            return Some(tr!("Waiting for the server…"));
+            return Some((tr!("Waiting for the Server…"), String::new()));
         }
         if !column.entries.is_empty() || column.is_listing() {
             return None;
         }
         Some(match &column.location {
-            Location::Folder(_) if column.unavailable => {
-                tr!("The server isn’t responding. Files here can’t be reached right now.")
-            }
-            Location::Folder(_) if column.denied => tr!(
-                "You don’t have permission to see the contents of “{folder}”.",
-                folder = location_title(&column.location)
+            Location::Folder(_) if column.unavailable => (
+                tr!("Server Not Responding"),
+                tr!("The server isn’t responding. Files here can’t be reached right now."),
             ),
-            Location::Folder(_) => tr!("Empty Folder"),
-            Location::Trash => tr!("The Trash is empty"),
-            Location::Recents => tr!("Files you open appear here"),
-            Location::Server { .. } => tr!("Empty Folder"),
-            Location::Network => tr!("Computers and servers on your network appear here"),
+            Location::Folder(_) if column.denied => (
+                tr!("No Access"),
+                tr!(
+                    "You don’t have permission to see the contents of “{folder}”.",
+                    folder = location_title(&column.location)
+                ),
+            ),
+            Location::Folder(_) | Location::Server { .. } => (tr!("Empty Folder"), String::new()),
+            Location::Trash => (tr!("Trash Is Empty"), String::new()),
+            Location::Recents => (tr!("No Recent Files"), tr!("Files you open appear here.")),
+            Location::Network => (
+                tr!("No Computers or Servers"),
+                tr!("Computers and servers on your network appear here."),
+            ),
             Location::Search(scope) => {
                 let searching = self.searching.as_ref().filter(|shown| shown.answered)?;
-                tr!(
-                    "No results for “{text}” in {folder}",
-                    text = searching.text.clone(),
-                    folder = location_title(&Location::Folder(scope.clone())),
+                (
+                    tr!("No Results"),
+                    tr!(
+                        "No results for “{text}” in {folder}.",
+                        text = searching.text.clone(),
+                        folder = location_title(&Location::Folder(scope.clone())),
+                    ),
                 )
             }
         })
@@ -113,12 +122,11 @@ impl FilesView {
     pub(crate) fn trouble_frame(&mut self, area: Rect) -> Option<(WidgetId, Rect)> {
         let buttons = self.trouble_buttons?;
         let height = self.ui.context().control_height(ControlSize::Regular);
-        let centre = area.y + (area.height / 2.0).round();
         Some((
             buttons,
             Rect::new(
                 area.x + ((area.width - TROUBLE_WIDTH) / 2.0).round(),
-                centre + 3.0 * GAP,
+                actions_top(area),
                 TROUBLE_WIDTH,
                 height,
             ),
@@ -144,7 +152,8 @@ impl FilesView {
                 content.width,
                 (content.height - Table::HEADER_HEIGHT).max(0.0),
             ),
-            _ => content,
+            ViewMode::Columns => Rect::new(content.x, content.y, COLUMN_WIDTH, content.height),
+            ViewMode::Icons | ViewMode::Gallery => content,
         }
     }
 
@@ -152,12 +161,11 @@ impl FilesView {
         let button = self.search_home_button?;
         let height = self.ui.context().control_height(ControlSize::Regular);
         let width = self.button_width(&tr!("Search Home"));
-        let centre = area.y + (area.height / 2.0).round();
         Some((
             button,
             Rect::new(
                 area.x + ((area.width - width) / 2.0).round(),
-                centre + GAP / 2.0,
+                actions_top(area),
                 width,
                 height,
             ),
@@ -176,25 +184,13 @@ impl FilesView {
     }
 
     pub(crate) fn paint_empty(&mut self, index: usize, area: Rect, items: &mut Vec<Item>) {
-        let Some(message) = self.empty_message(index) else {
+        let Some((title, detail)) = self.empty_message(index) else {
             return;
         };
-        let ink = self.palette.ink3;
-        let width = (area.width - 2.0 * MARGIN).max(0.0);
-        let paragraph = self.text().paragraph(
-            &message,
-            TextStyle::role(TextRole::Body, ink),
-            Some(width),
-            TextAlign::Center,
-        );
-        let centre = area.y + (area.height / 2.0).round();
-        let y = match index == 0 && self.search_home_button.is_some() {
-            true => centre - GAP / 2.0 - paragraph.height(),
-            false => centre - (paragraph.height() / 2.0).round(),
-        };
-        items.push(Item::Text {
-            origin: Point::new(area.x + MARGIN, y.round()),
-            paragraph,
-        });
+        let palette = self.palette;
+        let buttons =
+            index == 0 && (self.search_home_button.is_some() || self.trouble_buttons.is_some());
+        let width = area.width - 2.0 * MARGIN;
+        EmptyText::new(self.text(), &palette, &title, &detail, width).paint(area, buttons, items);
     }
 }

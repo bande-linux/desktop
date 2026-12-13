@@ -130,7 +130,7 @@ impl ErrorNotifier {
                         (tr!("{file} has an error", file = file), located(error))
                     }
                     ReloadError::Read(error) => (
-                        tr!("{file} cannot be read", file = file),
+                        tr!("{file} can’t be read", file = file),
                         tr!("{error}.", error = error.to_string()),
                     ),
                 };

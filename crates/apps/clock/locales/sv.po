@@ -142,7 +142,7 @@ msgstr "Fortsätt timer: {length}"
 msgid "Stop timer: {length}"
 msgstr "Stoppa timer: {length}"
 
-msgid "Clock's alarms cannot be read: {error}"
+msgid "Clock's alarms can’t be read: {error}"
 msgstr "Klockas alarm kan inte läsas: {error}"
 
 msgid "Clock could not be saved: {error}"
@@ -313,6 +313,9 @@ msgstr "Börja om sparar den oläsbara filen bredvid, med dagens datum i namnet,
 msgid "No Alarms"
 msgstr "Inga alarm"
 
+msgid "An alarm rings at the time you set."
+msgstr "Ett alarm ringer vid den tid du väljer."
+
 msgid "snoozed until {time}"
 msgstr "snoozat till {time}"
 
@@ -321,6 +324,9 @@ msgstr "Redigera…"
 
 msgid "No Timers"
 msgstr "Inga timers"
+
+msgid "Choose a length to start a timer."
+msgstr "Välj en längd för att starta en timer."
 
 msgid "Pause"
 msgstr "Pausa"
@@ -333,6 +339,9 @@ msgstr "Varv {number}"
 
 msgid "No Cities"
 msgstr "Inga städer"
+
+msgid "Add a city to see its time beside yours."
+msgstr "Lägg till en stad för att se dess tid bredvid din."
 
 msgid "night"
 msgstr "natt"

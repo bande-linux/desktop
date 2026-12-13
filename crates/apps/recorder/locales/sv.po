@@ -109,7 +109,7 @@ msgstr "Pausa inspelningen {name}"
 msgid "Resume recording {name}"
 msgstr "Fortsätt inspelningen {name}"
 
-msgid "What an agent recorded cannot be exported by an agent"
+msgid "What an agent recorded can’t be exported by an agent"
 msgstr "Det en agent spelat in kan inte exporteras av en agent"
 
 msgid "The recording is still going on"
@@ -151,7 +151,7 @@ msgstr "Stoppa"
 msgid "Recorder could not save its list: {error}"
 msgstr "Ljudinspelare kunde inte spara sin lista: {error}"
 
-msgid "Recorder’s list cannot be read"
+msgid "Recorder’s list can’t be read"
 msgstr "Ljudinspelares lista kan inte läsas"
 
 msgid "The recording ended early: {error}"
@@ -175,7 +175,7 @@ msgstr "Slutet måste komma efter början, inom inspelningen"
 msgid "Default Microphone"
 msgstr "Standardmikrofon"
 
-msgid "Recorder’s list of recordings cannot be read, so nothing is added to it."
+msgid "Recorder’s list of recordings can’t be read, so nothing is added to it."
 msgstr "Ljudinspelares lista över inspelningar kan inte läsas, så inget läggs till i den."
 
 msgid "Add Mark"

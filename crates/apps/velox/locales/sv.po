@@ -191,13 +191,13 @@ msgstr "Ta ned projekt…"
 msgid "Open {url}"
 msgstr "Öppna {url}"
 
-msgid "Cannot start the project “{name}”"
+msgid "Can’t start the project “{name}”"
 msgstr "Det gick inte att starta projektet ”{name}”"
 
-msgid "Cannot take down the project “{name}”"
+msgid "Can’t take down the project “{name}”"
 msgstr "Det gick inte att ta ned projektet ”{name}”"
 
-msgid "Cannot restart the project “{name}”"
+msgid "Can’t restart the project “{name}”"
 msgstr "Det gick inte att starta om projektet ”{name}”"
 
 msgid "Delete “{name}”?"
@@ -247,25 +247,25 @@ msgstr "Inga containrar"
 msgid "Run one with docker run."
 msgstr "Kör en med docker run."
 
-msgid "Cannot start “{name}”"
+msgid "Can’t start “{name}”"
 msgstr "Det gick inte att starta ”{name}”"
 
-msgid "Cannot stop “{name}”"
+msgid "Can’t stop “{name}”"
 msgstr "Det gick inte att stoppa ”{name}”"
 
-msgid "Cannot restart “{name}”"
+msgid "Can’t restart “{name}”"
 msgstr "Det gick inte att starta om ”{name}”"
 
-msgid "Cannot pause “{name}”"
+msgid "Can’t pause “{name}”"
 msgstr "Det gick inte att pausa ”{name}”"
 
-msgid "Cannot resume “{name}”"
+msgid "Can’t resume “{name}”"
 msgstr "Det gick inte att återuppta ”{name}”"
 
-msgid "Cannot kill “{name}”"
+msgid "Can’t kill “{name}”"
 msgstr "Det gick inte att avbryta ”{name}” tvärt"
 
-msgid "Cannot delete “{name}”"
+msgid "Can’t delete “{name}”"
 msgstr "Det gick inte att radera ”{name}”"
 
 msgid "OK"
@@ -328,7 +328,7 @@ msgstr "Vill du ta bort ”{name}”?"
 msgid "Remove {count} images?"
 msgstr "Vill du ta bort {count} images?"
 
-msgid "An image still used by a container cannot be removed."
+msgid "An image still used by a container can’t be removed."
 msgstr "En image som fortfarande används av en container kan inte tas bort."
 
 msgid "Remove"
@@ -379,7 +379,7 @@ msgstr "Rensa oanvända…"
 msgid "Prune unused images?"
 msgstr "Vill du rensa oanvända images?"
 
-msgid "Removes every image no container uses. This cannot be undone."
+msgid "Removes every image no container uses. This can’t be undone."
 msgstr "Tar bort alla images som ingen container använder. Det går inte att ångra."
 
 msgid "Reclaimed {size}."
@@ -388,13 +388,13 @@ msgstr "{size} har frigjorts."
 msgid "Pruned unused images"
 msgstr "Oanvända images har rensats"
 
-msgid "Cannot pull “{name}”"
+msgid "Can’t pull “{name}”"
 msgstr "Det gick inte att hämta ”{name}”"
 
-msgid "Cannot run “{name}”"
+msgid "Can’t run “{name}”"
 msgstr "Det gick inte att köra ”{name}”"
 
-msgid "Cannot remove every image"
+msgid "Can’t remove every image"
 msgstr "Det gick inte att ta bort alla images"
 
 msgid "Loaded the image archive"
@@ -402,7 +402,7 @@ msgid_plural "Loaded {count} image archives"
 msgstr[0] "Image-arkivet lästes in"
 msgstr[1] "{count} image-arkiv lästes in"
 
-msgid "Cannot load the images"
+msgid "Can’t load the images"
 msgstr "Kan inte läsa in images"
 
 msgid "Never"
@@ -475,7 +475,7 @@ msgstr "USB-enheten finns inte längre."
 msgid "Guest display"
 msgstr "Gästens skärm"
 
-msgid "this display cannot show the 3D picture; turn 3D graphics off in Settings"
+msgid "this display can’t show the 3D picture; turn 3D graphics off in Settings"
 msgstr "skärmen kan inte visa 3D-bilden; stäng av 3D-grafik i Inställningar"
 
 msgid "Connecting to the display…"
@@ -490,7 +490,7 @@ msgstr "Gästen har inte slagit på den här skärmen."
 msgid "The machine has no picture to show."
 msgstr "Datorn har ingen bild att visa."
 
-msgid "Cannot connect a USB device to “{name}”"
+msgid "Can’t connect a USB device to “{name}”"
 msgstr "Kan inte ansluta en USB-enhet till ”{name}”"
 
 msgid "“{name}” started without 3D graphics"
@@ -499,31 +499,31 @@ msgstr "”{name}” startade utan 3D-grafik"
 msgid "The machine did not start with 3D graphics, so Velox started it with the plain display."
 msgstr "Datorn startade inte med 3D-grafik, så Velox startade den med den vanliga skärmen."
 
-msgid "Cannot install virtualization"
+msgid "Can’t install virtualization"
 msgstr "Det gick inte att installera virtualisering"
 
-msgid "Cannot create “{name}”"
+msgid "Can’t create “{name}”"
 msgstr "Det gick inte att skapa ”{name}”"
 
-msgid "Cannot shut down “{name}”"
+msgid "Can’t shut down “{name}”"
 msgstr "Det gick inte att stänga av ”{name}”"
 
-msgid "Cannot force “{name}” to stop"
+msgid "Can’t force “{name}” to stop"
 msgstr "Det gick inte att tvinga ”{name}” att stoppa"
 
-msgid "Cannot take a snapshot of “{name}”"
+msgid "Can’t take a snapshot of “{name}”"
 msgstr "Det går inte att ta en ögonblicksbild av ”{name}”"
 
-msgid "Cannot revert “{name}”"
+msgid "Can’t revert “{name}”"
 msgstr "Det går inte att återställa ”{name}”"
 
-msgid "Cannot delete the snapshot of “{name}”"
+msgid "Can’t delete the snapshot of “{name}”"
 msgstr "Det går inte att radera ögonblicksbilden av ”{name}”"
 
-msgid "Cannot clone “{name}”"
+msgid "Can’t clone “{name}”"
 msgstr "Det går inte att klona ”{name}”"
 
-msgid "Cannot suspend “{name}”"
+msgid "Can’t suspend “{name}”"
 msgstr "Det går inte att försätta ”{name}” i vila"
 
 msgid "Choose Disk Image…"
@@ -919,7 +919,7 @@ msgstr "{name} — {status}"
 msgid "Revert…"
 msgstr "Återställ…"
 
-msgid "Cannot show the display: {reason}"
+msgid "Can’t show the display: {reason}"
 msgstr "Det går inte att visa skärmen: {reason}"
 
 msgid "Try Again"
@@ -1033,7 +1033,7 @@ msgstr "Vill du ta bort {count} nätverk?"
 msgid "Disconnect its containers first."
 msgstr "Koppla från dess containrar först."
 
-msgid "Cannot remove every network"
+msgid "Can’t remove every network"
 msgstr "Det gick inte att ta bort alla nätverk"
 
 msgid "“{name}” stopped unexpectedly"
@@ -1153,7 +1153,7 @@ msgstr "Byggcache {size}"
 msgid "Reclaimed {size}"
 msgstr "{size} har frigjorts"
 
-msgid "Cannot reclaim space"
+msgid "Can’t reclaim space"
 msgstr "Det gick inte att frigöra utrymme"
 
 msgid "≈ {size}"
@@ -1210,7 +1210,7 @@ msgstr "Ingen åtkomst till Docker"
 msgid "Update Docker to continue"
 msgstr "Uppdatera Docker för att fortsätta"
 
-msgid "Cannot reach {host}"
+msgid "Can’t reach {host}"
 msgstr "Kan inte nå {host}"
 
 msgid "Connecting to {host} over SSH…"
@@ -1285,7 +1285,7 @@ msgstr "{name} — Seriekonsol"
 msgid "{name} — Shell"
 msgstr "{name} — Skal"
 
-msgid "Cannot connect: {reason}"
+msgid "Can’t connect: {reason}"
 msgstr "Det går inte att ansluta: {reason}"
 
 msgid "The connection closed."
@@ -1327,10 +1327,10 @@ msgstr "Loggar"
 msgid "Copy Path"
 msgstr "Kopiera sökväg"
 
-msgid "Cannot start the engine"
+msgid "Can’t start the engine"
 msgstr "Det gick inte att starta motorn"
 
-msgid "Cannot stop the engine"
+msgid "Can’t stop the engine"
 msgstr "Det gick inte att stoppa motorn"
 
 msgid "“{name}” already exists"
@@ -1497,13 +1497,13 @@ msgstr "Importera volym…"
 msgid "Prune unused volumes?"
 msgstr "Vill du rensa oanvända volymer?"
 
-msgid "Removes every volume no container uses, with its data. This cannot be undone."
+msgid "Removes every volume no container uses, with its data. This can’t be undone."
 msgstr "Tar bort alla volymer som ingen container använder, tillsammans med deras data. Det går inte att ångra."
 
 msgid "Remove {count} volumes?"
 msgstr "Vill du ta bort {count} volymer?"
 
-msgid "Its data is deleted. A volume still used by a container cannot be removed."
+msgid "Its data is deleted. A volume still used by a container can’t be removed."
 msgstr "Dess data raderas. En volym som fortfarande används av en container kan inte tas bort."
 
 msgid "Pruned unused volumes"
@@ -1515,13 +1515,13 @@ msgstr "Importerad till ”{name}”"
 msgid "Exported “{name}”"
 msgstr "”{name}” har exporterats"
 
-msgid "Cannot import into “{name}”"
+msgid "Can’t import into “{name}”"
 msgstr "Det gick inte att importera till ”{name}”"
 
-msgid "Cannot export “{name}”"
+msgid "Can’t export “{name}”"
 msgstr "Det gick inte att exportera ”{name}”"
 
-msgid "Cannot remove every volume"
+msgid "Can’t remove every volume"
 msgstr "Det gick inte att ta bort alla volymer"
 
 msgid "Tar archive"

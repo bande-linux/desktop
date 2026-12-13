@@ -22,7 +22,7 @@ msgstr "Kopiera ”{text}”"
 msgid "Text"
 msgstr "Text"
 
-msgid "This cannot be copied"
+msgid "This can’t be copied"
 msgstr "Det här går inte att kopiera"
 
 msgid "{agent} copied to the clipboard"

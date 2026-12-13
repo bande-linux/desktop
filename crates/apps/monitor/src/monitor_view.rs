@@ -4,10 +4,10 @@ use std::time::Instant;
 use accesskit::{ActionRequest, Node, Role, TreeUpdate};
 use bande_l10n::tr;
 use bande_toolkit::ui::{
-    self, Animated, BUTTON_HEIGHT, Button, Cell, Column as TableColumn, Context, Cursor, Event,
-    GraphKind, Key, Modifiers, Pointer, Row as TableRow, SEGMENTED_HEIGHT, SearchField,
+    self, Animated, BUTTON_HEIGHT, Button, Cell, Column as TableColumn, Context, Cursor, EmptyText,
+    Event, GraphKind, Key, Modifiers, Pointer, Row as TableRow, SEGMENTED_HEIGHT, SearchField,
     SegmentedControl, Series, SeriesColor, Sort, Spring, TEXT_FIELD_HEIGHT, Table, Widget,
-    WidgetId, opens_menu,
+    WidgetId, actions_top, opens_menu,
 };
 use bande_toolkit::{
     Appearance, Color, Header, HeaderInsets, Item, Palette, Point, Radius, Rect, SHEET_INSET,
@@ -45,7 +45,6 @@ const SIDE: f32 = 12.0;
 const BUTTON_SIZE: f32 = 28.0;
 const ITEM_GAP: f32 = 16.0;
 const CLEAR_WIDTH: f32 = 120.0;
-const EMPTY_MESSAGE_HEIGHT: f32 = 20.0;
 const BUTTON_GAP: f32 = 4.0;
 const SEGMENT_FONT: f32 = 13.0;
 const SEGMENT_PADDING: f32 = 14.0;
@@ -590,12 +589,12 @@ impl MonitorView {
         }
         self.list.set_frame(self.list_frame());
         let nothing_found = self.nothing_found();
-        let message = self.empty_message_frame();
+        let empty = self.empty_area();
         let clear_width = (CLEAR_WIDTH * self.text_size.scale()).round();
         let clear = match nothing_found {
             true => Rect::new(
-                (message.x + (message.width - clear_width) / 2.0).round(),
-                message.y + message.height + ITEM_GAP / 2.0,
+                (empty.x + (empty.width - clear_width) / 2.0).round(),
+                actions_top(empty),
                 clear_width,
                 BUTTON_HEIGHT + self.grown(),
             ),
@@ -611,15 +610,14 @@ impl MonitorView {
         !self.monitor.search().is_empty() && self.monitor.rows().is_empty()
     }
 
-    fn empty_message_frame(&self) -> Rect {
+    fn empty_area(&self) -> Rect {
         let list = self.list_frame();
         let body_top = list.y + self.list.header_height();
-        let middle = body_top + ((list.y + list.height - body_top) / 2.0).round();
         Rect::new(
             list.x + SIDE,
-            middle - EMPTY_MESSAGE_HEIGHT - self.grown() - ITEM_GAP / 2.0,
+            body_top,
             (list.width - 2.0 * SIDE).max(0.0),
-            EMPTY_MESSAGE_HEIGHT + self.grown(),
+            (list.y + list.height - body_top).max(0.0),
         )
     }
 
@@ -1200,7 +1198,7 @@ impl Screen for MonitorView {
         let radius = Radius::concentric(Radius::XL, self.inset());
         let footer = self.footer_layout();
         let nothing_found = self.nothing_found();
-        let empty_message = self.empty_message_frame();
+        let empty = self.empty_area();
         let (monitor, palette) = (&self.monitor, self.palette);
         let cx = self.list.context();
         let mut items = Vec::new();
@@ -1210,15 +1208,18 @@ impl Screen for MonitorView {
             items,
         };
         if nothing_found {
-            painter.text_in(
-                &tr!(
-                    "No processes match “{text}”",
-                    text = monitor.search().to_owned()
-                ),
-                TextStyle::role(TextRole::Body, palette.ink3),
-                empty_message,
-                TextAlign::Center,
+            let detail = tr!(
+                "No process matches “{text}”.",
+                text = monitor.search().to_owned()
             );
+            EmptyText::new(
+                painter.text,
+                &palette,
+                &tr!("No Results"),
+                &detail,
+                empty.width,
+            )
+            .paint(empty, true, &mut painter.items);
         }
         painter.items = vec![Item::Clip {
             shape: Shape::rounded(sheet, radius),

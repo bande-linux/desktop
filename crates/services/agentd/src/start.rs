@@ -129,7 +129,7 @@ fn command_of(agent: &Agent) -> Result<Vec<String>, String> {
             "Agents need bubblewrap to run in a sandbox. Install the bubblewrap package."
         )),
         true => Err(tr!(
-            "Agents cannot run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
+            "Agents can’t run in a sandbox on this computer yet. Remove it and add it again without Run in a sandbox."
         )),
         false => Ok(vec![
             SHELL.to_owned(),
@@ -168,7 +168,7 @@ pub fn connect(broker: &Broker, agent: &Agent) -> Result<String, String> {
         .spawn();
     let mut child = started.map_err(|error| {
         tr!(
-            "{agent} cannot be started: {error}",
+            "{agent} can’t be started: {error}",
             agent = agent.name.clone(),
             error = error
         )
@@ -207,7 +207,7 @@ pub fn open_in_terminal(broker: &Broker, agent: &Agent) -> Result<(), String> {
         .args(&command)
         .stdin(Stdio::null())
         .spawn()
-        .map_err(|error| tr!("The terminal cannot be opened: {error}", error = error))?;
+        .map_err(|error| tr!("The terminal can’t be opened: {error}", error = error))?;
     std::thread::spawn(move || {
         if let Err(error) = child.wait() {
             tracing::debug!("the terminal was already reaped: {error}");

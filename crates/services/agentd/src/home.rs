@@ -27,7 +27,7 @@ pub fn forget(token: &str) -> Result<(), String> {
     let home = of(token)?;
     let refused = |error: io::Error| {
         tr!(
-            "The agent’s home cannot be removed: {error}",
+            "The agent’s home can’t be removed: {error}",
             error = error.to_string()
         )
     };

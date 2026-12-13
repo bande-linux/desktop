@@ -238,7 +238,7 @@ msgstr "Verktyg"
 msgid "Password"
 msgstr "Lösenord"
 
-msgid "The file cannot be read."
+msgid "The file can’t be read."
 msgstr "Det går inte att läsa filen."
 
 msgid "Viewer does not open this kind of file."
@@ -265,7 +265,7 @@ msgstr "Sidofält"
 msgid "Search"
 msgstr "Sök"
 
-msgid "No file is open"
+msgid "No File Open"
 msgstr "Ingen fil är öppen"
 
 msgid "Open an image or a PDF document with File ▸ Open…, from Files or by dropping it here."
@@ -313,5 +313,5 @@ msgstr "Det gick inte att spara ”{name}”."
 msgid "You may not have permission to change it, or the disk is full."
 msgstr "Du kanske inte har behörighet att ändra den, eller så är disken full."
 
-msgid "Viewer cannot change this file’s orientation without rewriting the picture, so the file is left as it is."
+msgid "Viewer can’t change this file’s orientation without rewriting the picture, so the file is left as it is."
 msgstr "Visare kan inte ändra filens orientering utan att skriva om bilden, så filen lämnas som den är."

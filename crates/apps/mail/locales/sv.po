@@ -318,7 +318,7 @@ msgstr "Dold kopia"
 msgid "{name}, {size}"
 msgstr "{name}, {size}"
 
-msgid "Mail cannot send at a later time yet"
+msgid "Mail can’t send at a later time yet"
 msgstr "E-post kan inte skicka vid en senare tidpunkt än"
 
 msgid "a draft with a recipient"
@@ -339,7 +339,7 @@ msgstr "Meddelandet har inget Message-ID"
 msgid "The message was not sent: {error}"
 msgstr "Meddelandet skickades inte: {error}"
 
-msgid "The message cannot be signed or encrypted: {error}"
+msgid "The message can’t be signed or encrypted: {error}"
 msgstr "Meddelandet kan inte signeras eller krypteras: {error}"
 
 msgid "The message is being sent already"
@@ -351,10 +351,10 @@ msgstr "Avbryt sändningen av ett meddelande"
 msgid "The message is not waiting to be sent"
 msgstr "Meddelandet väntar inte på att skickas"
 
-msgid "{email} cannot be reached: {error}"
+msgid "{email} can’t be reached: {error}"
 msgstr "{email} går inte att nå: {error}"
 
-msgid "The password of {email} cannot be read: {error}"
+msgid "The password of {email} can’t be read: {error}"
 msgstr "Lösenordet för {email} kan inte läsas: {error}"
 
 msgid "No password is saved for {email}"
@@ -378,7 +378,7 @@ msgstr "Det finns ingen sådan konversation"
 msgid "The draft is being written in a window"
 msgstr "Utkastet skrivs i ett fönster"
 
-msgid "The draft is being sent and cannot be changed"
+msgid "The draft is being sent and can’t be changed"
 msgstr "Utkastet håller på att skickas och kan inte ändras"
 
 msgid "The draft was changed by something else"
@@ -408,7 +408,7 @@ msgstr "E-post avslutades medan det skickades. Det finns bland utkasten på den 
 msgid "Inbox"
 msgstr "Inkorg"
 
-msgid "This draft cannot be changed in a way that can be undone"
+msgid "This draft can’t be changed in a way that can be undone"
 msgstr "Det här utkastet kan inte ändras så att det går att ångra"
 
 msgid "This draft is too large to be changed in a way that can be undone"
@@ -643,22 +643,22 @@ msgid_plural "{count} unread"
 msgstr[0] "{count} oläst"
 msgstr[1] "{count} olästa"
 
-msgid "{mailbox} is empty"
-msgstr "{mailbox} är tom"
+msgid "No Messages"
+msgstr "Inga meddelanden"
 
-msgid "No unread messages"
+msgid "No Unread Messages"
 msgstr "Inga olästa meddelanden"
 
-msgid "No flagged messages"
+msgid "No Flagged Messages"
 msgstr "Inga flaggade meddelanden"
 
-msgid "No messages match “{search}”"
-msgstr "Inga meddelanden matchar ”{search}”"
+msgid "No Results"
+msgstr "Inga resultat"
 
-msgid "Search looks in the sender, recipients, subject and text."
-msgstr "Sökningen letar i avsändare, mottagare, ämne och text."
+msgid "No message matches “{search}”. Search looks in the sender, recipients, subject and text."
+msgstr "Inget meddelande matchar ”{search}”. Sökningen letar i avsändare, mottagare, ämne och text."
 
-msgid "No message selected"
+msgid "No Message Selected"
 msgstr "Inget meddelande markerat"
 
 msgid "Up and Down choose a message. Ctrl+N starts a new one."
@@ -987,7 +987,7 @@ msgstr "Flagga meddelandet"
 msgid "Move to {mailbox} ({account})"
 msgstr "Flytta till {mailbox} ({account})"
 
-msgid "Mail cannot read its rules."
+msgid "Mail can’t read its rules."
 msgstr "E-post kan inte läsa sina regler."
 
 msgid "No rules yet."

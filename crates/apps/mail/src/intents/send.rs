@@ -80,7 +80,7 @@ impl Perform<Post> for Send {
     fn prepare(self, post: &Post, limits: &Limits) -> Result<Plan<Sending>, Refusal> {
         if self.at.is_some() {
             return Err(Refusal::unavailable(tr!(
-                "Mail cannot send at a later time yet"
+                "Mail can’t send at a later time yet"
             )));
         }
         let (shelf, outgoing) = post.draft(&self.draft, &[Shelf::Drafts, Shelf::Outbox], limits)?;
@@ -220,7 +220,7 @@ fn built(post: &Post, sending: &Sending) -> Result<Vec<u8>, Refusal> {
             .read(|store| secured(store, sending.account.id, draft))
             .map_err(|refusal| {
                 Refusal::failed(tr!(
-                    "The message cannot be signed or encrypted: {error}",
+                    "The message can’t be signed or encrypted: {error}",
                     error = refusal.to_string()
                 ))
             }),

@@ -827,7 +827,7 @@ impl Spool {
                 false => payload_for(&found, &job.options),
             };
             let Some(payload) = payload else {
-                return Err(tr!("The printer cannot take this kind of document."));
+                return Err(tr!("The printer can’t take this kind of document."));
             };
             self.set_state(job.id, "sending", String::new());
             let request = print_request(&uri, &job.title, &job.options, &payload);

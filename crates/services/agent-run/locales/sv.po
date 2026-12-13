@@ -13,7 +13,7 @@ msgstr "”{host}” är ingen värd. Skriv värden som dess modell finns på, t
 msgid "{host} is an address. Type the name of the host its model is on, or localhost for this computer."
 msgstr "{host} är en adress. Skriv namnet på värden som dess modell finns på, eller localhost för den här datorn."
 
-msgid "The agent cannot be started: {error}"
+msgid "The agent can’t be started: {error}"
 msgstr "Agenten kan inte startas: {error}"
 
 msgid "{agent} is sending to {host}"
@@ -28,7 +28,7 @@ msgstr "Agenter"
 msgid "Your home folder is not known."
 msgstr "Din hemmapp är okänd."
 
-msgid "The agent’s home cannot be made: {error}"
+msgid "The agent’s home can’t be made: {error}"
 msgstr "Agentens hemmapp kan inte skapas: {error}"
 
 msgid "XDG_RUNTIME_DIR is not set."
@@ -37,7 +37,7 @@ msgstr "XDG_RUNTIME_DIR är inte satt."
 msgid "Usage: bande-agent run <name>"
 msgstr "Användning: bande-agent run <namn>"
 
-msgid "The sandbox cannot be made: {error}"
+msgid "The sandbox can’t be made: {error}"
 msgstr "Sandlådan kan inte skapas: {error}"
 
 msgid "{folder} is no longer the folder the agent was given. Give it again in Settings."

@@ -486,5 +486,8 @@ msgstr "Reparera"
 msgid "Partition"
 msgstr "Partitionera"
 
-msgid "No disks found."
-msgstr "Inga skivor hittades."
+msgid "No Disks"
+msgstr "Inga skivor"
+
+msgid "Connect a disk to see it here."
+msgstr "Anslut en skiva, så visas den här."

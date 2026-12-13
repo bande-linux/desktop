@@ -1471,7 +1471,7 @@ msgstr "inaktiv, viloläge, energi, batteri, bärbar dator, datorvila"
 msgid "Hibernation"
 msgstr "Viloläge på disk"
 
-msgid "hibernate, hibernation, deep sleep, swap, battery runs out, can't sleep"
+msgid "hibernate, hibernation, deep sleep, swap, battery runs out, can’t sleep"
 msgstr "viloläge på disk, djup vila, växlingsutrymme, swap, batteriet tar slut, kan inte gå i vila"
 
 msgid "On power adapter"

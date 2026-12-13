@@ -224,7 +224,7 @@ impl Images {
             ui,
             acts,
             &title,
-            &tr!("An image still used by a container cannot be removed."),
+            &tr!("An image still used by a container can’t be removed."),
             &tr!("Remove"),
             Task::RemoveImages(references),
         );
@@ -386,7 +386,7 @@ impl Pane for Images {
                 ui,
                 acts,
                 &tr!("Prune unused images?"),
-                &tr!("Removes every image no container uses. This cannot be undone."),
+                &tr!("Removes every image no container uses. This can’t be undone."),
                 &tr!("Prune Unused Images"),
                 Task::PruneImages,
             ),
@@ -427,12 +427,12 @@ impl Pane for Images {
                 return true;
             }
             (Task::Pull(reference), Err(_)) => {
-                tr!("Cannot pull “{name}”", name = reference.clone())
+                tr!("Can’t pull “{name}”", name = reference.clone())
             }
             (Task::Run(spec), Err(_)) => {
-                tr!("Cannot run “{name}”", name = spec.image.clone())
+                tr!("Can’t run “{name}”", name = spec.image.clone())
             }
-            (Task::RemoveImages(_) | Task::PruneImages, Err(_)) => tr!("Cannot remove every image"),
+            (Task::RemoveImages(_) | Task::PruneImages, Err(_)) => tr!("Can’t remove every image"),
             (Task::LoadImages(archives), Ok(_)) => {
                 tell(
                     ui,
@@ -445,7 +445,7 @@ impl Pane for Images {
                 );
                 return true;
             }
-            (Task::LoadImages(_), Err(_)) => tr!("Cannot load the images"),
+            (Task::LoadImages(_), Err(_)) => tr!("Can’t load the images"),
             _ => return false,
         };
         if let Err(message) = result {

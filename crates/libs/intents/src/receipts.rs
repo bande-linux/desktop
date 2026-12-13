@@ -106,7 +106,7 @@ pub(crate) fn digest(text: &str) -> String {
 
 pub(crate) fn unstored(error: &io::Error) -> Refusal {
     Refusal::unavailable(tr!(
-        "Undo cannot be kept: {error}",
+        "Undo can’t be kept: {error}",
         error = error.to_string()
     ))
 }

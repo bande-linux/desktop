@@ -70,12 +70,14 @@
 
     <request name="toggle_panel">
       <description summary="open or close a panel">
-        Sent by the bar when its Quick Settings item or its clock is clicked.
-        The compositor relays it to every shell client as toggle_panel, so the
-        client that draws the panel opens or closes it and the other panel
-        closes.
+        Sent by the bar when its Quick Settings item or its clock is clicked,
+        with the bar surface that was pressed. The compositor relays it to
+        every shell client as toggle_panel, so the client that draws the panel
+        opens or closes it and the other panel closes. Quick Settings opens
+        on the display of that surface.
       </description>
       <arg name="panel" type="uint" enum="panel"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
     </request>
 
     <request name="set_icon_rect">
@@ -274,11 +276,13 @@
 
     <request name="show_launcher">
       <description summary="open the launcher">
-        Sent by the bar when its Bande mark is clicked. The compositor sends
-        show_launcher to the shell clients, as tapping Super does, with the
-        serial of the press.
+        Sent by the bar when its Bande mark is clicked, with the bar surface
+        that was pressed. The compositor sends show_launcher to the shell
+        clients, as tapping Super does, with the serial of the press, and the
+        launcher opens on the display of that surface.
       </description>
       <arg name="serial" type="uint" summary="serial of the press, or 0 when none asked"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
     </request>
 
     <enum name="launcher_mode">
@@ -348,9 +352,10 @@
 
     <event name="panel_anchor">
       <description summary="where the item that opens a panel is">
-        Sent on binding for every known anchor, whenever the bar reports a
-        new one and whenever the usable area of its display moves, with the
-        item's rectangle in the coordinates of the usable area of the display
+        Sent for the anchors of the display that shows the panel: on
+        binding, whenever that display's bar reports a new one or its usable
+        area moves, and whenever the panel moves to another display or is
+        toggled, with the item's rectangle in the coordinates of the usable area of the display
         named by output (the area left beside the exclusive zones of bars,
         where a layer surface with an exclusive zone of 0 is placed) and the
         edge the bar lies on. An item inside a bar therefore has a negative

@@ -193,7 +193,7 @@ impl Agents {
         let contents = serde_json::to_vec_pretty(&self.list).map_err(|error| error.to_string())?;
         write_private(&self.folder.join(FILE), &contents).map_err(|error| {
             tracing::warn!("cannot keep the agents: {error}");
-            tr!("Your agents cannot be saved: {error}", error = error)
+            tr!("Your agents can’t be saved: {error}", error = error)
         })
     }
 
@@ -288,7 +288,7 @@ impl Agents {
 
     pub fn add_folder(&mut self, name: &str, folder: Folder) -> Result<(), String> {
         let Some(files) = SETS.iter().find(|set| set.folders) else {
-            return Err(tr!("Folders cannot be given."));
+            return Err(tr!("Folders can’t be given."));
         };
         let permission = self.get_mut(name)?.permission_mut(files.id);
         if !permission

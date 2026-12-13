@@ -21,7 +21,7 @@ msgstr[1] "Ytterligare {count} rader innehåller fel."
 msgid "{detail} Every other setting is in effect."
 msgstr "{detail} Alla andra inställningar gäller."
 
-msgid "{file} cannot be read"
+msgid "{file} can’t be read"
 msgstr "Det gick inte att läsa {file}"
 
 msgid "{error}."

@@ -98,7 +98,7 @@ impl Client {
         };
         let bytes = fs::read(&path).map_err(|error| {
             Refusal::failed(tr!(
-                "{file} cannot be read: {error}",
+                "{file} can’t be read: {error}",
                 file = path.display().to_string(),
                 error = error
             ))
@@ -132,7 +132,7 @@ impl Client {
             Err(error) if error.kind() == io::ErrorKind::NotFound => b"{}".to_vec(),
             Err(error) => {
                 return Err(Refusal::failed(tr!(
-                    "{file} cannot be read: {error}",
+                    "{file} can’t be read: {error}",
                     file = self.config.display().to_string(),
                     error = error
                 )));
@@ -193,7 +193,7 @@ impl Client {
         }
         bande_xdg::replace_file(&self.config, contents).map_err(|error| {
             Refusal::failed(tr!(
-                "{file} cannot be written: {error}",
+                "{file} can’t be written: {error}",
                 file = file.clone(),
                 error = error
             ))
@@ -297,13 +297,13 @@ impl Session {
             .spawn()
             .map_err(|error| {
                 Refusal::unavailable(tr!(
-                    "{program} cannot be started: {error}. Install bande-agent.",
+                    "{program} can’t be started: {error}. Install bande-agent.",
                     program = MCP,
                     error = error
                 ))
             })?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(Refusal::failed(tr!("The server cannot be talked to")));
+            return Err(Refusal::failed(tr!("The server can’t be talked to")));
         };
         Ok(Self {
             child,
@@ -322,7 +322,7 @@ impl Session {
         let input = self
             .input
             .as_mut()
-            .ok_or_else(|| Refusal::failed(tr!("The server cannot be talked to")))?;
+            .ok_or_else(|| Refusal::failed(tr!("The server can’t be talked to")))?;
         writeln!(input, "{line}").map_err(lost)?;
         let mut answer = String::new();
         if self.output.read_line(&mut answer).map_err(lost)? == 0 {
@@ -451,7 +451,7 @@ fn copy_skill(folder: &Path) -> Result<String, Refusal> {
     let to = folder.join(skill.file_name().unwrap_or_default());
     copy_tree(skill, &to).map_err(|error| {
         Refusal::failed(tr!(
-            "The skill cannot be copied to {folder}: {error}",
+            "The skill can’t be copied to {folder}: {error}",
             folder = to.display().to_string(),
             error = error
         ))

@@ -46,7 +46,7 @@ msgstr "Lås skärmen"
 msgid "Put the computer to sleep"
 msgstr "Försätt datorn i vila"
 
-msgid "This computer cannot sleep now"
+msgid "This computer can’t sleep now"
 msgstr "Datorn kan inte försättas i vila nu"
 
 msgid "This was changed by something else"

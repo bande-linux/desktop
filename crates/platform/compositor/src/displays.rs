@@ -1,18 +1,30 @@
 use bande_spring::Spring;
-use smithay::desktop::layer_map_for_output;
+use smithay::desktop::{LayerSurface, layer_map_for_output};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::{TraversalAction, with_surface_tree_downward};
 use smithay::wayland::fractional_scale::with_fractional_scale;
+use smithay::wayland::shell::wlr_layer::KeyboardInteractivity;
 
 use crate::logind::SessionReport;
 use crate::motion::{Look, OPENING_SCALE};
 use crate::screen::{OutputConfig, OutputSettings, Screen};
-use crate::state::{Compositor, State};
+use crate::state::{Compositor, State, is_mapped, send_preferred_scale};
 
 const MAIN_SCREEN_LAYERS: [&str; 4] = ["desktop", "notifications", "greeter", "screenshot"];
+
+struct PlacedByCompositor;
+
+fn follows_the_user(namespace: &str) -> bool {
+    !MAIN_SCREEN_LAYERS.contains(&namespace)
+}
+
+fn passes(layer: &LayerSurface, opening: Option<&str>) -> bool {
+    opening == Some(layer.namespace())
+        && layer.cached_state().keyboard_interactivity == KeyboardInteractivity::None
+}
 
 pub(crate) struct Departed {
     identity: String,
@@ -57,11 +69,47 @@ pub(crate) fn carried(
 
 impl State {
     pub(crate) fn screen_for_layer(&self, namespace: &str) -> usize {
-        if MAIN_SCREEN_LAYERS.contains(&namespace) {
-            0
-        } else {
+        if follows_the_user(namespace) {
             self.pointer_screen()
+        } else {
+            0
         }
+    }
+
+    pub(crate) fn place_layer_without_output(&self, layer: &LayerSurface) {
+        layer.user_data().insert_if_missing(|| PlacedByCompositor);
+    }
+
+    pub(crate) fn carry_layers_to(&mut self, to: usize, opening: Option<&str>) -> bool {
+        let mut carried = false;
+        for from in (0..self.screens.len()).filter(|from| *from != to) {
+            let movable: Vec<LayerSurface> = layer_map_for_output(&self.screens[from].output)
+                .layers()
+                .filter(|layer| {
+                    layer.user_data().get::<PlacedByCompositor>().is_some()
+                        && follows_the_user(layer.namespace())
+                        && (!is_mapped(layer.wl_surface()) || passes(layer, opening))
+                })
+                .cloned()
+                .collect();
+            for layer in movable {
+                layer_map_for_output(&self.screens[from].output).unmap_layer(&layer);
+                if layer_map_for_output(&self.screens[to].output)
+                    .map_layer(&layer)
+                    .is_err()
+                {
+                    layer.layer_surface().send_close();
+                    continue;
+                }
+                send_preferred_scale(layer.wl_surface(), self.screens[to].scale());
+                carried = true;
+            }
+        }
+        if carried {
+            self.needs_redraw = true;
+            self.relay_panel_anchors();
+        }
+        carried
     }
 
     pub(crate) fn screen_of_surface(&self, surface: &WlSurface) -> usize {

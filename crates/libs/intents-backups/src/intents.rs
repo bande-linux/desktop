@@ -193,7 +193,7 @@ impl Perform<Backups> for Start {
         reach(&only(), limits)?;
         if self.at.is_some() {
             return Err(Refusal::unavailable(tr!(
-                "A backup cannot be started at a later time yet"
+                "A backup can’t be started at a later time yet"
             )));
         }
         let status = startable()?;

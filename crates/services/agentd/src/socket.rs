@@ -75,7 +75,7 @@ pub fn listen_for_run(
     let token = handle()?;
     let folder = runtime()?.join("runs").join(&token);
     private_folder(&folder)
-        .map_err(|error| tr!("The run cannot be made: {error}", error = error))?;
+        .map_err(|error| tr!("The run can’t be made: {error}", error = error))?;
     let path = folder.join("socket");
     let listener = Arc::new(bound(&path)?);
     let caller = Caller {

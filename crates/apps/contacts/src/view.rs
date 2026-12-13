@@ -10,8 +10,8 @@ use bande_dav::offer::Offer;
 use bande_fs::{natural_order, same_letter};
 use bande_l10n::{tr, trn};
 use bande_toolkit::ui::{
-    Alert, Axis, Button, Cell, Column, Form, FormLine, Heading, Label, Menu, MenuItem, PopUpButton,
-    Row, ScrollView, SearchField, Stack, Table, Ui, Widget, WidgetId,
+    Alert, Axis, Button, Cell, Column, EmptyState, Form, FormLine, Heading, Label, Menu, MenuItem,
+    PopUpButton, Row, ScrollView, SearchField, Stack, Table, Ui, Widget, WidgetId,
 };
 use bande_toolkit::{Appearance, HeaderInsets, Image, Palette, SHEET_INSET, TextSystem};
 
@@ -622,29 +622,21 @@ impl ContactsView {
                 tr!("Choose a contact in the list, or type a name to find one."),
             ),
         };
-        let mut children = vec![
-            boxed(Label::heading(&title)),
-            boxed(Label::new(&message).secondary()),
-        ];
-        if !any {
-            let button = |title: String, command: &'static str| {
-                let intents = Rc::clone(&self.intents);
-                boxed(Button::new(&title, move || {
-                    push(&intents, Intent::Command(command))
-                }))
-            };
-            children.push(boxed(Stack::new(
-                Axis::Horizontal,
-                8.0,
-                0.0,
-                vec![
-                    button(tr!("New Contact"), NEW_CONTACT),
-                    button(tr!("Import…"), IMPORT),
-                    button(tr!("Add Account…"), ADD_ACCOUNT),
-                ],
-            )));
-        }
-        boxed(Stack::new(Axis::Vertical, SPACING, PADDING * 2.0, children))
+        let button = |title: String, command: &'static str| {
+            let intents = Rc::clone(&self.intents);
+            boxed(Button::new(&title, move || {
+                push(&intents, Intent::Command(command))
+            }))
+        };
+        let actions = match any {
+            true => Vec::new(),
+            false => vec![
+                button(tr!("New Contact"), NEW_CONTACT),
+                button(tr!("Import…"), IMPORT),
+                button(tr!("Add Account…"), ADD_ACCOUNT),
+            ],
+        };
+        boxed(EmptyState::new(&title, &message, actions))
     }
 
     fn account_page(&self, account: &Account) -> Box<dyn Widget> {

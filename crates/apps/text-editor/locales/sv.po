@@ -289,7 +289,7 @@ msgstr "Rubrik"
 msgid "Subheading"
 msgstr "Underrubrik"
 
-msgid "The text cannot be written in this format"
+msgid "The text can’t be written in this format"
 msgstr "Texten kan inte skrivas i det här formatet"
 
 msgid "The document was changed by something else"

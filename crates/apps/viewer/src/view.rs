@@ -152,7 +152,7 @@ pub struct FileView {
 
 fn failure_text(failure: &Failure) -> String {
     match failure {
-        Failure::Unreadable => tr!("The file cannot be read."),
+        Failure::Unreadable => tr!("The file can’t be read."),
         Failure::NotSupported => tr!("Viewer does not open this kind of file."),
         Failure::Damaged => tr!("The file is damaged or is not in a format Viewer understands."),
         Failure::FileTooLarge => tr!("The file is too large to open."),
@@ -255,7 +255,7 @@ impl FileView {
 
     fn show_empty(&mut self) {
         let (title, detail) = (
-            tr!("No file is open"),
+            tr!("No File Open"),
             tr!(
                 "Open an image or a PDF document with File ▸ Open…, from Files or by dropping it here."
             ),
@@ -904,12 +904,12 @@ impl FileView {
             &[("name", file_name(path))],
         );
         let detail = match refusal {
-            Refusal::Unreadable => tr!("The file cannot be read."),
+            Refusal::Unreadable => tr!("The file can’t be read."),
             Refusal::Unwritable => {
                 tr!("You may not have permission to change it, or the disk is full.")
             }
             Refusal::Unusual => tr!(
-                "Viewer cannot change this file’s orientation without rewriting the picture, so the file is left as it is."
+                "Viewer can’t change this file’s orientation without rewriting the picture, so the file is left as it is."
             ),
         };
         let alert = Alert::new(&title, &detail, |_| {}).primary(&tr!("OK"), "ok");

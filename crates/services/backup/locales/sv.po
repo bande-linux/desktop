@@ -25,7 +25,7 @@ msgstr "Skada hittades på säkerhetskopieringsskivan"
 msgid "Some older versions on {disk} were lost. Backups go on, but the disk may be failing."
 msgstr "Vissa äldre versioner på {disk} gick förlorade. Säkerhetskopieringen fortsätter, men skivan kan vara på väg att gå sönder."
 
-msgid "Can't open the backups"
+msgid "Can’t open the backups"
 msgstr "Det går inte att öppna säkerhetskopiorna"
 
 msgid "The backups on {disk} are missing or use another password."

@@ -163,10 +163,10 @@ msgstr "Visa i Kontakter"
 msgid "open {contact}"
 msgstr "öppna {contact}"
 
-msgid "The earlier contact cannot be read"
+msgid "The earlier contact can’t be read"
 msgstr "Den tidigare kontakten kan inte läsas"
 
-msgid "The address book “{book}” cannot be changed"
+msgid "The address book “{book}” can’t be changed"
 msgstr "Adressboken ”{book}” kan inte ändras"
 
 msgid "No Name"

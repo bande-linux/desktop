@@ -133,7 +133,6 @@ Each has a [plan of its own](README.md). The app serves its domain from the firs
 | A1b | [Shared accounts](apps/contacts.md) | | | `crates/libs/accounts`, `crates/libs/mail-core`, `crates/apps/{mail,notes,calendar,contacts,tasks}`, its pane in `crates/apps/settings` | L |
 | A3 | [Photos](apps/photos.md) | `photos` |  | `crates/apps/photos` | L |
 | A5 | [Camera](apps/camera.md) | `camera` | a computer with a camera | `crates/apps/camera` | M |
-| A7 | [PDF editing in Viewer](apps/pdf-editing.md) | part of `documents` |  | `crates/apps/viewer`, `crates/toolkit/pdf`, `crates/libs/content` | L |
 | A8 | [Fingerprint and security keys](apps/fingerprint.md) | | D19 | its part of `crates/apps/settings`, `crates/shell/lock`, `crates/services/polkit` | M |
 | A9 | [Mouse keys, dwell and colour filters](apps/assistive-input.md) | | | `crates/platform` | M |
 | A10 | [Passwords](apps/passwords.md) | none | | its part of `crates/apps/settings`, `crates/services/secrets` | M |
@@ -148,7 +147,7 @@ mail. An agent that reads, shows and changes needs no prompt.
 | Wave | At once | Then |
 | :--- | :--- | :--- |
 | 3 | done | gate 2 |
-| 4 | D18; A7 | |
+| 4 | D18 | |
 | 5 | A9; D9; D13; D20; D22; C8; A3; A11b | |
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |
 | 7 | A8; C7 and A5 as decided | |

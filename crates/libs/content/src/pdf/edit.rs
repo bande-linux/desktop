@@ -19,6 +19,9 @@ const INHERITED: [&[u8]; 3] = [b"Resources", b"MediaBox", b"CropBox"];
 const MAX_TREE_DEPTH: usize = 32;
 const MAX_FIELDS: usize = 10_000;
 const MAX_NESTING: usize = 64;
+const MAX_OPTIONS: usize = 4096;
+const MAX_FIELD_TEXT: usize = 4096;
+const MAX_FORM_TEXT: usize = 16 << 20;
 /// The most pages one edit places, bounding its placement and output memory.
 pub const MAX_PLACED: usize = 1_000_000;
 const DEFAULT_FONT_SIZE: f32 = 12.0;
@@ -197,6 +200,8 @@ pub fn form(pdf: &Pdf) -> (Vec<Field>, Vec<Signature>) {
     let certifies = certification(&catalog);
     let mut fields = Vec::new();
     let mut signatures = Vec::new();
+    let mut left = MAX_FORM_TEXT;
+    let mut left_out = false;
     for found in terminal_fields(pdf.xref(), &catalog) {
         match found.kind() {
             FieldKind::Signature => {
@@ -207,31 +212,60 @@ pub fn form(pdf: &Pdf) -> (Vec<Field>, Vec<Signature>) {
                     (reference, Object::Dict(signed)) => (reference, signed),
                     _ => continue,
                 };
+                let signer = signed
+                    .get::<PdfString<'_>>("Name")
+                    .and_then(|name| field_text(name.as_bytes()));
+                let when = signed
+                    .get::<PdfString<'_>>("M")
+                    .and_then(|when| field_text(when.as_bytes()));
+                let cost = found.name.len()
+                    + signer.as_ref().map_or(0, String::len)
+                    + when.as_ref().map_or(0, String::len);
+                let Some(rest) = left.checked_sub(cost) else {
+                    left_out = true;
+                    continue;
+                };
+                left = rest;
                 signatures.push(Signature {
                     field: found.name.clone(),
-                    signer: signed
-                        .get::<PdfString<'_>>("Name")
-                        .map(|name| text(name.as_bytes())),
-                    when: signed
-                        .get::<PdfString<'_>>("M")
-                        .map(|when| text(when.as_bytes())),
+                    signer,
+                    when,
                     certifies: certifies.filter(|_| reference.is_some() && reference == certifying),
                 });
             }
             FieldKind::Button => {}
-            kind => fields.push(Field {
-                name: found.name.clone(),
-                kind,
-                value: found.value(),
-                options: found.options(),
-                page: found
-                    .widgets
-                    .iter()
-                    .find_map(|(reference, _)| pages.get(&(*reference)?).copied()),
-            }),
+            kind => {
+                let value = found.value();
+                let options = found.options();
+                let cost = found.name.len()
+                    + value.len()
+                    + options.iter().map(|option| option.len() + 1).sum::<usize>();
+                let Some(rest) = left.checked_sub(cost) else {
+                    left_out = true;
+                    continue;
+                };
+                left = rest;
+                fields.push(Field {
+                    name: found.name.clone(),
+                    kind,
+                    value,
+                    options,
+                    page: found
+                        .widgets
+                        .iter()
+                        .find_map(|(reference, _)| pages.get(&(*reference)?).copied()),
+                });
+            }
         }
     }
+    if left_out {
+        tracing::warn!("a form with more text than the reader takes was left partly unread");
+    }
     (fields, signatures)
+}
+
+fn field_text(bytes: &[u8]) -> Option<String> {
+    (bytes.len() <= MAX_FIELD_TEXT).then(|| text(bytes))
 }
 
 fn catalog(pdf: &Pdf) -> Option<Dict<'_>> {
@@ -335,11 +369,11 @@ impl<'a> Found<'a> {
 
     fn value(&self) -> String {
         match self.value_object().map(|(_, value)| value) {
-            Some(Object::String(value)) => text(value.as_bytes()),
-            Some(Object::Name(value)) => value.as_str().to_owned(),
+            Some(Object::String(value)) => field_text(value.as_bytes()).unwrap_or_default(),
+            Some(Object::Name(value)) => field_text(value.as_ref()).unwrap_or_default(),
             Some(Object::Array(values)) => values
                 .iter::<PdfString<'_>>()
-                .map(|value| text(value.as_bytes()))
+                .filter_map(|value| field_text(value.as_bytes()))
                 .collect::<Vec<_>>()
                 .join("\n"),
             _ => String::new(),
@@ -350,6 +384,9 @@ impl<'a> Found<'a> {
         let mut states: Vec<String> = Vec::new();
         for (_, widget) in &self.widgets {
             for state in on_states(widget) {
+                if states.len() >= MAX_OPTIONS {
+                    return states;
+                }
                 if !states.contains(&state) {
                     states.push(state);
                 }
@@ -364,13 +401,19 @@ impl<'a> Found<'a> {
         };
         options
             .iter::<Object<'_>>()
+            .take(MAX_OPTIONS)
             .filter_map(|option| match option {
-                Object::String(value) => Some((value.as_bytes().to_vec(), text(value.as_bytes()))),
+                Object::String(value) => {
+                    let shown = field_text(value.as_bytes())?;
+                    Some((value.as_bytes().to_vec(), shown))
+                }
                 Object::Array(pair) => {
                     let mut pair = pair.iter::<PdfString<'_>>();
                     let export = pair.next()?;
                     let shown = pair.next().unwrap_or_else(|| export.clone());
-                    Some((export.as_bytes().to_vec(), text(shown.as_bytes())))
+                    let shown = field_text(shown.as_bytes())?;
+                    (export.as_bytes().len() <= MAX_FIELD_TEXT)
+                        .then(|| (export.as_bytes().to_vec(), shown))
                 }
                 _ => None,
             })
@@ -398,7 +441,7 @@ fn on_states(widget: &Dict<'_>) -> Vec<String> {
     normal
         .keys()
         .filter(|key| key.as_ref() != OFF.as_bytes())
-        .map(|key| key.as_str().to_owned())
+        .filter_map(|key| field_text(key.as_ref()))
         .collect()
 }
 
@@ -429,7 +472,10 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
         }
         let part = dict
             .get::<PdfString<'_>>("T")
-            .map(|name| text(name.as_bytes()));
+            .and_then(|name| field_text(name.as_bytes()));
+        if part.is_none() && dict.contains_key("T") {
+            left_out = true;
+        }
         let name = match (&part, prefix.is_empty()) {
             (Some(part), true) => part.clone(),
             (Some(part), false) => format!("{prefix}.{part}"),
@@ -463,7 +509,7 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
     }
     if left_out {
         tracing::warn!(
-            "a form larger than {MAX_FIELDS} fields or deeper than {MAX_TREE_DEPTH} was left partly unread"
+            "a form larger than {MAX_FIELDS} fields, deeper than {MAX_TREE_DEPTH} or with text of more than {MAX_FIELD_TEXT} bytes was left partly unread"
         );
     }
     found
@@ -1054,12 +1100,6 @@ struct Tail<'a> {
     stream: bool,
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
 fn tail(bytes: &[u8]) -> Option<Tail<'_>> {
     let at = bytes
         .windows(b"startxref".len())
@@ -1071,9 +1111,19 @@ fn tail(bytes: &[u8]) -> Option<Tail<'_>> {
     let mut reader = Reader::new(section);
     reader.skip_white_spaces_and_comments();
     if reader.forward_tag(b"xref").is_some() {
-        let trailer = find(section, b"trailer")? + b"trailer".len();
-        let mut reader = Reader::new(section.get(trailer..)?);
-        reader.skip_white_spaces_and_comments();
+        reader.skip_white_spaces();
+        while let Some(_from) = reader.read_without_context::<u32>() {
+            reader.skip_white_spaces();
+            let count = reader.read_without_context::<u32>()?;
+            reader.skip_white_spaces();
+            let end = (count as usize)
+                .checked_mul(20)
+                .and_then(|length| reader.offset().checked_add(length))?;
+            reader.jump(end);
+        }
+        reader.skip_white_spaces();
+        reader.forward_tag(b"trailer")?;
+        reader.skip_white_spaces();
         let dict = reader.read_without_context::<Dict<'_>>()?;
         return Some(Tail {
             start,
@@ -1466,9 +1516,7 @@ fn fill(
 ) -> Result<(), Refused> {
     let fields = terminal_fields(pdf.xref(), catalog);
     let look = Look {
-        form: catalog
-            .get::<Dict<'_>>("AcroForm")
-            .ok_or(Refused::Damaged)?,
+        form: catalog.get::<Dict<'_>>("AcroForm").unwrap_or_else(Dict::empty),
     };
     for (name, value) in values {
         let found = fields
@@ -1880,7 +1928,7 @@ mod tests {
         );
         let start = bytes.len();
         bytes.extend_from_slice(b"xref\n0 1\n0000000000 65535 f\r\n");
-        bytes.extend_from_slice(b"1 4\n");
+        bytes.extend_from_slice(b"1 3\n");
         for offset in &offsets[..3] {
             bytes.extend_from_slice(format!("{offset:010} 00000 n\r\n").as_bytes());
         }
@@ -1921,5 +1969,43 @@ mod tests {
         };
         let edited = run(&[&lying], &twice, Made::Update).unwrap();
         assert_eq!(words_of(edited.bytes), "twotwo");
+    }
+
+    #[test]
+    fn a_teaser_trailer_in_the_xref_section_does_not_win_the_update() {
+        let mut teaser = pages(&["one", "two"]);
+        let at = teaser
+            .windows(b"trailer".len())
+            .rposition(|window| window == b"trailer")
+            .unwrap();
+        teaser.splice(at..at, *b"%trailer << /Size 999999 /Root 9 0 R >>\n");
+        let turn = Change {
+            pages: Some(vec![Pages::one(0, 1, 1), Pages::one(0, 0, 0)]),
+            fields: Vec::new(),
+        };
+        assert!(
+            matches!(
+                run(&[&teaser], &turn, Made::Update),
+                Err(Refused::Damaged | Refused::Unreadable(0))
+            ),
+            "an unread trailer was still used"
+        );
+    }
+
+    #[test]
+    fn a_form_leaves_out_text_larger_than_the_reader_takes() {
+        let flag = "x".repeat(MAX_FIELD_TEXT + 1);
+        let bytes = file(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> >> >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R] /Resources << >> >>".to_owned(),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [72 700 272 720] /P 3 0 R >>".to_owned(),
+            format!("<< /Type /Annot /Subtype /Widget /FT /Tx /T ({flag}) /Rect [72 650 272 670] /P 3 0 R >>"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_owned(),
+        ]);
+        let pdf = Pdf::new(Arc::new(bytes)).unwrap();
+        let (fields, _) = form(&pdf);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "name");
     }
 }

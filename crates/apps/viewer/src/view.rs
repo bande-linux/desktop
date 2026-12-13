@@ -61,7 +61,7 @@ pub enum Signal {
     Info,
     Search(String),
     Password(String),
-    Confirmed(String),
+    Confirmed { edit: PageEdit, change: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +169,6 @@ pub struct FileView {
     page_edits: Option<Inbox<PagesEdited>>,
     editing_pages: bool,
     earlier_pages: Vec<(PathBuf, Vec<u8>, [u8; 32])>,
-    unconfirmed: Option<PageEdit>,
 }
 
 fn failure_text(failure: &Failure) -> String {
@@ -263,7 +262,6 @@ impl FileView {
             page_edits: None,
             editing_pages: false,
             earlier_pages: Vec::new(),
-            unconfirmed: None,
         };
         view.fill_sidebar();
         view.load_current();
@@ -718,17 +716,18 @@ impl FileView {
         if !signed || !edit.changes_document() {
             return self.start_page_edit(edit);
         }
-        self.unconfirmed = Some(edit);
         let signals = Rc::clone(&self.signals);
+        let confirming = edit.clone();
         let alert = Alert::new(
             &tr!("This document is signed."),
             &tr!(
                 "Its signatures cover it as it is now. After this change, programs that check signatures show that the document was changed after it was signed."
             ),
             move |choice| {
-                signals
-                    .borrow_mut()
-                    .push(Signal::Confirmed(choice.to_owned()))
+                signals.borrow_mut().push(Signal::Confirmed {
+                    edit: confirming.clone(),
+                    change: choice == CHANGE_PAGES,
+                })
             },
         )
         .cancel(&tr!("Cancel"), "cancel")
@@ -737,6 +736,9 @@ impl FileView {
     }
 
     fn start_page_edit(&mut self, edit: PageEdit) {
+        if self.editing_pages {
+            return self.pages_still_changing();
+        }
         let Some(path) = self.path().map(Path::to_path_buf) else {
             return;
         };
@@ -1315,9 +1317,8 @@ impl FileView {
                     Signal::Info => self.requests.push(Request::ShowInfo),
                     Signal::Search(query) => self.search(&query),
                     Signal::Password(secret) => self.unlock(&secret),
-                    Signal::Confirmed(choice) => {
-                        let edit = self.unconfirmed.take();
-                        if let Some(edit) = edit.filter(|_| choice == CHANGE_PAGES) {
+                    Signal::Confirmed { edit, change } => {
+                        if change {
                             self.start_page_edit(edit);
                         }
                     }

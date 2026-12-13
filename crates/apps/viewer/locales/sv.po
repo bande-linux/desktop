@@ -427,6 +427,9 @@ msgstr "Visare ändrar inte krypterade PDF-dokument."
 msgid "The file to insert is locked with a password."
 msgstr "Filen som ska infogas är låst med ett lösenord."
 
+msgid "The file to insert has no pages."
+msgstr "Filen som ska infogas har inga sidor."
+
 msgid "The document is damaged, so its pages cannot be used."
 msgstr "Dokumentet är skadat, så dess sidor kan inte användas."
 

@@ -157,6 +157,9 @@ fn failure_text(failure: EditFailure, new: bool) -> String {
         EditFailure::Refused(Refused::Locked(_)) => {
             tr!("The file to insert is locked with a password.")
         }
+        EditFailure::Refused(Refused::NoPage { source: 1.., .. }) => {
+            tr!("The file to insert has no pages.")
+        }
         EditFailure::Refused(Refused::Damaged) => match new {
             true => tr!("The document is damaged, so its pages cannot be used."),
             false => tr!(

@@ -529,16 +529,16 @@ fn serve_edit() -> ExitCode {
         Err(refused) => (EditReply::Refused(refused), Vec::new()),
     };
     let total: u64 = sources.iter().map(|source| source.len() as u64).sum();
-    let mut written = Vec::new();
-    if protocol::write(&mut written, &reply, &payload).is_err()
-        || total + EDIT_GROWTH < written.len() as u64
+    if total + EDIT_GROWTH < payload.len() as u64 {
+        return ExitCode::FAILURE;
+    }
+    let mut out = io::stdout().lock();
+    if protocol::write(&mut out, &reply, &[]).is_err()
+        || io::Write::write_all(&mut out, &payload).is_err()
     {
         return ExitCode::FAILURE;
     }
-    match io::Write::write_all(&mut io::stdout().lock(), &written) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
-    }
+    ExitCode::SUCCESS
 }
 
 /// Makes `change` to the PDF `sources` in a confined worker; an update appends to the first.

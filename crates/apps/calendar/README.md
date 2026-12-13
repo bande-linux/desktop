@@ -161,7 +161,7 @@ open on that field and says what to type.
 
 | Path | What it is |
 |---|---|
-| `src/ical/` | iCalendar: values and durations, time zones, recurrence, events, free/busy, on the content lines of `bande-content-lines` |
+| `src/ical/` | iCalendar events and free/busy, on the values, time zones, recurrence and alarms of `bande-icalendar`, shared with Tasks |
 | `crates/libs/dav` (`bande-dav`) | HTTP with Basic and Digest, WebDAV XML, discovery, the CalDAV requests and the sync of a collection, shared with Contacts |
 | `src/caldav/` | directory search and free/busy on `bande-dav` |
 | `src/store.rs` | accounts, calendars and the offline cache in `~/.local/share/bande-calendar` |

@@ -67,7 +67,7 @@ letter index as one button per letter.
 | `crates/libs/address-book` | vCard, the offline address books, CardDAV sync and the `Directory` other apps read |
 | `src/view.rs` | the window: sidebar, list, contact, undo, import, merging, account sheets |
 | `src/editor.rs` | the contact editor |
-| `src/setup.rs` | the CardDAV account sheet |
+| `crates/libs/dav-sheet` | the account sheet, shared with Tasks |
 | `src/worker.rs` | the sync thread; passwords through `bande-keyring` |
 | `src/widgets.rs` | the panes, the photo and the letter index |
 | `src/offer.rs` | contacts offered to search |

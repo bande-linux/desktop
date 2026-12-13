@@ -1,6 +1,6 @@
 [package]
 name = "bande-dav"
-description = "CalDAV and CardDAV client with offline sync, shared by Calendar and Contacts"
+description = "CalDAV and CardDAV client with offline sync, shared by Calendar, Contacts and Tasks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

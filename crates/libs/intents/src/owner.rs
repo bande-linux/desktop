@@ -109,10 +109,10 @@ impl Owner {
     }
 
     /// Serves the intents on `connection`, which then takes the bus name or is the app that has
-    /// it. Receipts are in `$XDG_STATE_HOME/bande/intents`.
+    /// it. Receipts are in `$XDG_STATE_HOME/bande/intents/<bus name>`.
     pub fn serve(self, connection: &Connection) -> zbus::Result<Serving> {
         let folder = bande_xdg::state_home()
-            .map(|state| state.join("bande/intents"))
+            .map(|state| state.join("bande/intents").join(self.bus))
             .ok_or_else(|| zbus::Error::Failure("neither XDG_STATE_HOME nor HOME is set".into()))?;
         for connect in &self.connect {
             connect(connection);

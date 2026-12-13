@@ -20,10 +20,18 @@ use crate::groups::{
     address_text, book_groups, categories, duplicates, group_cards, groups_of, href_of, set_groups,
 };
 use crate::intents::Held;
-use crate::setup::{Done, Setup};
 use crate::widgets::{Avatar, LetterIndex, Panes, TOOLBAR_HEIGHT};
 use crate::worker::Job;
+use bande_dav::{FoundAddressBooks, Service};
+use bande_dav_sheet::{Asker, Setup};
 
+/// Contacts, which speaks CardDAV, to the account sheet.
+pub const ASKER: Asker = Asker {
+    app: || tr!("Contacts"),
+    service: Service::CardDav,
+};
+/// What the account sheet ends with in Contacts.
+pub type Done = bande_dav_sheet::Done<FoundAddressBooks>;
 const AVATAR_SIZE: f32 = 72.0;
 const SPACING: f32 = 16.0;
 const PADDING: f32 = 24.0;
@@ -1583,7 +1591,11 @@ impl ContactsView {
 
     /// Opens the account sheet.
     pub fn add_account(&mut self) {
-        let mut setup = Setup::add(self.calendar_installed);
+        let also = match self.calendar_installed {
+            true => vec![tr!("Also use this account for Calendar")],
+            false => Vec::new(),
+        };
+        let mut setup = Setup::add(ASKER, also);
         setup.present(&mut self.ui, None);
         self.setup = Some(setup);
     }
@@ -1598,8 +1610,8 @@ impl ContactsView {
             return;
         };
         let mut setup = match password_only {
-            true => Setup::password(account, &name, &user, &server),
-            false => Setup::edit(account, &name, &user, &server),
+            true => Setup::password(ASKER, account, &name, &user, &server),
+            false => Setup::edit(ASKER, account, &name, &user, &server),
         };
         setup.present(&mut self.ui, None);
         self.setup = Some(setup);
@@ -1624,7 +1636,7 @@ impl ContactsView {
     pub fn setup_signed(
         &mut self,
         setup: u64,
-        result: Result<bande_dav::FoundAddressBooks, bande_dav::Error>,
+        result: Result<FoundAddressBooks, bande_dav::Error>,
     ) -> Option<Done> {
         let sheet = self.setup.as_mut().filter(|sheet| sheet.id() == setup)?;
         let done = sheet.signed(&mut self.ui, result);
@@ -1699,8 +1711,8 @@ impl ContactsView {
     pub fn take_done(&mut self) -> Option<Done> {
         let setup = self.setup.as_mut()?;
         let (job, done, finished) = setup.update(&mut self.ui);
-        if let Some(job) = job {
-            self.requests.push(Request::Run(job));
+        if let Some(lookup) = job {
+            self.requests.push(Request::Run(Job::Look(lookup)));
         }
         if finished {
             self.setup = None;

@@ -11,11 +11,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rustix::process::{Pid, Signal, kill_process};
 use zbus::blocking::Connection;
 
-use crate::client::{Status, phase, problem, setup_error};
+use crate::client::{HOUR, Status, phase, problem, setup_error};
 use crate::disk::{self, BROWSE_DIR, Space};
 use crate::erase::erase;
 use crate::restic::{Exit, Finished, Repository, Snapshot, StopReason, Stopper, damaged_packs};
-use crate::service::{DAY, HOUR, emit_status};
+use crate::service::{DAY, emit_status};
 use crate::source::{self, SnapshotView};
 use crate::store::{self, Destination, SecretFile, State};
 
@@ -32,6 +32,8 @@ const MIB: u64 = 1024 * 1024;
 const SPACE_ATTEMPTS: u32 = 16;
 const TIME_TEMPLATE: &str = "2006-01-02T15:04:05";
 
+pub type Reading = Box<dyn FnOnce(io::Result<(Repository, String)>) + Send>;
+
 pub enum Command {
     Wake,
     BackUpNow,
@@ -47,7 +49,9 @@ pub enum Command {
         password: String,
     },
     SetExcluded(Vec<String>),
-    Release(Sender<()>),
+    Stop(Sender<()>),
+    Read(Reading),
+    ReadFinished,
     StopUsing,
     OpenBrowser(String),
     CloseBrowser(String),
@@ -77,7 +81,7 @@ pub struct Shared {
     state: Mutex<State>,
     live: Mutex<Live>,
     pub stopper: Stopper,
-    browsers: AtomicUsize,
+    readers: AtomicUsize,
     stay_on_battery: AtomicBool,
     bus: Mutex<Option<Connection>>,
 }
@@ -92,7 +96,7 @@ impl Shared {
             state: Mutex::new(store::load()),
             live: Mutex::new(Live::default()),
             stopper: Stopper::default(),
-            browsers: AtomicUsize::new(0),
+            readers: AtomicUsize::new(0),
             stay_on_battery: AtomicBool::new(false),
             bus: Mutex::new(None),
         })
@@ -201,10 +205,12 @@ pub struct Worker {
     shared: Arc<Shared>,
     commands: Sender<Command>,
     busy: bool,
+    backing_up: bool,
     pending: Option<Command>,
     run_again: bool,
     browser: Option<Browser>,
-    releases: Vec<Sender<()>>,
+    reading: usize,
+    stops: Vec<Sender<()>>,
 }
 
 impl Worker {
@@ -213,17 +219,19 @@ impl Worker {
             shared,
             commands,
             busy: false,
+            backing_up: false,
             pending: None,
             run_again: false,
             browser: None,
-            releases: Vec::new(),
+            reading: 0,
+            stops: Vec::new(),
         }
     }
 
     pub fn run(mut self, commands: &Receiver<Command>) {
         self.reconcile(false);
         loop {
-            let waited = if self.busy || self.browser.is_some() {
+            let waited = if self.busy || self.browser.is_some() || self.reading > 0 {
                 commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
                 commands.recv_timeout(IDLE_EXIT)
@@ -259,16 +267,22 @@ impl Worker {
             Command::SetExcluded(folders) => {
                 self.shared.change(|state| state.excluded = folders);
             }
-            Command::Release(done) => self.release(done),
+            Command::Stop(done) => self.stop(done),
+            Command::Read(reading) => self.read(reading),
+            Command::ReadFinished => {
+                self.reading -= 1;
+                self.shared.readers.fetch_sub(1, Ordering::SeqCst);
+                self.unmount_when_unused();
+                self.start_pending();
+            }
             choose @ (Command::Choose { .. }
             | Command::EraseAndChoose { .. }
             | Command::StopUsing) => {
                 if self.busy {
                     self.shared.stopper.stop(StopReason::Reconfigured);
-                    self.pending = Some(choose);
-                } else {
-                    self.start_reconfiguring(choose);
                 }
+                self.pending = Some(choose);
+                self.start_pending();
             }
             Command::OpenBrowser(client) => self.open_browser(client),
             Command::CloseBrowser(client) | Command::ClientGone(client) => {
@@ -281,12 +295,11 @@ impl Worker {
             Command::BrowserExited => self.browser_exited(),
             Command::JobFinished => {
                 self.busy = false;
-                if self.browser.is_none() {
-                    disk::unmount();
-                    self.answer_releases();
-                }
-                if let Some(pending) = self.pending.take() {
-                    self.start_reconfiguring(pending);
+                self.backing_up = false;
+                answer(&mut self.stops);
+                self.unmount_when_unused();
+                if self.pending.is_some() {
+                    self.start_pending();
                 } else if std::mem::take(&mut self.run_again) {
                     self.reconcile(true);
                 }
@@ -294,23 +307,61 @@ impl Worker {
         }
     }
 
-    fn release(&mut self, done: Sender<()>) {
+    fn stop(&mut self, done: Sender<()>) {
         self.run_again = false;
-        self.releases.push(done);
-        if self.busy {
-            self.shared.stopper.stop(StopReason::Released);
-        }
-        self.end_browser();
-        if !self.busy && self.browser.is_none() {
-            disk::unmount();
-            self.answer_releases();
+        if self.backing_up {
+            self.stops.push(done);
+            self.shared.stopper.stop(StopReason::Stopped);
+        } else {
+            let _ = done.send(());
         }
     }
 
-    fn answer_releases(&mut self) {
-        for done in self.releases.drain(..) {
-            let _ = done.send(());
+    fn unmount_when_unused(&mut self) {
+        if !self.busy && self.browser.is_none() && self.reading == 0 {
+            disk::unmount();
         }
+    }
+
+    fn start_pending(&mut self) {
+        if !self.busy
+            && self.reading == 0
+            && let Some(pending) = self.pending.take()
+        {
+            self.start_reconfiguring(pending);
+        }
+    }
+
+    fn read(&mut self, reading: Reading) {
+        if self.pending.is_some() || (self.busy && !self.backing_up) {
+            reading(Err(io::Error::other("the backup is being set up")));
+            return;
+        }
+        let Some(destination) = self.shared.state().destination else {
+            reading(Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "there is no backup",
+            )));
+            return;
+        };
+        self.reading += 1;
+        self.shared.readers.fetch_add(1, Ordering::SeqCst);
+        let commands = self.commands.clone();
+        thread::spawn(move || {
+            let opened = match destination.is_present() {
+                true => destination.mount().and_then(|mount_point| {
+                    Ok((repository_on(&destination, &mount_point)?, host()?))
+                }),
+                false => Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "the backup location is away",
+                )),
+            };
+            reading(opened);
+            if commands.send(Command::ReadFinished).is_err() {
+                tracing::debug!("the backup service stopped before a reading ended");
+            }
+        });
     }
 
     fn run_now(&mut self) {
@@ -335,10 +386,11 @@ impl Worker {
     }
 
     fn reconcile(&mut self, forced: bool) {
-        if self.busy {
+        if self.busy || self.pending.is_some() {
             return;
         }
         let browsing = self.browser.is_some();
+        self.backing_up = true;
         self.spawn_job(move |shared| back_up(shared, forced, browsing));
     }
 
@@ -399,7 +451,7 @@ impl Worker {
                 return;
             }
         };
-        self.shared.browsers.fetch_add(1, Ordering::SeqCst);
+        self.shared.readers.fetch_add(1, Ordering::SeqCst);
         self.browser = Some(Browser {
             child,
             clients: vec![client],
@@ -436,7 +488,7 @@ impl Worker {
             if let Err(error) = browser.child.wait() {
                 tracing::warn!("cannot collect the backup browser: {error}");
             }
-            self.shared.browsers.fetch_sub(1, Ordering::SeqCst);
+            self.shared.readers.fetch_sub(1, Ordering::SeqCst);
         }
         if let Err(error) = Process::new("umount")
             .args(["-l", BROWSE_DIR])
@@ -447,10 +499,13 @@ impl Worker {
         }
         locked(&self.shared.live).browse_root.clear();
         self.shared.publish();
-        if !self.busy {
-            disk::unmount();
-            self.answer_releases();
-        }
+        self.unmount_when_unused();
+    }
+}
+
+fn answer(waiting: &mut Vec<Sender<()>>) {
+    for done in waiting.drain(..) {
+        let _ = done.send(());
     }
 }
 
@@ -731,6 +786,7 @@ fn back_up(shared: &Shared, forced: bool, browsing: bool) {
         shared.set_phase(phase::IDLE);
         return;
     }
+    shared.set_phase(phase::CONNECTING);
     let mount_point = match destination.mount() {
         Ok(mount_point) => mount_point,
         Err(error) => {
@@ -782,7 +838,7 @@ impl Run<'_> {
     }
 
     fn exclusive_allowed(&self) -> bool {
-        self.shared.browsers.load(Ordering::SeqCst) == 0
+        self.shared.readers.load(Ordering::SeqCst) == 0
     }
 
     fn go(&mut self) {
@@ -812,7 +868,7 @@ impl Run<'_> {
     }
 
     fn clear_locks(&self) {
-        let args: &[&str] = if self.browsing {
+        let args: &[&str] = if self.browsing || !self.exclusive_allowed() {
             &["unlock"]
         } else {
             &["unlock", "--remove-all"]
@@ -845,6 +901,7 @@ impl Run<'_> {
                         return self.report_full();
                     }
                 }
+                Attempt::Busy => return Saved::No,
                 Attempt::CannotOpen => {
                     self.shared.set_phase(phase::IDLE);
                     self.shared
@@ -878,12 +935,15 @@ impl Run<'_> {
     fn note_stop(&self, reason: StopReason) {
         match reason {
             StopReason::Paused => self.shared.set_phase(phase::PAUSED),
-            StopReason::DiskGone | StopReason::Released => {
+            StopReason::DiskGone => {
                 self.shared.set_phase(phase::DISK_AWAY);
                 note_overdue(self.shared, &self.shared.state());
             }
             StopReason::OnBattery => self.shared.set_phase(phase::WAITING_FOR_POWER),
-            StopReason::NoSpace | StopReason::Reconfigured => self.shared.set_phase(phase::IDLE),
+            StopReason::NoSpace | StopReason::Reconfigured | StopReason::Stopped => {
+                self.shared.set_phase(phase::IDLE);
+            }
+            StopReason::ReadingAbandoned => self.shared.set_phase(phase::IDLE),
         }
     }
 
@@ -958,6 +1018,11 @@ impl Run<'_> {
         }
         match finished.exit {
             Exit::NoRepository | Exit::WrongPassword => Attempt::CannotOpen,
+            Exit::Locked => {
+                tracing::warn!("a reading holds the backups; the run is tried again later");
+                self.shared.set_phase(phase::IDLE);
+                Attempt::Busy
+            }
             _ if finished.output.contains("no space left on device") => Attempt::OutOfRoom,
             _ => {
                 tracing::error!("restic backup failed: {}", finished.output);
@@ -966,16 +1031,8 @@ impl Run<'_> {
         }
     }
 
-    fn snapshots(&self) -> Vec<Snapshot> {
-        let Ok(id) = host() else {
-            return Vec::new();
-        };
-        self.repository
-            .snapshots(self.stopper(), &id)
-            .unwrap_or_else(|error| {
-                tracing::warn!("cannot list the backups: {error}");
-                Vec::new()
-            })
+    fn snapshots(&self) -> io::Result<Vec<Snapshot>> {
+        self.repository.snapshots(self.stopper(), &host()?)
     }
 
     fn make_room(&self) -> bool {
@@ -983,7 +1040,10 @@ impl Run<'_> {
             return false;
         }
         self.shared.set_phase(phase::TIDYING);
-        let snapshots = self.snapshots();
+        let snapshots = self.snapshots().unwrap_or_else(|error| {
+            tracing::warn!("cannot list the backups: {error}");
+            Vec::new()
+        });
         let removable = snapshots.len().saturating_sub(1);
         if removable > 0 {
             let oldest = removable.div_ceil(4);
@@ -1146,7 +1206,13 @@ impl Run<'_> {
     }
 
     fn count_versions(&self) {
-        let snapshots = self.snapshots();
+        let snapshots = match self.snapshots() {
+            Ok(snapshots) => snapshots,
+            Err(error) => {
+                tracing::warn!("cannot count the backups: {error}");
+                return;
+            }
+        };
         let oldest = snapshots.first().map_or(0, Snapshot::seconds);
         let count = u32::try_from(snapshots.len()).unwrap_or(u32::MAX);
         self.shared.change(|state| {
@@ -1160,6 +1226,7 @@ enum Attempt {
     Saved,
     Stopped(StopReason),
     OutOfRoom,
+    Busy,
     CannotOpen,
     Failed,
 }

@@ -1081,8 +1081,11 @@ open it: a random one in `/var/lib/bande-backup/key` that runs the backups, and 
 password, for restoring when the machine is gone. The disk is mounted under `/run/bande-backup`
 only during work; NFS mounts as version 4, or version 3 with `nolock`, so neither needs this
 computer's `rpcbind`, which stays as `nfs-common` sets it up. Files browses `restic mount` read-only under `/run/bande-backup-browse`, with
-the old owner and mode enforced by the kernel, and restores by copying as the person, so nothing
-privileged runs on their behalf.
+the old owner and mode enforced by the kernel, and restores by copying as the person. Without
+mounting, `Versions` lists the backups of files the caller owned then (`restic find` of plain
+absolute paths), and `Restore` writes one of them into a pipe the caller passed (`restic dump`),
+so the caller writes the file itself. Both take restic's shared lock, so neither reads beside a
+prune. `Stop` ends a run and keeps the disk as the place backups go.
 
 ## Updates
 

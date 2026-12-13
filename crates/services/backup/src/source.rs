@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 
 const SNAPSHOT_NAME: &str = ".bande-backup-snapshot";
 const VIEW: &str = "/run/bande-backup/view";
+const BACKUP_LOCK_WAIT: &str = "120s";
 const BACKED_UP_FILESYSTEMS: [&str; 5] = ["ext4", "ext3", "btrfs", "xfs", "f2fs"];
 const NEVER_UNDER: [&str; 6] = ["/run", "/media", "/mnt", "/tmp", "/proc", "/sys"];
 pub const EXCLUDED: [&str; 19] = [
@@ -67,7 +68,7 @@ pub fn sources() -> Vec<PathBuf> {
     }
 }
 
-fn literal_pattern(path: &str) -> String {
+pub(crate) fn literal_pattern(path: &str) -> String {
     let mut pattern = String::with_capacity(path.len());
     for character in path.chars() {
         if matches!(character, '*' | '?' | '[' | '\\') {
@@ -84,6 +85,8 @@ pub fn backup_args(host: &str, sources: &[PathBuf], excluded: &[String]) -> Vec<
         "--json".to_owned(),
         "--one-file-system".to_owned(),
         "--exclude-caches".to_owned(),
+        "--retry-lock".to_owned(),
+        BACKUP_LOCK_WAIT.to_owned(),
         "--host".to_owned(),
         host.to_owned(),
     ];

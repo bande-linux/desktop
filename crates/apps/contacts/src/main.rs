@@ -14,15 +14,15 @@ use bande_app_menu::{Entry, edit_submenu};
 use bande_contacts::intents::{self, CONTACT, Held, Names, Work, owner};
 use bande_contacts::offer::CONTACT_ARGUMENT;
 use bande_contacts::service::{KEEPER, start_worker};
-use bande_contacts::setup::{Done, problem};
 use bande_contacts::view::{
-    ADD_ACCOUNT, ContactsView, DELETE_CONTACT, EDIT_CONTACT, EXPORT, FIND, IMPORT, MERGE,
-    NEW_CONTACT, REDO, REFRESH, Request, UNDO,
+    ADD_ACCOUNT, ASKER, ContactsView, DELETE_CONTACT, Done, EDIT_CONTACT, EXPORT, FIND, IMPORT,
+    MERGE, NEW_CONTACT, REDO, REFRESH, Request, UNDO,
 };
 use bande_contacts::widgets::{SIDEBAR_WIDTH, TOOLBAR_HEIGHT};
 use bande_contacts::worker::{Job, Reply, Worker};
 use bande_dav::offer::{Answer, Offer};
 use bande_dav::{Applied, Credentials, Error, FoundAddressBooks, Lock, new_uid};
+use bande_dav_sheet::problem;
 use bande_inbox::Inbox;
 use bande_intents::{Owner, Refusal, reference_token};
 use bande_l10n::{tr, trn};
@@ -364,10 +364,10 @@ impl Contacts {
                 server,
                 credentials,
                 found,
-                also_calendar,
+                also,
             } => {
                 let id = new_uid();
-                if also_calendar {
+                if also.first() == Some(&true) {
                     self.worker.send(Job::Offer {
                         offer: Offer {
                             id: id.clone(),
@@ -464,7 +464,7 @@ impl Contacts {
                     if error == Error::Unauthorized {
                         view.ask_password(&account);
                     }
-                    view.status.failed.push((account, problem(&error)));
+                    view.status.failed.push((account, problem(ASKER, &error)));
                     view.refresh();
                 }
             }
@@ -521,7 +521,7 @@ impl Contacts {
                                 "{address} could not be used for Contacts",
                                 address = offer.address
                             ),
-                            &problem(&error),
+                            &problem(ASKER, &error),
                         );
                     }
                 }

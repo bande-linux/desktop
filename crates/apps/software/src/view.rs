@@ -8,7 +8,7 @@ use std::sync::mpsc::Sender;
 use bande_l10n::{text, tr, trn};
 
 use crate::catalog::{self, Block, Bundle, Category, Component, Icon, search};
-use crate::media::{self, Loaded, Media, Request, ShotError};
+use crate::media::{self, Catalogue, Loaded, Media, Request, ShotError};
 use crate::online;
 use crate::widgets::{AppRow, Grid, Picture};
 use crate::worker::{self, Facts, Failure, Job, Message, Problem, Query};
@@ -80,13 +80,14 @@ enum Intent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Task {
+pub(crate) enum Task {
     Install,
     Remove,
+    Update,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     Debian,
     Flatpak(String),
 }
@@ -137,7 +138,7 @@ fn place_name(place: Place) -> String {
     }
 }
 
-fn permission_text(permission: Permission) -> String {
+pub(crate) fn permission_text(permission: Permission) -> String {
     match permission {
         Permission::Network => tr!("Uses the network"),
         Permission::AllFiles => tr!("Can read and change all your files and the system’s"),
@@ -158,7 +159,7 @@ fn permission_text(permission: Permission) -> String {
     }
 }
 
-fn origin_name(origin: &str) -> String {
+pub(crate) fn origin_name(origin: &str) -> String {
     let mut parts = origin.splitn(3, '-');
     match (parts.next(), parts.next(), parts.next()) {
         (Some("debian"), Some(suite), Some(component)) => tr!(
@@ -196,21 +197,21 @@ fn in_background(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-fn deb(app: &Component) -> Option<&str> {
+pub(crate) fn deb(app: &Component) -> Option<&str> {
     app.bundles.iter().find_map(|bundle| match bundle {
         Bundle::Deb(package) => Some(package.as_str()),
         Bundle::Flatpak { .. } => None,
     })
 }
 
-fn flatpak_reference<'a>(app: &'a Component, wanted: &str) -> Option<&'a str> {
+pub(crate) fn flatpak_reference<'a>(app: &'a Component, wanted: &str) -> Option<&'a str> {
     app.bundles.iter().find_map(|bundle| match bundle {
         Bundle::Flatpak { remote, reference } if remote == wanted => Some(reference.as_str()),
         _ => None,
     })
 }
 
-fn sources(app: &Component) -> Vec<Source> {
+pub(crate) fn sources(app: &Component) -> Vec<Source> {
     let mut found: Vec<Source> = deb(app).map(|_| Source::Debian).into_iter().collect();
     for bundle in &app.bundles {
         if let Bundle::Flatpak { remote, .. } = bundle {
@@ -223,7 +224,7 @@ fn sources(app: &Component) -> Vec<Source> {
     found
 }
 
-fn source_name(source: &Source) -> String {
+pub(crate) fn source_name(source: &Source) -> String {
     match source {
         Source::Debian => tr!("Debian"),
         Source::Flatpak(remote) => {
@@ -239,6 +240,7 @@ fn status_text(task: Task, progress: &Progress) -> String {
         (Status::Downloading, _) => text!("Downloading…"),
         (Status::Removing, _) | (_, Task::Remove) => text!("Removing…"),
         (Status::Installing | Status::Working, Task::Install) => text!("Installing…"),
+        (Status::Installing | Status::Working, Task::Update) => text!("Updating…"),
     };
     match progress.percent {
         Some(percent) if progress.status != Status::Authorizing => {
@@ -248,7 +250,7 @@ fn status_text(task: Task, progress: &Progress) -> String {
     }
 }
 
-fn problem_text(problem: Problem, task: Task, name: &str) -> String {
+pub(crate) fn problem_text(problem: Problem, task: Task, name: &str) -> String {
     let id = match (problem, task) {
         (Problem::NoNetwork, _) => {
             text!("Couldn’t download {name}. Check your internet connection and try again.")
@@ -278,11 +280,12 @@ fn problem_text(problem: Problem, task: Task, name: &str) -> String {
         (Problem::NeedsX11, _) => text!("This app needs X11, which Bande doesn’t run."),
         (Problem::Other, Task::Install) => text!("Couldn’t install {name}."),
         (Problem::Other, Task::Remove) => text!("Couldn’t remove {name}."),
+        (Problem::Other, Task::Update) => text!("Couldn’t update {name}."),
     };
     id.tr_args(&[("name", &name.to_owned() as &dyn std::fmt::Display)])
 }
 
-fn block_text(block: &Block) -> String {
+pub(crate) fn block_text(block: &Block) -> String {
     match block {
         Block::Paragraph(text) => text.clone(),
         Block::List(items) => items
@@ -357,6 +360,7 @@ pub struct Software {
     places: WidgetId,
     finished: Vec<Finished>,
     settings_app: bool,
+    wanted: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -436,6 +440,7 @@ impl Software {
             places: places_id,
             finished: Vec::new(),
             settings_app: false,
+            wanted: None,
         };
         software.ask(Query::Updates);
         software.rebuild();
@@ -476,17 +481,39 @@ impl Software {
     pub fn pump(&mut self) -> bool {
         let messages = self.inbox.drain();
         let intents: Vec<Intent> = self.intents.borrow_mut().drain(..).collect();
-        if messages.is_empty() && intents.is_empty() {
-            return false;
+        let mut shown = !messages.is_empty() || !intents.is_empty();
+        if shown {
+            for intent in intents {
+                self.act(intent);
+            }
+            for message in messages {
+                self.receive(message);
+            }
         }
-        for intent in intents {
-            self.act(intent);
+        let wanted = self.wanted.clone();
+        if let Some(wanted) = wanted
+            && let Some(index) = self.apps.iter().position(|app| app.key() == wanted)
+        {
+            self.wanted = None;
+            self.act(Intent::Show(Page::App(index)));
+            shown = true;
         }
-        for message in messages {
-            self.receive(message);
+        if shown {
+            self.rebuild();
         }
-        self.rebuild();
-        true
+        shown
+    }
+
+    /// Shows the page of the package's app once the catalogue has it, or as soon as it does.
+    pub fn show_app(&mut self, key: &str) -> bool {
+        match self.apps.iter().position(|app| app.key() == key) {
+            Some(index) => self
+                .intents
+                .borrow_mut()
+                .push(Intent::Show(Page::App(index))),
+            None => self.wanted = Some(key.to_owned()),
+        }
+        self.pump()
     }
 
     pub fn set_settings_installed(&mut self, installed: bool) {
@@ -707,11 +734,11 @@ impl Software {
 
     fn receive(&mut self, message: Message) {
         match message {
-            Message::Loaded(Loaded::Catalogue {
+            Message::Loaded(Loaded::Catalogue(Catalogue {
                 apps,
                 installed,
                 flatpaks,
-            }) => {
+            })) => {
                 let apps: Vec<Component> = apps.into_iter().filter(|app| !app.needs_x11).collect();
                 let shown: Vec<Option<usize>> = self
                     .pages
@@ -904,6 +931,11 @@ impl Software {
             },
             (Source::Flatpak(_), Task::Remove) => Progress {
                 status: Status::Removing,
+                ..Progress::default()
+            },
+            (Source::Flatpak(_), Task::Update) => Progress {
+                status: Status::Downloading,
+                allow_cancel: true,
                 ..Progress::default()
             },
         };
@@ -1111,7 +1143,7 @@ impl Software {
     }
 
     fn results(&mut self) -> Widgets {
-        let mut found = search(&self.apps, &self.query);
+        let mut found = search(&self.apps, &self.query, true);
         self.debian_first(&mut found);
         let query = self.query.trim().to_owned();
         if found.is_empty() {
@@ -1207,6 +1239,7 @@ impl Software {
                 Label::new(&(match task {
                         Task::Install => text!("Enter an administrator’s password in the dialog to install {name}, or cancel it to stop."),
                         Task::Remove => text!("Enter an administrator’s password in the dialog to remove {name}, or cancel it to stop."),
+                        Task::Update => text!("Enter an administrator’s password in the dialog to update {name}, or cancel it to stop."),
                     }).tr_args(&[("name", &app.name.clone() as &dyn std::fmt::Display)]))
                 .secondary(),
             ));

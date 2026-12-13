@@ -2,6 +2,7 @@ pub mod flatpak;
 pub mod offline;
 pub mod schedule;
 mod transaction;
+pub mod update;
 pub mod x11;
 
 use std::collections::HashMap;
@@ -587,6 +588,18 @@ impl Client {
                 &(mode.flags(), ids, true, false),
                 progress,
             )?
+            .applied())
+    }
+
+    /// Removes the packages in `ids`, with everything that nothing needed but them.
+    pub fn remove_with_unneeded(
+        &self,
+        ids: &[String],
+        mode: Mode,
+        progress: &dyn Fn(Progress),
+    ) -> Result<Applied, Error> {
+        Ok(self
+            .run("RemovePackages", &(mode.flags(), ids, true, true), progress)?
             .applied())
     }
 }

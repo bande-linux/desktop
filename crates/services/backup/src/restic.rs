@@ -49,7 +49,8 @@ pub enum StopReason {
     NoSpace,
     OnBattery,
     Reconfigured,
-    Released,
+    Stopped,
+    ReadingAbandoned,
 }
 
 #[derive(Debug, Default)]
@@ -138,13 +139,16 @@ pub struct Snapshot {
     pub time: String,
 }
 
+pub fn seconds(time: &str) -> u64 {
+    time.parse::<jiff::Timestamp>()
+        .ok()
+        .and_then(|stamp| u64::try_from(stamp.as_second()).ok())
+        .unwrap_or(0)
+}
+
 impl Snapshot {
     pub fn seconds(&self) -> u64 {
-        self.time
-            .parse::<jiff::Timestamp>()
-            .ok()
-            .and_then(|stamp| u64::try_from(stamp.as_second()).ok())
-            .unwrap_or(0)
+        seconds(&self.time)
     }
 }
 
@@ -272,6 +276,31 @@ impl Repository {
             exit: Exit::of(status),
             output,
         })
+    }
+
+    pub fn output<S: AsRef<std::ffi::OsStr>>(
+        &self,
+        stopper: &Stopper,
+        args: &[S],
+        into: Stdio,
+    ) -> io::Result<Vec<u8>> {
+        let child = self
+            .process()
+            .args(args)
+            .stdout(into)
+            .stderr(Stdio::piped())
+            .spawn()?;
+        stopper.set_pid(Some(child.id()));
+        let output = child.wait_with_output();
+        stopper.set_pid(None);
+        let output = output?;
+        match Exit::of(output.status) {
+            Exit::Done => Ok(output.stdout),
+            exit => Err(io::Error::other(format!(
+                "restic {exit:?}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))),
+        }
     }
 
     pub fn follow_progress(

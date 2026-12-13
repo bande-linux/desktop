@@ -2,8 +2,8 @@ use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Span, ToSpan};
 
-use super::tz::Zones;
-use super::value::Moment;
+use crate::tz::Zones;
+use crate::value::Moment;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Frequency {

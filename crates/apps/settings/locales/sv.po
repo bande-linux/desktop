@@ -364,6 +364,9 @@ msgstr "Cirka {minutes} min kvar"
 msgid "Pause"
 msgstr "Pausa"
 
+msgid "Connecting to {disk}…"
+msgstr "Ansluter till {disk}…"
+
 msgid "Removing old versions"
 msgstr "Tar bort gamla versioner"
 

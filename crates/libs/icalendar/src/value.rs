@@ -2,8 +2,8 @@ use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp, Zoned};
 
-use super::tz::Zones;
-use bande_content_lines::Property;
+use crate::tz::Zones;
+use bande_content_lines::{Component, Property, split_list};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Moment {
@@ -351,4 +351,24 @@ impl Duration {
         }
         text
     }
+}
+
+/// The moments of every `name` property, such as `EXDATE` or `RDATE`.
+pub fn moments(component: &Component, name: &str, zones: &Zones) -> Vec<Moment> {
+    component
+        .all(name)
+        .flat_map(|property| {
+            split_list(&property.value)
+                .into_iter()
+                .filter_map(|value| {
+                    Moment::parse_text(
+                        value,
+                        property.param("TZID"),
+                        property.param("VALUE"),
+                        zones,
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }

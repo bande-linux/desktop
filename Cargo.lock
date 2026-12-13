@@ -779,6 +779,7 @@ dependencies = [
  "bande-dav",
  "bande-design",
  "bande-discovery",
+ "bande-icalendar",
  "bande-inbox",
  "bande-intents",
  "bande-keyring",
@@ -939,6 +940,7 @@ dependencies = [
  "bande-content-lines",
  "bande-datetime",
  "bande-dav",
+ "bande-dav-sheet",
  "bande-discovery",
  "bande-fs",
  "bande-inbox",
@@ -957,7 +959,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "zbus",
- "zeroize",
 ]
 
 [[package]]
@@ -1033,6 +1034,17 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tracing",
+]
+
+[[package]]
+name = "bande-dav-sheet"
+version = "0.2.0"
+dependencies = [
+ "bande-dav",
+ "bande-discovery",
+ "bande-l10n",
+ "bande-toolkit",
+ "zeroize",
 ]
 
 [[package]]
@@ -1288,6 +1300,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-icalendar"
+version = "0.2.0"
+dependencies = [
+ "bande-content-lines",
+ "jiff",
+]
+
+[[package]]
 name = "bande-inbox"
 version = "0.2.0"
 dependencies = [
@@ -1369,6 +1389,8 @@ dependencies = [
  "bande-intents",
  "bande-l10n",
  "jiff",
+ "rustix 1.1.6",
+ "tracing",
  "zbus",
 ]
 
@@ -2389,14 +2411,18 @@ dependencies = [
  "bande-app",
  "bande-app-menu",
  "bande-datetime",
+ "bande-dav",
  "bande-fs",
  "bande-https",
  "bande-inbox",
+ "bande-intents",
  "bande-l10n",
  "bande-network",
  "bande-notify",
  "bande-packages",
  "bande-search",
+ "bande-test-bus",
+ "bande-test-intents",
  "bande-toolkit",
  "bande-xdg",
  "flate2",
@@ -2407,6 +2433,7 @@ dependencies = [
  "serde",
  "serde_norway",
  "sha2 0.11.1",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2472,6 +2499,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bande-sync"
+version = "0.2.0"
+dependencies = [
+ "bande-datetime",
+ "bande-fs",
+ "bande-l10n",
+ "data-encoding",
+ "jiff",
+ "libc",
+ "rusqlite",
+ "rustix 1.1.6",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "bande-system-intents"
 version = "0.2.0"
 dependencies = [
@@ -2488,6 +2532,8 @@ dependencies = [
  "bande-printers",
  "bande-test-bus",
  "bande-test-intents",
+ "rustix 1.1.6",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2498,6 +2544,39 @@ version = "0.2.0"
 dependencies = [
  "bande-config",
  "bande-inbox",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "bande-tasks"
+version = "0.2.0"
+dependencies = [
+ "accesskit",
+ "bande-app",
+ "bande-app-menu",
+ "bande-cli",
+ "bande-content-lines",
+ "bande-datetime",
+ "bande-dav",
+ "bande-dav-sheet",
+ "bande-discovery",
+ "bande-icalendar",
+ "bande-inbox",
+ "bande-intents",
+ "bande-keyring",
+ "bande-l10n",
+ "bande-network",
+ "bande-notify",
+ "bande-rich-text",
+ "bande-test-bus",
+ "bande-test-intents",
+ "bande-toolkit",
+ "bande-xdg",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tracing",
  "zbus",
 ]
@@ -2714,18 +2793,26 @@ dependencies = [
  "accesskit",
  "bande-app",
  "bande-app-menu",
+ "bande-cli",
  "bande-content",
+ "bande-files-intents",
  "bande-fs",
  "bande-inbox",
+ "bande-intents",
  "bande-l10n",
+ "bande-test-bus",
  "bande-thumbnails",
  "bande-toolkit",
  "bande-volumes",
  "bande-xdg",
+ "base64 0.22.1",
  "image",
+ "rustix 1.1.6",
  "serde",
+ "sha2 0.11.1",
  "tempfile",
  "tracing",
+ "zbus",
 ]
 
 [[package]]

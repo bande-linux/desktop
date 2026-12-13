@@ -1170,6 +1170,23 @@ Description: contacts for the Bande desktop
  import and export and merging of duplicates. Mail and Calendar complete
  addresses from it.
 
+Package: bande-tasks
+Architecture: any
+Built-Using: ${cargo:Built-Using}
+Static-Built-Using: ${cargo:Static-Built-Using}
+Section: utils
+Depends: ${shlibs:Depends},
+ fonts-inter,
+ fonts-manrope,
+ fonts-jetbrains-mono,
+ ${misc:Depends}
+Recommends: bande-secrets (= ${binary:Version}) | org.freedesktop.secrets
+Description: tasks for the Bande desktop
+ The to-do lists of the Bande desktop: lists on this computer and on
+ CalDAV servers, kept offline and in sync with other clients, with due
+ dates, repeats, alerts, priorities, notes and subtasks, Today and
+ Scheduled, search and an order of your own.
+
 Package: bande-velox
 Architecture: any
 Built-Using: ${cargo:Built-Using}
@@ -1445,6 +1462,7 @@ Recommends: bande-greeter (>= ${source:Version}),
  bande-notes (>= ${source:Version}),
  bande-calendar (>= ${source:Version}),
  bande-contacts (>= ${source:Version}),
+ bande-tasks (>= ${source:Version}),
  bande-lookup (>= ${source:Version}),
  bande-browser,
  systemd-oomd,

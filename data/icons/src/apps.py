@@ -270,6 +270,19 @@ def contacts():
     return tile(top, bottom, body)
 
 
+def tasks():
+    top, bottom = hue_field(150, 0.58, 0.14)
+    body = rect(11, 10, 26, 28, 4, PAPER)
+    for row, y in enumerate((17, 24, 31)):
+        if row == 0:
+            body += circle(16.5, y, 2.6, bottom)
+            body += stroke(f'M15.2 {y}l1 1 2-2.1', PAPER, 1.1)
+        else:
+            body += circle(16.5, y, 2.6, 'none', f'stroke="{bottom}" stroke-width="1.2"')
+        body += rect(21, y - 0.8, 12, 1.6, 0.8, bottom, 'opacity="0.55"' if row else 'opacity="0.3"')
+    return tile(top, bottom, body)
+
+
 ICONS = {
     'org.bande.Files': files,
     'org.bande.Terminal': terminal,
@@ -299,6 +312,7 @@ ICONS = {
     'org.bande.Notes': notes,
     'org.bande.Calendar': calendar,
     'org.bande.Contacts': contacts,
+    'org.bande.Tasks': tasks,
 }
 
 HICOLOR = {
@@ -317,6 +331,7 @@ HICOLOR = {
     'org.bande.Settings': 'crates/apps/settings/data/org.bande.Settings.svg',
     'org.bande.Software': 'crates/apps/software/data/org.bande.Software.svg',
     'org.bande.SystemMonitor': 'crates/apps/monitor/data/org.bande.SystemMonitor.svg',
+    'org.bande.Tasks': 'crates/apps/tasks/data/org.bande.Tasks.svg',
     'org.bande.Terminal': 'crates/apps/terminal/data/org.bande.Terminal.svg',
     'org.bande.TextEditor': 'crates/apps/text-editor/data/org.bande.TextEditor.svg',
     'org.bande.Velox': 'crates/apps/velox/data/org.bande.Velox.svg',

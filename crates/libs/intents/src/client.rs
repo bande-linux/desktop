@@ -9,7 +9,7 @@ use zbus::zvariant::{Fd, OwnedFd, OwnedObjectPath};
 use crate::files::MOST_OPENED;
 use crate::job::{CANCELLED, DONE, FAILED};
 use crate::{
-    Access, Dict, Effect, Limits, Manifests, Opened, PATH, Refusal, Written, dict_to_json,
+    Access, Dict, Effect, Limits, Manifests, Opened, PATH, Reason, Refusal, Written, dict_to_json,
 };
 
 #[zbus::proxy(interface = "org.bande.Intents", default_path = "/org/bande/Intents")]
@@ -437,15 +437,29 @@ impl Client {
             .collect())
     }
 
-    /// Undoes `receipt`, with its owner found in `manifests`.
+    /// Undoes `receipt`, with the owner that keeps it found in `manifests`.
     pub fn undo(&self, manifests: &Manifests, receipt: &str) -> Result<String, Refusal> {
-        let owner = manifests
-            .performing(receipt)
-            .ok_or_else(|| Refusal::not_found(bande_l10n::tr!("There is nothing to undo")))?;
-        let prepared = self.prepare_undo(&owner.bus, receipt)?;
-        let summary = prepared.summary.clone();
-        self.perform(prepared)?;
-        Ok(summary)
+        let mut refused: Option<Refusal> = None;
+        for owner in manifests.performing(receipt) {
+            match self.prepare_undo(&owner.bus, receipt) {
+                Ok(prepared) => {
+                    let summary = prepared.summary.clone();
+                    self.perform(prepared)?;
+                    return Ok(summary);
+                }
+                Err(refusal) => {
+                    tracing::debug!("{} does not undo {receipt}: {refusal}", owner.bus);
+                    if refused
+                        .as_ref()
+                        .is_none_or(|kept| kept.reason == Reason::Expired)
+                    {
+                        refused = Some(refusal);
+                    }
+                }
+            }
+        }
+        Err(refused
+            .unwrap_or_else(|| Refusal::not_found(bande_l10n::tr!("There is nothing to undo"))))
     }
 
     /// What can be undone in every domain, the newest first; owners that do not answer are left

@@ -16,6 +16,7 @@ use zbus::zvariant::{OwnedValue, Value};
 
 const BUS: &str = "org.bande.Test.Books";
 const FORWARDER: &str = "org.bande.Test.Forwarder";
+const LIBRARY: &str = "org.bande.Test.Library";
 const EACH: Duration = Duration::from_millis(40);
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -68,6 +69,12 @@ struct GetBooks {
 #[derive(Intent)]
 #[intent(id = "books.trash", title = text!("Trash Books"), effects = [Change], undo)]
 struct TrashBooks {
+    books: Refs<Book>,
+}
+
+#[derive(Intent)]
+#[intent(id = "books.lend", title = text!("Lend Books"), effects = [Change], undo)]
+struct LendBooks {
     books: Refs<Book>,
 }
 
@@ -243,6 +250,27 @@ impl Perform<Shelf> for TrashBooks {
     }
 }
 
+impl Perform<Shelf> for LendBooks {
+    type Prepared = Vec<Ref<Book>>;
+    type Output = ();
+
+    fn prepare(self, _: &Shelf, _: &Limits) -> Result<Plan<Self::Prepared>, Refusal> {
+        Ok(plan(self.books))
+    }
+
+    fn perform(books: Self::Prepared, shelf: &Shelf, job: &Job) -> Result<Done<()>, Refusal> {
+        let restore = RestoreBooks {
+            books: Refs(books.clone()),
+        };
+        job.keep(Undo::by(restore)?)?;
+        books.iter().try_for_each(|book| shelf.set(book, true))?;
+        Ok(Done {
+            output: (),
+            undo: job.undo()?,
+        })
+    }
+}
+
 impl Perform<Shelf> for RestoreBooks {
     type Prepared = Vec<Ref<Book>>;
     type Output = ();
@@ -312,8 +340,14 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
             .private::<RestoreBooks>()
             .files(),
     );
+    let library = Owner::new(LIBRARY, "/usr/bin/bande-library").with(
+        Domain::new(|_| Ok(Shelf::open()))
+            .perform::<LendBooks>()
+            .private::<RestoreBooks>(),
+    );
     owner.write_manifest(folder.path()).unwrap();
     owner.write_manifest(installed.path()).unwrap();
+    library.write_manifest(folder.path()).unwrap();
     std::fs::write(
         installed.path().join("forwarder.json"),
         format!(r#"{{"bus": "{FORWARDER}", "program": "/usr/bin/bande-forwarder"}}"#),
@@ -323,6 +357,9 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     let serving = Connection::session().unwrap();
     let served = owner.serve(&serving).unwrap();
     serving.request_name(BUS).unwrap();
+    let lending = Connection::session().unwrap();
+    let lent = library.serve(&lending).unwrap();
+    lending.request_name(LIBRARY).unwrap();
 
     let connection = Connection::session().unwrap();
     let client = Client::new(&connection);
@@ -416,6 +453,38 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     assert_eq!(trashed(&all), 0);
     assert_eq!(client.all_receipts(&manifests), []);
 
+    for (bus, intent) in [(BUS, "books.trash"), (LIBRARY, "books.lend")] {
+        let prepared = client
+            .prepare(bus, intent, &books(&["books.book:3"]))
+            .unwrap();
+        client.perform(prepared).unwrap();
+    }
+    let kept = |bus: &str| client.receipts(bus, 9).unwrap().len();
+    assert_eq!((kept(BUS), kept(LIBRARY)), (1, 1), "each keeps its own");
+    let lending_receipt = client.receipts(LIBRARY, 9).unwrap().remove(0).receipt;
+    client.undo(&manifests, &lending_receipt).unwrap();
+    assert_eq!(
+        (kept(BUS), kept(LIBRARY)),
+        (1, 0),
+        "undone by the one that has it"
+    );
+    let three = |client: &Client| {
+        let all = client
+            .get(
+                BUS,
+                "books.get",
+                &["books.book:3".to_owned()],
+                &["trashed".to_owned()],
+                &Dict::new(),
+            )
+            .unwrap();
+        trashed(&all)
+    };
+    assert_eq!(three(&client), 1, "the other's change stays");
+    let trashing_receipt = client.receipts(BUS, 9).unwrap().remove(0).receipt;
+    client.undo(&manifests, &trashing_receipt).unwrap();
+    assert_eq!(three(&client), 0);
+
     let owning = Connection::session().unwrap();
     owning.request_name(FORWARDER).unwrap();
     let forwarding = Client::new(&owning).limited(forwarded("books.book:1"));
@@ -504,4 +573,5 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
         client, reader, other, forwarding, unowned, owning, connection, stranger,
     ));
     served.finish();
+    lent.finish();
 }

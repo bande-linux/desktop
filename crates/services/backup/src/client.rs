@@ -6,12 +6,15 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use zbus::blocking::{Connection, MessageIterator};
-use zbus::zvariant::{OwnedValue, Type, Value};
+use zbus::zvariant::{Fd, OwnedValue, Type, Value};
 use zbus::{MatchRule, message};
 
 pub const BUS_NAME: &str = "org.bande.Backup";
 pub const ALERT_FILE: &str = "/run/bande-backup-alert";
 pub const OBJECT_PATH: &str = "/org/bande/Backup";
+pub const HOUR: u64 = 3600;
+/// The most files whose versions one call lists.
+pub const MOST_PATHS: usize = 64;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type, Value, OwnedValue)]
 pub struct Status {
@@ -45,10 +48,25 @@ pub struct DiskChoice {
     pub contents: String,
 }
 
+/// One file as one backup holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Version {
+    pub path: String,
+    /// The backup's id.
+    pub snapshot: String,
+    /// When the backup was made, in seconds since 1970.
+    pub saved: u64,
+    /// When the file was last changed before it, in seconds since 1970.
+    pub modified: u64,
+    pub size: u64,
+    pub mode: u32,
+}
+
 pub mod phase {
     pub const NO_DISK: &str = "no-disk";
     pub const IDLE: &str = "idle";
     pub const PREPARING: &str = "preparing";
+    pub const CONNECTING: &str = "connecting";
     pub const BACKING_UP: &str = "backing-up";
     pub const TIDYING: &str = "tidying";
     pub const VERIFYING: &str = "verifying";
@@ -98,7 +116,7 @@ pub trait Backup {
     ) -> zbus::Result<()>;
     fn erase_and_choose(&self, block: &str, password: &str) -> zbus::Result<()>;
     fn set_excluded(&self, folders: Vec<String>) -> zbus::Result<()>;
-    fn release(&self) -> zbus::Result<()>;
+    fn stop(&self) -> zbus::Result<()>;
     fn stop_using(&self) -> zbus::Result<()>;
     fn back_up_now(&self) -> zbus::Result<()>;
     fn pause(&self) -> zbus::Result<()>;
@@ -106,6 +124,8 @@ pub trait Backup {
     fn set_on_battery(&self, allowed: bool) -> zbus::Result<()>;
     fn open_browser(&self) -> zbus::Result<()>;
     fn close_browser(&self) -> zbus::Result<()>;
+    fn versions(&self, paths: &[&str]) -> zbus::Result<Vec<Version>>;
+    fn restore(&self, path: &str, snapshot: &str, into: Fd<'_>) -> zbus::Result<()>;
 }
 
 fn relay(
@@ -169,7 +189,6 @@ pub fn follow_status(
 }
 
 pub const VERSIONS_ROOT: &str = "/run/bande-backup-browse/versions";
-pub const LOCAL_VERSIONS_ROOT: &str = "/run/bande-backup-local/versions";
 const LATEST: &str = "latest";
 const OPEN_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -259,31 +278,21 @@ fn times_in(root: &str) -> Vec<String> {
 
 pub fn version_times() -> Vec<String> {
     let mut times = times_in(VERSIONS_ROOT);
-    times.extend(times_in(LOCAL_VERSIONS_ROOT));
     times.sort();
-    times.dedup();
     times
 }
 
 pub fn is_version_path(path: &Path) -> bool {
-    path.starts_with(VERSIONS_ROOT) || path.starts_with(LOCAL_VERSIONS_ROOT)
+    path.starts_with(VERSIONS_ROOT)
 }
 
 pub fn in_version(time: &str, live: &Path) -> PathBuf {
     let relative = live.strip_prefix("/").unwrap_or(live);
-    let local = Path::new(LOCAL_VERSIONS_ROOT).join(time);
-    if local.is_dir() {
-        local.join(relative)
-    } else {
-        Path::new(VERSIONS_ROOT).join(time).join(relative)
-    }
+    Path::new(VERSIONS_ROOT).join(time).join(relative)
 }
 
 pub fn live_path(version_path: &Path) -> Option<(String, PathBuf)> {
-    let rest = version_path
-        .strip_prefix(VERSIONS_ROOT)
-        .or_else(|_| version_path.strip_prefix(LOCAL_VERSIONS_ROOT))
-        .ok()?;
+    let rest = version_path.strip_prefix(VERSIONS_ROOT).ok()?;
     let mut components = rest.components();
     let time = components
         .next()?

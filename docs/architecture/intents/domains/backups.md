@@ -11,9 +11,9 @@ front of the backup service. Work package D15.
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `backups.get` | `:only`, `properties` | `read` |  | done but `size`, which the backup service does not report | A |
-| `backups.find_version` | `files`, `before` | `read`; foreign where what is in it is |  | part: the service lists versions only while it has the backup mounted for browsing, which takes longer than a `find` may; it needs a call that lists a file's versions | A |
+| `backups.find_version` | `files`, `before` | `read`; foreign, as the files are opened |  | done | A |
 | `backups.start` | `at` | `change` | `backups.stop` | done but `at` (C8) | A |
-| `backups.restore` | `files`, `version`, `to`; keeps both | `change`; shared: `send` | `files.trash` | app | A |
+| `backups.restore` | `files`, `version`, `to`; keeps both | `change`; shared: `send` | `files.trash` | done | A |
 | `backups.stop` | `:only` | `disrupt` |  | done | B |
 | `backups.set_disk` | `disk`, `erase` | `critical` |  | ready | B |
 | `backups.pause`, `backups.resume` | `:only` | `disrupt`; `change` | each other | ready | C |
@@ -22,4 +22,6 @@ front of the backup service. Work package D15.
 
 Phrases in Search: "back up now".
 
-A restore never overwrites. The password of a backup is asked by its owner.
+A version is one content of a file: backups that hold it unchanged are one version, made when the
+file was last changed. A restore never overwrites: it writes beside what is there, through the
+files owner's `Register`. The password of a backup is asked by its owner.

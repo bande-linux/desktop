@@ -14,8 +14,8 @@ by itself.
 | Sandbox `bande-agent run` with its proxy and terminal filter | built; not yet run against the real broker with the package installed |
 | Routines | not built |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
-| Owners | files, archives, photo and document facts, notes, calendar, contacts, mail, clock, calculator, music, recordings, dictionary, session, processes, network, devices and print, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
-| Apps that serve without a window | Notes, Calendar, Contacts, Mail, Clock, Music, Recorder and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
+| Owners | files, archives, photo and document facts, notes, calendar, contacts, tasks, mail, clock, calculator, music, recordings, dictionary, session, processes, network, devices and print, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
+| Apps that serve without a window | Notes, Calendar, Contacts, Tasks, Mail, Clock, Music, Recorder and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
 | Contacts | built |
 | Undo of event creation, history of a note | not built |
 | File operations with progress and undo; servers and volumes; text search | built (`bande-fs`, `org.bande.Mounts`, `org.bande.Search`) |
@@ -117,9 +117,7 @@ Search or a menu use it.
 | D3 | `accounts` | A1b | `crates/libs/intents-accounts` (`crates/libs/accounts` has no toolkit) | M |
 | D8 | `apps`, `windows`, `desktop` |  | `crates/libs/intents-apps`, `crates/platform` | M |
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
-| D10 | `software` |  | `crates/apps/software` | M |
 | D13 | `scanners`, when something calls its rows; `ink` of a printer once the print service reports marker levels |  | `crates/libs/intents-devices`, `crates/services/printd` | S |
-| D15 | `backups.find_version` and `restore`: the backup service lists one file's versions without mounting, and stops a run without ejecting the disk | | `crates/libs/intents-backups`, `crates/services/backup` | S |
 | D17 | `users`, `reports` |  | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
 | D19 | `sharing`, `screen` | D17 | `crates/services/screen-sharing`, `crates/shell/screenshot`, its part of `crates/apps/settings` | M |
@@ -133,14 +131,11 @@ Each has a [plan of its own](README.md). The app serves its domain from the firs
 | Id | App | Domain | Needs | Owns | Size |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A1b | [Shared accounts](apps/contacts.md) | | | `crates/libs/accounts`, `crates/libs/mail-core`, `crates/apps/{mail,notes,calendar,contacts,tasks}`, its pane in `crates/apps/settings` | L |
-| A2 | [Tasks](apps/tasks.md) | `tasks` |  | `crates/apps/tasks`, `crates/libs/{dav,content-lines}` | M |
 | A3 | [Photos](apps/photos.md) | `photos` |  | `crates/apps/photos` | L |
 | A5 | [Camera](apps/camera.md) | `camera` | a computer with a camera | `crates/apps/camera` | M |
-| A7 | [PDF editing in Viewer](apps/pdf-editing.md) | part of `documents` |  | `crates/apps/viewer`, `crates/toolkit/pdf`, `crates/libs/content` | L |
 | A8 | [Fingerprint and security keys](apps/fingerprint.md) | | D19 | its part of `crates/apps/settings`, `crates/shell/lock`, `crates/services/polkit` | M |
 | A9 | [Mouse keys, dwell and colour filters](apps/assistive-input.md) | | | `crates/platform` | M |
 | A10 | [Passwords](apps/passwords.md) | none | | its part of `crates/apps/settings`, `crates/services/secrets` | M |
-| A11a | [Synced folders](apps/synced-folders.md): the engine and its simulator | | nothing | `crates/libs/sync` | L |
 | A11b | [Synced folders](apps/synced-folders.md): SFTP and WebDAV | | A11a | `crates/libs/sync`, `crates/libs/dav`, `crates/libs/askpass`, `crates/services/automount` | L |
 | A11c | [Synced folders](apps/synced-folders.md): service and Files | part of `files` | A11b | `crates/services/sync`, `crates/services/files-intents`, `crates/apps/files` | L |
 
@@ -151,9 +146,9 @@ mail. An agent that reads, shows and changes needs no prompt.
 
 | Wave | At once | Then |
 | :--- | :--- | :--- |
-| 3 | A2 | gate 2 |
-| 4 | D15; D18; A7; A11a | |
-| 5 | A9; D9; D10; D13; D20; D22; C8; A3; A11b | |
+| 3 | done | gate 2 |
+| 4 | D18 | |
+| 5 | A9; D9; D13; D20; D22; C8; A3; A11b | |
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |
 | 7 | A8; C7 and A5 as decided | |
 

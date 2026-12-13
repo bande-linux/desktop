@@ -528,8 +528,9 @@ routines.
   the broker. **A receipt belongs to the person**: any of their programs may prepare its undo. It
   has `receipt` (`<domain>:<token>`), `intent` (the one performed), `summary`, `references`, `made`
   (seconds), `agent`, and is stored with its undo and a digest of what was left, mode 0600, for a
-  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. They are kept by the
-  program that performs in the domain, not by one that only finds or gets there. One that a newer build
+  day, at most 100 and 1 GB a domain; content over 64 KiB is beside it. Each program that performs
+  in the domain keeps its own, in `$XDG_STATE_HOME/bande/intents/<bus name>`; one that only finds
+  or gets there keeps none, and an undo asks each that performs until one has the receipt. One that a newer build
   cannot read is `Expired`. `Receipts` gives the newest first. A finished job can be read until its
   caller leaves the bus, at most ten minutes.
 - A caller whose `ProcessFD` shows another mount namespace, or a `/.flatpak-info`, is refused; the
@@ -710,8 +711,9 @@ Each intent is reviewed for what it makes possible together with the others.
 
 ## Later and by itself
 
-**At a time.** `settings.set` (`until`), `software.install_update`, `session.stop`, `backups.start`
-and `mail.send` take a time. What was allowed is stored as intent, arguments and the digest of what
+**At a time.** `settings.set` (`until`), `session.stop`, `backups.start`
+and `mail.send` take a time, and `software.install_update` will once these shared timed plans exist.
+What was allowed is stored as intent, arguments and the digest of what
 was shown, and prepared again then: the same digest is performed, another is not and a notification
 says so. It waits with its owner, which a systemd user timer starts; Stop and removing a permission
 cancel an agent's, and a staged offline update is not prepared again. It is marked as taken before

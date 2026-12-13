@@ -4,6 +4,7 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use bande_volumes::server::{Protocol, Server};
@@ -31,6 +32,8 @@ const MIB: u64 = KIB * KIB;
 const MOST_RESERVED: u64 = 512 * MIB;
 const SHARE_RESERVED: u64 = 10;
 
+static MOUNTING: Mutex<()> = Mutex::new(());
+
 pub fn prepare_run_dir() -> io::Result<()> {
     fs::create_dir_all(RUN_DIR)?;
     fs::set_permissions(RUN_DIR, fs::Permissions::from_mode(PRIVATE))
@@ -52,6 +55,7 @@ fn mount_type_at(path: &Path) -> Option<String> {
 }
 
 pub fn unmount() {
+    let _mounting = MOUNTING.lock().unwrap_or_else(PoisonError::into_inner);
     let mount_point = Path::new(MOUNT_DIR);
     let Some(kind) = mount_type_at(mount_point) else {
         return;
@@ -218,6 +222,7 @@ impl Destination {
     }
 
     pub fn mount(&self) -> io::Result<PathBuf> {
+        let _mounting = MOUNTING.lock().unwrap_or_else(PoisonError::into_inner);
         prepare_run_dir()?;
         let point = PathBuf::from(MOUNT_DIR);
         fs::create_dir_all(&point)?;

@@ -22,6 +22,7 @@ use crate::canvas::{Canvas, Orientation, Zoom};
 use crate::copy::encode_png;
 use crate::files::{mime_of_name, neighbour};
 use crate::loader::{Loader, Opened};
+use crate::pages::{PageEdit, PageEdited, put_back};
 use crate::pdf::contents::Contents;
 use crate::pdf::document::{Fit, PdfView};
 use crate::save::{Refusal, save_jpeg_orientation, save_png_copy};
@@ -60,6 +61,7 @@ pub enum Signal {
     Info,
     Search(String),
     Password(String),
+    Confirmed { edit: PageEdit, change: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +69,7 @@ pub enum Request {
     ShowInfo,
     Changed,
     Open(Vec<PathBuf>),
+    Rewrote(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +79,13 @@ pub enum Saving {
 }
 
 type Saved = (PathBuf, Result<(), Refusal>);
+/// What Undo puts back: the document it changed and the content that was there.
+type Earlier = (PathBuf, Vec<u8>, [u8; 32]);
+/// Why pages could not be changed, with `None`, or the undo to put back when undoing failed.
+type PagesEdited = Result<PageEdited, (String, Option<Earlier>)>;
+const CHANGE_PAGES: &str = "change-pages";
+/// The most bytes of earlier pages kept for Undo; older ones are let go.
+const UNDO_PAGES_BYTES: usize = 512 << 20;
 type Trashed = (PathBuf, Option<PathBuf>, std::io::Result<TrashItem>);
 
 struct TrashedSlot {
@@ -109,6 +119,13 @@ fn password_field(signals: &Signals) -> SecureField {
         signals
             .borrow_mut()
             .push(Signal::Password(secret.to_owned()))
+    })
+}
+
+fn search_field(signals: &Signals, text: &str) -> SearchField {
+    let signals = Rc::clone(signals);
+    SearchField::new(&tr!("Search"), text, move |text| {
+        signals.borrow_mut().push(Signal::Search(text.to_owned()))
     })
 }
 
@@ -148,6 +165,10 @@ pub struct FileView {
     window_buttons: WindowButtons,
     requests: Vec<Request>,
     drop: FileDrop,
+    wanted: Option<(PathBuf, Option<usize>, Option<String>)>,
+    page_edits: Option<Inbox<PagesEdited>>,
+    editing_pages: bool,
+    earlier_pages: Vec<(PathBuf, Vec<u8>, [u8; 32])>,
 }
 
 fn failure_text(failure: &Failure) -> String {
@@ -188,13 +209,7 @@ impl FileView {
         .map(|(svg, label, signal)| {
             host.insert_in_header(symbol(svg, &label.tr(), &signals, signal), Rect::default())
         });
-        let searched = Rc::clone(&signals);
-        let search = host.insert_in_header(
-            SearchField::new(&tr!("Search"), "", move |text| {
-                searched.borrow_mut().push(Signal::Search(text.to_owned()))
-            }),
-            Rect::default(),
-        );
+        let search = host.insert_in_header(search_field(&signals, ""), Rect::default());
         let sidebar = host.insert(Sidebar::new(), Rect::default());
         let contents = host.insert(Contents::default(), Rect::default());
         let canvas = host.insert(Canvas::new(), Rect::default());
@@ -243,6 +258,10 @@ impl FileView {
             window_buttons: WindowButtons::default(),
             requests: Vec::new(),
             drop: FileDrop::default(),
+            wanted: None,
+            page_edits: None,
+            editing_pages: false,
+            earlier_pages: Vec::new(),
         };
         view.fill_sidebar();
         view.load_current();
@@ -637,7 +656,218 @@ impl FileView {
         self.shown_page = 0;
         let label = self.path().map(file_name).unwrap_or_default();
         self.with_canvas(|canvas| canvas.clear(&label));
+        if let Some((path, page, text)) = self.wanted.take()
+            && self.path().is_some_and(|open| open == path.as_path())
+        {
+            self.show_at(page, text);
+        }
         self.requests.push(Request::Changed);
+    }
+
+    /// Shows the open document at `page`, from 0, finding `text` there, once it is open.
+    pub fn reveal(&mut self, page: Option<usize>, text: Option<String>) {
+        let path = self.path().map(Path::to_path_buf);
+        match (self.session.as_ref().map(Session::phase), path) {
+            (Some(Phase::Open), _) => self.show_at(page, text),
+            (Some(Phase::Failed), Some(path)) => {
+                self.wanted = Some((path, page, text));
+                self.load_current();
+            }
+            (_, Some(path)) => self.wanted = Some((path, page, text)),
+            (_, None) => {}
+        }
+    }
+
+    fn show_at(&mut self, page: Option<usize>, text: Option<String>) {
+        if let Some(page) = page {
+            self.with_pdf(|pdf| pdf.go_to_page(page));
+        }
+        if let Some(text) = text {
+            let field = search_field(&self.signals, &text);
+            let replaced = self
+                .ui
+                .widget_as::<FreeLayout>(self.host)
+                .and_then(|host| host.replace(self.toolbar.search, field));
+            if let Some(id) = replaced {
+                self.toolbar.search = id;
+            }
+            self.search(&text);
+        }
+    }
+
+    /// The page shown in the open document, from 0, when its pages can be changed.
+    pub fn editable_page(&self) -> Option<usize> {
+        let open = matches!(self.session.as_ref().map(Session::phase), Some(Phase::Open));
+        (open && !self.editing_pages && self.path().is_some())
+            .then(|| self.pdf_view().map(PdfView::current_page))
+            .flatten()
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.pdf_view().map_or(0, PdfView::page_count)
+    }
+
+    /// Changes the pages of the open document, first asking when that shows a signature as
+    /// made before the change.
+    pub fn edit_pages(&mut self, edit: PageEdit) {
+        let signed = self
+            .document()
+            .is_some_and(|opened| !opened.signatures.is_empty());
+        if !signed || !edit.changes_document() {
+            return self.start_page_edit(edit);
+        }
+        let signals = Rc::clone(&self.signals);
+        let confirming = edit.clone();
+        let alert = Alert::new(
+            &tr!("This document is signed."),
+            &tr!(
+                "Its signatures cover it as it is now. After this change, programs that check signatures show that the document was changed after it was signed."
+            ),
+            move |choice| {
+                signals.borrow_mut().push(Signal::Confirmed {
+                    edit: confirming.clone(),
+                    change: choice == CHANGE_PAGES,
+                })
+            },
+        )
+        .cancel(&tr!("Cancel"), "cancel")
+        .primary(&tr!("Change Pages"), CHANGE_PAGES);
+        self.ui.present_dialog(alert);
+    }
+
+    fn start_page_edit(&mut self, edit: PageEdit) {
+        if self.editing_pages {
+            return self.pages_still_changing();
+        }
+        let Some(path) = self.path().map(Path::to_path_buf) else {
+            return;
+        };
+        let count = self.page_count();
+        self.run_page_job(move || edit.make(&path, count).map_err(|detail| (detail, None)));
+    }
+
+    /// Whether a page change this window asked for is still being made.
+    pub fn changing_pages(&self) -> bool {
+        self.editing_pages
+    }
+
+    /// Tells that a page change the person asked for cannot be made, because their last one is
+    /// still being made.
+    pub fn pages_still_changing(&mut self) {
+        let alert = Alert::new(
+            &tr!("The pages could not be changed."),
+            &tr!("The document is already being changed."),
+            |_| {},
+        )
+        .primary(&tr!("OK"), "ok");
+        self.ui.present_dialog(alert);
+    }
+
+    fn run_page_job(&mut self, job: impl FnOnce() -> PagesEdited + Send + 'static) {
+        if self.page_edits.is_none() {
+            self.page_edits = Inbox::new()
+                .inspect_err(|error| tracing::warn!("cannot change pages: {error}"))
+                .ok();
+        }
+        let Some(outbox) = self.page_edits.as_ref().map(Inbox::outbox) else {
+            return;
+        };
+        let spawned = std::thread::Builder::new()
+            .name("pages".to_owned())
+            .spawn(move || {
+                outbox.send(job());
+            });
+        match spawned {
+            Ok(_) => self.editing_pages = true,
+            Err(error) => tracing::warn!("cannot change pages: {error}"),
+        }
+    }
+
+    pub fn can_undo_pages(&self) -> bool {
+        !self.editing_pages
+            && self
+                .earlier_pages
+                .last()
+                .is_some_and(|(path, _, _)| Some(path.as_path()) == self.path())
+    }
+
+    pub fn undo_pages(&mut self) {
+        if !self.can_undo_pages() {
+            return;
+        }
+        let Some((path, earlier, left)) = self.earlier_pages.pop() else {
+            return;
+        };
+        let page = self.pdf_view().map_or(0, PdfView::current_page);
+        self.run_page_job(move || match put_back(&path, &earlier, &left) {
+            Ok(restored) => Ok(PageEdited {
+                path,
+                left: restored,
+                earlier: None,
+                page,
+            }),
+            Err(detail) => Err((detail, Some((path, earlier, left)))),
+        });
+    }
+
+    fn take_page_edits(&mut self) -> bool {
+        let done = self
+            .page_edits
+            .as_mut()
+            .map(Inbox::drain)
+            .unwrap_or_default();
+        let changed = !done.is_empty();
+        for edited in done {
+            self.editing_pages = false;
+            match edited {
+                Ok(edited) => {
+                    if let Some(earlier) = edited.earlier {
+                        self.earlier_pages
+                            .push((edited.path.clone(), earlier, edited.left));
+                        let mut kept: usize = self
+                            .earlier_pages
+                            .iter()
+                            .map(|(_, earlier, _)| earlier.len())
+                            .sum();
+                        while kept > UNDO_PAGES_BYTES && self.earlier_pages.len() > 1 {
+                            kept -= self
+                                .earlier_pages
+                                .first()
+                                .map_or(0, |(_, earlier, _)| earlier.len());
+                            self.earlier_pages.remove(0);
+                        }
+                    }
+                    if Some(edited.path.as_path()) == self.path() {
+                        self.wanted = Some((edited.path.clone(), Some(edited.page), None));
+                        self.load_current();
+                    }
+                    self.requests.push(Request::Rewrote(edited.path));
+                }
+                Err((detail, undo)) => {
+                    if let Some(undo) = undo {
+                        self.earlier_pages.push(undo);
+                    }
+                    let alert =
+                        Alert::new(&tr!("The pages could not be changed."), &detail, |_| {})
+                            .primary(&tr!("OK"), "ok");
+                    self.ui.present_dialog(alert);
+                }
+            }
+        }
+        if changed {
+            self.requests.push(Request::Changed);
+        }
+        changed
+    }
+
+    /// Opens the shown file again after it was changed, at the same page.
+    pub fn reload(&mut self) {
+        let Some(path) = self.path().map(Path::to_path_buf) else {
+            return;
+        };
+        let page = self.pdf_view().map(PdfView::current_page);
+        self.wanted = Some((path, page, None));
+        self.load_current();
     }
 
     fn document_locked(&mut self) {
@@ -830,6 +1060,22 @@ impl FileView {
         format!(
             "{}.png",
             tr_with(text!("{name} rotated"), &[("name", stem)])
+        )
+    }
+
+    pub fn page_copy_name(&self) -> String {
+        let stem = self
+            .path()
+            .and_then(Path::file_stem)
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let page = self.pdf_view().map_or(1, |pdf| pdf.current_page() + 1);
+        format!(
+            "{}.pdf",
+            tr_with(
+                text!("{name} page {page}"),
+                &[("name", stem), ("page", page.to_string())]
+            )
         )
     }
 
@@ -1071,6 +1317,11 @@ impl FileView {
                     Signal::Info => self.requests.push(Request::ShowInfo),
                     Signal::Search(query) => self.search(&query),
                     Signal::Password(secret) => self.unlock(&secret),
+                    Signal::Confirmed { edit, change } => {
+                        if change {
+                            self.start_page_edit(edit);
+                        }
+                    }
                 }
             }
         }
@@ -1339,8 +1590,9 @@ impl FileView {
         let thumbs = self.take_thumbnails();
         let saved = self.take_saves();
         let trashed = self.take_trashed();
+        let edited = self.take_page_edits();
         self.settle();
-        loaded || document || thumbs || saved || trashed
+        loaded || document || thumbs || saved || trashed || edited
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -1463,6 +1715,9 @@ impl View for FileView {
         }
         if let Some(trashing) = &self.trashing {
             fds.push(trashing.fd());
+        }
+        if let Some(edits) = &self.page_edits {
+            fds.push(edits.fd());
         }
         if let Some(session) = &self.session {
             fds.push(session.fd());

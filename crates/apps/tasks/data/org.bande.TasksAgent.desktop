@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tasks Alerts
+Name[sv]=Påminnelser från Uppgifter
+Comment=Shows the alerts of due tasks when Tasks is closed
+Comment[sv]=Visar påminnelser om uppgifter när Uppgifter är stängd
+Exec=bande-tasks --background
+TryExec=bande-tasks
+Icon=org.bande.Tasks
+NoDisplay=true
+OnlyShowIn=X-Bande;

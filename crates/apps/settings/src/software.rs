@@ -3,7 +3,6 @@ mod firmware;
 mod idle;
 mod stale;
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,8 +13,7 @@ use bande_l10n::{text, tr, trn};
 use bande_packages::offline::{self, Results};
 use bande_packages::schedule::{INSTALL, check_due, check_interval, software_updates};
 use bande_packages::{
-    Applies, Class, Client, Error, ErrorCode, Failure, Mode, Progress, Restart, Status, flatpak,
-    running_release,
+    Applies, Class, Client, Error, ErrorCode, Failure, Restart, flatpak, running_release, update,
 };
 use bande_status::devices::battery_in_kernel;
 use bande_toolkit::SessionEnd;
@@ -570,32 +568,6 @@ fn ids(packages: &[&Package]) -> Vec<String> {
     packages.iter().map(|package| package.id.clone()).collect()
 }
 
-fn prepare(
-    system: &Connection,
-    client: &Client,
-    ids: &[String],
-    report: &dyn Fn(SoftwareState),
-) -> Result<(), (Stage, Error)> {
-    client
-        .download(ids, &|progress| {
-            report(SoftwareState::Downloading {
-                percent: progress.percent,
-            });
-        })
-        .and_then(|()| offline::trigger(system))
-        .map_err(|error| (Stage::Download, error))
-}
-
-fn pulls_offline(client: &Client, ids: &[String]) -> Result<bool, Error> {
-    let release = running_release();
-    Ok(!ids.is_empty()
-        && client
-            .update(ids, Mode::Simulate, &|_| {})?
-            .packages
-            .iter()
-            .any(|package| Class::of(package, Restart::None, &release) == Class::Offline))
-}
-
 fn flatpak_reason(error: &flatpak::Error) -> String {
     tracing::warn!("cannot update Flatpak apps: {error}");
     let flatpak::Error::Failed(details) = error else {
@@ -619,20 +591,12 @@ fn update_flatpaks(
     download_only: bool,
     report: &dyn Fn(SoftwareState),
 ) -> Result<(), flatpak::Error> {
-    if flatpaks.is_empty() {
-        return Ok(());
-    }
-    flatpak::update(
-        &ids(flatpaks),
-        download_only,
-        &|percent| {
-            report(match download_only {
-                true => SoftwareState::Downloading { percent },
-                false => SoftwareState::Installing { percent },
-            })
-        },
-        &flatpak::Canceller::default(),
-    )
+    update::update_flatpaks(&ids(flatpaks), download_only, &|phase, percent| {
+        report(match phase {
+            update::Phase::Downloading => SoftwareState::Downloading { percent },
+            update::Phase::Installing => SoftwareState::Installing { percent },
+        })
+    })
 }
 
 fn firmware_reason(error: &firmware::Error) -> String {
@@ -831,57 +795,49 @@ fn update_packages(
             failed: None,
         };
     }
-    let (offline, now): (Vec<&Package>, Vec<&Package>) = debian
+    let debs: Vec<update::Update> = debian
         .iter()
-        .copied()
-        .partition(|package| package.class == Class::Offline);
-    let installing = Cell::new(false);
-    let installed = || -> Result<SoftwareState, (Stage, Error)> {
-        let now_ids = ids(&now);
-        let pulls_offline =
-            pulls_offline(client, &now_ids).map_err(|error| (Stage::Install, error))?;
-        if now.is_empty() || pulls_offline {
-            prepare(system, client, &ids(&debian), report)?;
-            return Ok(SoftwareState::Prepared {
-                count: debian.len(),
-                ending: Ending::Restart,
-            });
-        }
-        let applied = client
-            .update(&now_ids, Mode::Apply, &|progress: Progress| {
-                installing.set(
-                    installing.get()
-                        || matches!(progress.status, Status::Installing | Status::Removing),
-                );
-                let percent = progress.percent;
-                report(if installing.get() {
-                    SoftwareState::Installing { percent }
-                } else {
-                    SoftwareState::Downloading { percent }
-                });
-            })
-            .map_err(|error| (Stage::Install, error))?;
-        let reboot = if offline.is_empty() {
-            (applied.restart
-                || now.iter().any(|package| package.class == Class::Boot)
-                || Path::new(REBOOT_REQUIRED).exists())
-            .then_some(Reboot::Finish)
-        } else {
-            prepare(system, client, &ids(&offline), report)?;
-            Some(Reboot::Install {
-                count: offline.len(),
-                ending: Ending::Restart,
-            })
-        };
-        Ok(SoftwareState::Installed {
-            count: now.len() + flatpaks.len(),
-            reboot,
+        .map(|package| update::Update {
+            id: package.id.clone(),
+            class: package.class,
+        })
+        .collect();
+    let installed = update::apply(system, client, &debs, flatpaks.len(), &|phase, percent| {
+        report(match phase {
+            update::Phase::Downloading => SoftwareState::Downloading { percent },
+            update::Phase::Installing => SoftwareState::Installing { percent },
+        });
+    });
+    match installed {
+        Ok(update::Applied::Staged { count }) => SoftwareState::Prepared {
+            count,
+            ending: Ending::Restart,
+        },
+        Ok(update::Applied::Installed {
+            count,
+            staged,
+            restart,
+        }) => SoftwareState::Installed {
+            count,
+            reboot: match staged {
+                0 => restart.then_some(Reboot::Finish),
+                staged => Some(Reboot::Install {
+                    count: staged,
+                    ending: Ending::Restart,
+                }),
+            },
             logout: false,
             apps: Vec::new(),
             failed: None,
-        })
-    };
-    installed().unwrap_or_else(|(stage, error)| broken(stage, &error))
+        },
+        Err(failed) => broken(
+            match failed.phase {
+                update::Phase::Downloading => Stage::Download,
+                update::Phase::Installing => Stage::Install,
+            },
+            &failed.error,
+        ),
+    }
 }
 
 fn settle(session: &Connection, state: SoftwareState) -> SoftwareState {
@@ -1116,7 +1072,7 @@ fn sort_updates(client: &Client, packages: Vec<Package>, live: bool) -> Sorted {
         approve: firmware,
         restart: later.len(),
     };
-    if pulls_offline(client, &ids(&debian)).unwrap_or(true) {
+    if update::pulls_offline(client, &ids(&debian)).unwrap_or(true) {
         sorted.restart += count;
     } else if !live {
         sorted.approve += count;

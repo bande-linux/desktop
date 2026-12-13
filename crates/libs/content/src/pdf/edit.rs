@@ -170,7 +170,11 @@ fn placements(pdfs: &[Pdf], pages: &[Pages]) -> Result<Vec<Placed>, Refused> {
         if range.first >= count || last >= count || last < range.first {
             return Err(Refused::NoPage {
                 source: range.source,
-                page: range.first.max(last),
+                page: if range.first >= count || last < range.first {
+                    range.first
+                } else {
+                    count
+                },
             });
         }
         if placed.len() + (last - range.first + 1) > MAX_PLACED {
@@ -455,6 +459,7 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
     };
     let mut seen = HashSet::new();
     let mut left_out = false;
+    let mut left = MAX_FORM_TEXT;
     let mut stack: Vec<(Referenced<'a>, Vec<Dict<'a>>, String)> = dicts_in(xref, &fields)
         .into_iter()
         .rev()
@@ -476,6 +481,16 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
         if part.is_none() && dict.contains_key("T") {
             left_out = true;
         }
+        let made = match (&part, prefix.is_empty()) {
+            (Some(part), true) => part.len(),
+            (Some(part), false) => prefix.len() + part.len() + 1,
+            (None, _) => 0,
+        };
+        let Some(rest) = left.checked_sub(made) else {
+            left_out = true;
+            continue;
+        };
+        left = rest;
         let name = match (&part, prefix.is_empty()) {
             (Some(part), true) => part.clone(),
             (Some(part), false) => format!("{prefix}.{part}"),
@@ -504,6 +519,11 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
             continue;
         }
         for kid in below.into_iter().rev() {
+            let Some(rest) = left.checked_sub(name.len()) else {
+                left_out = true;
+                break;
+            };
+            left = rest;
             stack.push((kid, chain.clone(), name.clone()));
         }
     }
@@ -821,12 +841,16 @@ impl<'a, 'n, 'x> Copier<'a, 'n, 'x> {
         }
     }
 
-    fn drain(&mut self, writer: &mut Writer) {
+    fn drain(&mut self, writer: &mut Writer) -> Result<(), Refused> {
         while let Some((old, new)) = self.queue.pop() {
             if let Some(object) = self.xref.get::<Object<'_>>(old.into()) {
                 writer.put_object(new, &object, &Rewrite::new(), self);
             }
+            if writer.too_big() {
+                return Err(Refused::TooLarge);
+            }
         }
+        Ok(())
     }
 }
 
@@ -1017,6 +1041,9 @@ fn new_file(pdfs: &[Pdf], placed: &[Placed], most: u64) -> Result<Vec<u8>, Refus
     let mut written = Vec::new();
     put_dict(&mut written, &Dict::empty(), &trailer, &mut Same, 0);
     writer.table(&written, true);
+    if writer.too_big() {
+        return Err(Refused::TooLarge);
+    }
     Ok(writer.bytes)
 }
 
@@ -1089,7 +1116,7 @@ fn copy_pages(
         }
     }
     for copier in &mut copiers {
-        copier.drain(writer);
+        copier.drain(writer)?;
     }
     Ok(kids)
 }
@@ -1203,6 +1230,9 @@ fn update(
             .get::<Object<'_>>((*reference).into())
             .ok_or(Refused::Damaged)?;
         writer.put_object(*reference, &object, rewrite, &mut Same);
+        if writer.too_big() {
+            return Err(Refused::TooLarge);
+        }
     }
     let mut trailer = Rewrite::new();
     for key in ["Root", "Info"] {
@@ -1239,6 +1269,9 @@ fn update(
             put_dict(&mut written, &Dict::empty(), &trailer, &mut Same, 0);
             writer.table(&written, false);
         }
+    }
+    if writer.too_big() {
+        return Err(Refused::TooLarge);
     }
     Ok(Edited {
         bytes: writer.bytes,
@@ -1857,6 +1890,62 @@ mod tests {
     }
 
     #[test]
+    fn a_page_reached_only_through_its_contents_stops_the_copies_that_grow_past_the_bound() {
+        let padded = "x".repeat(4096);
+        let content = format!("BT ({padded}) Tj ET");
+        let bytes = file(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Resources << >> >>"
+                .to_owned(),
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_owned(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+        ]);
+        let pdf = Pdf::new(Arc::new(bytes)).unwrap();
+        assert_eq!(
+            new_file(
+                &[pdf],
+                &[Placed {
+                    source: 0,
+                    page: 0,
+                    turns: 0
+                }],
+                4096
+            ),
+            Err(Refused::TooLarge)
+        );
+    }
+
+    #[test]
+    fn a_form_whose_names_take_more_than_the_reader_takes_is_left_partly_unread() {
+        let long = "a".repeat(MAX_FIELD_TEXT);
+        let kids = (5..5004)
+            .map(|number| format!("{number} 0 R"))
+            .collect::<Vec<_>>();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 10 10] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R >>".to_owned(),
+            "<< /T (name) /FT /Tx >>".to_owned(),
+            format!("<< /T ({long}) /Kids [{}] /FT /Tx >>", kids.join(" ")),
+        ];
+        objects.extend(std::iter::repeat_n("<< /T () /FT /Tx >>".to_owned(), 4999));
+        let pdf = Pdf::new(Arc::new(file(&objects))).unwrap();
+        let (fields, _) = form(&pdf);
+        assert!(
+            fields.iter().any(|field| field.name == "name"),
+            "the budget stopped the whole form"
+        );
+        assert!(
+            fields.len() < 5000,
+            "no bound stopped {} fields sharing a long name",
+            fields.len()
+        );
+    }
+
+    #[test]
     fn hostile_files_are_refused_without_reaching_anything() {
         let keep = Change {
             pages: Some(vec![Pages::one(0, 0, 0)]),
@@ -1908,6 +1997,22 @@ mod tests {
                 Made::New
             ),
             Err(Refused::NoPage { source: 0, page: 3 })
+        );
+        assert_eq!(
+            run(
+                &[&moved],
+                &Change {
+                    pages: Some(vec![Pages {
+                        source: 0,
+                        first: 0,
+                        last: Some(3),
+                        turns: 0
+                    }]),
+                    fields: Vec::new()
+                },
+                Made::New
+            ),
+            Err(Refused::NoPage { source: 0, page: 2 })
         );
     }
 

@@ -18,6 +18,7 @@ use crate::pdf::protocol::{Field, FieldKind, Signature};
 const INHERITED: [&[u8]; 3] = [b"Resources", b"MediaBox", b"CropBox"];
 const MAX_TREE_DEPTH: usize = 32;
 const MAX_FIELDS: usize = 10_000;
+const MAX_KIDS: usize = 65_536;
 const MAX_NESTING: usize = 64;
 const MAX_OPTIONS: usize = 4096;
 const MAX_FIELD_TEXT: usize = 4096;
@@ -216,12 +217,16 @@ pub fn form(pdf: &Pdf) -> (Vec<Field>, Vec<Signature>) {
                     (reference, Object::Dict(signed)) => (reference, signed),
                     _ => continue,
                 };
-                let signer = signed
-                    .get::<PdfString<'_>>("Name")
-                    .and_then(|name| field_text(name.as_bytes()));
-                let when = signed
-                    .get::<PdfString<'_>>("M")
-                    .and_then(|when| field_text(when.as_bytes()));
+                let named = signed.get::<PdfString<'_>>("Name");
+                let dated = signed.get::<PdfString<'_>>("M");
+                left_out |= named
+                    .as_ref()
+                    .is_some_and(|name| name.as_bytes().len() > MAX_FIELD_TEXT)
+                    || dated
+                        .as_ref()
+                        .is_some_and(|when| when.as_bytes().len() > MAX_FIELD_TEXT);
+                let signer = named.and_then(|name| field_text(name.as_bytes()));
+                let when = dated.and_then(|when| field_text(when.as_bytes()));
                 let cost = found.name.len()
                     + signer.as_ref().map_or(0, String::len)
                     + when.as_ref().map_or(0, String::len);
@@ -240,7 +245,10 @@ pub fn form(pdf: &Pdf) -> (Vec<Field>, Vec<Signature>) {
             FieldKind::Button => {}
             kind => {
                 let value = found.value();
-                let options = found.options();
+                left_out |= value.is_none();
+                let value = value.unwrap_or_default();
+                let (options, beyond) = found.options();
+                left_out |= beyond;
                 let cost = found.name.len()
                     + value.len()
                     + options.iter().map(|option| option.len() + 1).sum::<usize>();
@@ -316,11 +324,17 @@ fn resolved<'a>(xref: &'a XRef, raw: MaybeRef<Object<'a>>) -> Option<Referenced<
     }
 }
 
-fn dicts_in<'a>(xref: &'a XRef, array: &Array<'a>) -> Vec<Referenced<'a>> {
-    array
-        .raw_iter()
-        .filter_map(|raw| resolved(xref, raw))
-        .collect()
+fn dicts_in<'a>(xref: &'a XRef, array: &Array<'a>) -> (Vec<Referenced<'a>>, bool) {
+    let mut entries = Vec::new();
+    for raw in array.raw_iter() {
+        if entries.len() >= MAX_KIDS {
+            return (entries, true);
+        }
+        if let Some(entry) = resolved(xref, raw) {
+            entries.push(entry);
+        }
+    }
+    (entries, false)
 }
 
 struct Found<'a> {
@@ -371,17 +385,17 @@ impl<'a> Found<'a> {
         }
     }
 
-    fn value(&self) -> String {
+    fn value(&self) -> Option<String> {
         match self.value_object().map(|(_, value)| value) {
-            Some(Object::String(value)) => field_text(value.as_bytes()).unwrap_or_default(),
-            Some(Object::Name(value)) => field_text(value.as_ref()).unwrap_or_default(),
+            Some(Object::String(value)) => field_text(value.as_bytes()),
+            Some(Object::Name(value)) => field_text(value.as_ref()),
             Some(Object::Array(values)) => values
                 .iter::<PdfString<'_>>()
                 .take(MAX_OPTIONS)
-                .filter_map(|value| field_text(value.as_bytes()))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            _ => String::new(),
+                .map(|value| field_text(value.as_bytes()))
+                .collect::<Option<Vec<_>>>()
+                .map(|values| values.join("\n")),
+            _ => Some(String::new()),
         }
     }
 
@@ -400,38 +414,47 @@ impl<'a> Found<'a> {
         states
     }
 
-    fn choices(&self) -> Vec<(Vec<u8>, String)> {
+    fn choices(&self) -> (Vec<(Vec<u8>, String)>, bool) {
         let Some(Object::Array(options)) = self.inherited("Opt") else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
-        options
+        let mut left_out = false;
+        let choices = options
             .iter::<Object<'_>>()
             .take(MAX_OPTIONS)
-            .filter_map(|option| match option {
-                Object::String(value) => {
-                    let shown = field_text(value.as_bytes())?;
-                    Some((value.as_bytes().to_vec(), shown))
-                }
-                Object::Array(pair) => {
-                    let mut pair = pair.iter::<PdfString<'_>>();
-                    let export = pair.next()?;
-                    let shown = pair.next().unwrap_or_else(|| export.clone());
-                    let shown = field_text(shown.as_bytes())?;
-                    (export.as_bytes().len() <= MAX_FIELD_TEXT)
-                        .then(|| (export.as_bytes().to_vec(), shown))
-                }
-                _ => None,
+            .filter_map(|option| {
+                let read = match option {
+                    Object::String(value) => {
+                        field_text(value.as_bytes()).map(|shown| (value.as_bytes().to_vec(), shown))
+                    }
+                    Object::Array(pair) => {
+                        let mut pair = pair.iter::<PdfString<'_>>();
+                        let export = pair.next()?;
+                        let shown = pair.next().unwrap_or_else(|| export.clone());
+                        let shown = field_text(shown.as_bytes())?;
+                        (export.as_bytes().len() <= MAX_FIELD_TEXT)
+                            .then(|| (export.as_bytes().to_vec(), shown))
+                    }
+                    _ => None,
+                };
+                left_out |= read.is_none();
+                read
             })
-            .collect()
+            .collect();
+        (choices, left_out)
     }
 
-    fn options(&self) -> Vec<String> {
+    fn options(&self) -> (Vec<String>, bool) {
         match self.kind() {
-            FieldKind::Check | FieldKind::Radio => self.states(),
+            FieldKind::Check | FieldKind::Radio => (self.states(), false),
             FieldKind::Choice { .. } => {
-                self.choices().into_iter().map(|(_, shown)| shown).collect()
+                let (choices, left_out) = self.choices();
+                (
+                    choices.into_iter().map(|(_, shown)| shown).collect(),
+                    left_out,
+                )
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         }
     }
 }
@@ -458,10 +481,11 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
     else {
         return found;
     };
+    let (roots, beyond) = dicts_in(xref, &fields);
     let mut seen = HashSet::new();
-    let mut left_out = false;
+    let mut left_out = beyond;
     let mut left = MAX_FORM_TEXT;
-    let mut stack: Vec<(Referenced<'a>, Vec<Dict<'a>>, String)> = dicts_in(xref, &fields)
+    let mut stack: Vec<(Referenced<'a>, Vec<Dict<'a>>, String)> = roots
         .into_iter()
         .rev()
         .map(|field| (field, Vec::new(), String::new()))
@@ -498,10 +522,11 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
             (None, _) => prefix,
         };
         chain.insert(0, dict.clone());
-        let kids = dict
+        let (kids, beyond) = dict
             .get::<Array<'a>>("Kids")
             .map(|kids| dicts_in(xref, &kids))
             .unwrap_or_default();
+        left_out |= beyond;
         let (below, widgets): (Vec<_>, Vec<_>) =
             kids.into_iter().partition(|(_, kid)| kid.contains_key("T"));
         if below.is_empty() {
@@ -520,6 +545,10 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
             continue;
         }
         for kid in below.into_iter().rev() {
+            if stack.len() >= MAX_KIDS {
+                left_out = true;
+                break;
+            }
             let Some(rest) = left.checked_sub(name.len()) else {
                 left_out = true;
                 break;
@@ -530,7 +559,7 @@ fn terminal_fields<'a>(xref: &'a XRef, catalog: &Dict<'a>) -> Vec<Found<'a>> {
     }
     if left_out {
         tracing::warn!(
-            "a form larger than {MAX_FIELDS} fields, deeper than {MAX_TREE_DEPTH} or with text of more than {MAX_FIELD_TEXT} bytes was left partly unread"
+            "a form larger than {MAX_FIELDS} fields, deeper than {MAX_TREE_DEPTH}, wider than {MAX_KIDS} entries in one array or with text of more than {MAX_FIELD_TEXT} bytes was left partly unread"
         );
     }
     found
@@ -1654,7 +1683,7 @@ fn fill(
                 )?;
             }
             FieldKind::Choice { list, edit } => {
-                let choices = found.choices();
+                let (choices, _) = found.choices();
                 let chosen = choices.iter().position(|(export, shown)| {
                     shown == value || export.as_slice() == value.as_bytes()
                 });
@@ -2238,5 +2267,38 @@ mod tests {
         let (fields, _) = form(&pdf);
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "name");
+    }
+
+    #[test]
+    fn a_form_leaves_out_a_value_larger_than_the_reader_takes() {
+        let long = "x".repeat(MAX_FIELD_TEXT + 1);
+        let bytes = file(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 10 10] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R >>".to_owned(),
+            format!("<< /T (name) /FT /Tx /V ({long}) >>"),
+        ]);
+        let pdf = Pdf::new(Arc::new(bytes)).unwrap();
+        let (fields, _) = form(&pdf);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].value, "");
+    }
+
+    #[test]
+    fn a_form_wider_in_one_array_than_the_reader_takes_is_left_partly_unread() {
+        let filler = format!("{} 0 R ", 4).repeat(MAX_KIDS + 1);
+        let bytes = file(&[
+            format!("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{filler} 5 0 R] >> >>"),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 10 10] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R >>".to_owned(),
+            "<< /FT /Tx >>".to_owned(),
+            "<< /T (real) /FT /Tx >>".to_owned(),
+        ]);
+        let pdf = Pdf::new(Arc::new(bytes)).unwrap();
+        let (fields, _) = form(&pdf);
+        assert!(
+            !fields.iter().any(|field| field.name == "real"),
+            "a wide form was read whole"
+        );
     }
 }

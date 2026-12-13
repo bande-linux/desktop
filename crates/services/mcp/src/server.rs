@@ -9,7 +9,7 @@ use bande_intents::Manifests;
 use bande_l10n::tr;
 use serde_json::{Value as Json, json};
 
-use crate::broker::Broker;
+use crate::broker::{Broker, Connection};
 use crate::tools::{self, Overview};
 
 const VERSIONS: [&str; 3] = ["2026-07-28", "2025-11-25", "2025-06-18"];
@@ -18,6 +18,7 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+const INTERNAL: i64 = -32603;
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -55,6 +56,26 @@ impl Server {
         }));
     }
 
+    /// Whether the client says, in `_meta` or in the request that still initialises, that it has
+    /// the tasks extension.
+    fn tasks_capable(params: &Json) -> bool {
+        ["_meta", "clientCapabilities"]
+            .iter()
+            .any(|at| matches!(params[at]["tasks"], Json::Object(_) | Json::Bool(true)))
+            || matches!(
+                params["clientCapabilities"]["tasks"],
+                Json::Object(_) | Json::Bool(true)
+            )
+    }
+
+    fn capabilities(params: &Json) -> Json {
+        let mut capabilities = json!({ "tools": { "listChanged": false } });
+        if Self::tasks_capable(params) {
+            capabilities["tasks"] = json!({});
+        }
+        capabilities
+    }
+
     fn initialize(&self, id: &Json, params: &Json) {
         let asked = params["protocolVersion"].as_str().unwrap_or_default();
         let version = VERSIONS
@@ -66,8 +87,26 @@ impl Server {
             id,
             json!({
                 "protocolVersion": version,
-                "capabilities": { "tools": { "listChanged": false } },
+                "capabilities": Self::capabilities(params),
                 "serverInfo": {
+                    "name": "bande-mcp",
+                    "title": "Bande",
+                    "version": env!("CARGO_PKG_VERSION"),
+                },
+                "instructions": tools::instructions(&overview, &self.manifests),
+            }),
+        );
+    }
+
+    /// What a client that has not yet spoken asks for: the versions this speaks and what it can do.
+    fn discover(&self, id: &Json, params: &Json) {
+        let overview = Overview::of(&self.broker);
+        self.result(
+            id,
+            json!({
+                "protocolVersions": VERSIONS,
+                "capabilities": Self::capabilities(params),
+                "server": {
                     "name": "bande-mcp",
                     "title": "Bande",
                     "version": env!("CARGO_PKG_VERSION"),
@@ -83,6 +122,19 @@ impl Server {
             id,
             json!({ "tools": tools::list(&overview, &self.manifests) }),
         );
+    }
+
+    /// Tells the client how far a call it asked about has come.
+    fn progress(&self, token: &Json, done: u64, total: u64) {
+        let mut params = json!({ "progressToken": token, "progress": done });
+        if total > 0 {
+            params["total"] = json!(total);
+        }
+        self.send(&json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/progress",
+            "params": params,
+        }));
     }
 
     fn call(&self, id: &Json, params: &Json) {
@@ -103,31 +155,123 @@ impl Server {
                 return;
             }
         };
-        let answered = self.broker.connect().and_then(|mut connection| {
+        let token = match &params["_meta"]["progressToken"] {
+            Json::Null => None,
+            token @ (Json::String(_) | Json::Number(_)) => Some(token.clone()),
+            _ => {
+                invalid(tr!("The progress token is text or a number"));
+                return;
+            }
+        };
+        let asked = self.broker.connect().and_then(|mut connection| {
             match locked(&self.waiting).get_mut(&key) {
                 Some(stopper) => *stopper = connection.stopper(),
                 None => return Err(Json::Null),
             }
-            connection.call(name, arguments)
+            let told = token.is_some();
+            let token = token.clone();
+            connection.call_following(name, arguments, told, &move |done, total| match &token {
+                Some(token) => self.progress(token, done, total),
+                None => tracing::debug!("progress that was not asked for: {done}"),
+            })
         });
         if locked(&self.waiting).remove(&key).is_none() {
             return;
         }
-        let (text, failed) = match answered {
-            Ok(answer) => (answer.to_string(), false),
-            Err(error) => (error.to_string(), true),
+        let (text, failed, structured) = match asked {
+            Ok(answer) => (answer.to_string(), false, answer),
+            Err(error) => (error.to_string(), true, Json::Null),
         };
-        self.result(
-            id,
-            json!({ "content": [{ "type": "text", "text": text }], "isError": failed }),
-        );
+        let mut result =
+            json!({ "content": [{ "type": "text", "text": text }], "isError": failed });
+        if structured.is_object() {
+            result["structuredContent"] = structured;
+        }
+        self.result(id, result);
     }
 
-    /// Stops waiting for a request the client cancelled, and gives it no answer.
+    /// One task of one call, for a client that keeps track of its work. Only for a client that
+    /// says it has the tasks extension.
+    fn task(&self, id: &Json, params: &Json) {
+        let asked = Self::tasks_capable(params);
+        let Some(handle) = params["id"].as_str().filter(|_| asked) else {
+            let message = match asked {
+                true => tr!("Name the task"),
+                false => tr!("This client has not said it has the tasks extension"),
+            };
+            self.error(
+                id,
+                match asked {
+                    true => INVALID_PARAMS,
+                    false => METHOD_NOT_FOUND,
+                },
+                message,
+            );
+            return;
+        };
+        let answer = match self.broker.connect() {
+            Ok(mut connection) => connection.call("job", json!({ "job": handle })),
+            Err(error) => {
+                self.broker_lost(id, &error);
+                return;
+            }
+        };
+        self.result(id, json!({ "task": task(handle, answer) }));
+    }
+
+    /// Answers with the broker's own error, which the client can act on once it is reached.
+    fn broker_lost(&self, id: &Json, error: &Json) {
+        let message = error
+            .get("message")
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        self.error(id, INTERNAL, message);
+    }
+
+    /// The client's tasks: one for each of its calls of the last hour. Only for a client that
+    /// says it has the tasks extension.
+    fn tasks(&self, id: &Json, params: &Json) {
+        if !Self::tasks_capable(params) {
+            self.error(
+                id,
+                METHOD_NOT_FOUND,
+                tr!("This client has not said it has the tasks extension"),
+            );
+            return;
+        }
+        let mut connection = match self.broker.connect() {
+            Ok(connection) => connection,
+            Err(error) => {
+                self.broker_lost(id, &error);
+                return;
+            }
+        };
+        let listed = match connection.call("jobs", json!({})) {
+            Ok(listed) => listed,
+            Err(error) => {
+                self.broker_lost(id, &error);
+                return;
+            }
+        };
+        let tasks: Vec<Json> = listed["jobs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let job = entry["job"].as_str()?;
+                Some(json!({ "id": job, "status": entry["state"] }))
+            })
+            .collect();
+        self.result(id, json!({ "tasks": tasks }));
+    }
+
+    /// Stops waiting for a request the client cancelled, ends the job it began, and gives it no
+    /// answer.
     fn cancel(&self, params: &Json) {
         let key = params["requestId"].to_string();
-        if let Some(Some(stopper)) = locked(&self.waiting).remove(&key)
-            && let Err(error) = stopper.shutdown(std::net::Shutdown::Both)
+        if let Some(Some(mut stopper)) = locked(&self.waiting).remove(&key)
+            && let Err(error) = Connection::stop(&mut stopper)
         {
             tracing::debug!("a cancelled call had already ended: {error}");
         }
@@ -175,8 +319,11 @@ impl Server {
                 return None;
             }
             "initialize" => Self::initialize,
+            "server/discover" => Self::discover,
             "tools/list" => |server, id, _| server.list(id),
             "tools/call" => Self::call,
+            "tasks/get" => |server, id, params| server.task(id, params),
+            "tasks/list" => |server, id, params| server.tasks(id, params),
             _ => {
                 self.error(
                     &id,
@@ -202,6 +349,26 @@ impl Server {
                 None
             }
         }
+    }
+}
+
+/// One call of the agent as a task tells it: what it is doing while it runs, and how it ended.
+fn task(handle: &str, answer: Result<Json, Json>) -> Json {
+    match answer {
+        Ok(answer) => match answer["state"].as_str() {
+            Some(state @ ("running" | "waiting")) => json!({
+                "id": handle,
+                "status": state,
+                "progress": { "done": answer["done"], "total": answer["total"] },
+                "say": answer["say"],
+                "job": answer["job"],
+            }),
+            _ if answer["cancelled"].as_bool() == Some(true) => {
+                json!({ "id": handle, "status": "cancelled", "result": answer })
+            }
+            _ => json!({ "id": handle, "status": "completed", "result": answer }),
+        },
+        Err(error) => json!({ "id": handle, "status": "failed", "error": error }),
     }
 }
 

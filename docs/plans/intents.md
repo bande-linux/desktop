@@ -117,7 +117,6 @@ Search or a menu use it.
 | D3 | `accounts` | A1b | `crates/libs/intents-accounts` (`crates/libs/accounts` has no toolkit) | M |
 | D8 | `apps`, `windows`, `desktop` |  | `crates/libs/intents-apps`, `crates/platform` | M |
 | D9 | `disks` (the checks in the job), `terminal` |  | `crates/apps/disks`, `crates/apps/terminal`, `crates/libs/volumes` | M |
-| D10 | `software` |  | `crates/apps/software` | M |
 | D13 | `scanners`, when something calls its rows; `ink` of a printer once the print service reports marker levels |  | `crates/libs/intents-devices`, `crates/services/printd` | S |
 | D17 | `users`, `reports` |  | `crates/libs/intents-users`, its part of `crates/apps/settings` | M |
 | D18 | `browser`: opening first; its manifest is written by hand | | `browser/` | S |
@@ -150,7 +149,7 @@ mail. An agent that reads, shows and changes needs no prompt.
 | :--- | :--- | :--- |
 | 3 | done | gate 2 |
 | 4 | D18; A7 | |
-| 5 | A9; D9; D10; D13; D20; D22; C8; A3; A11b | |
+| 5 | A9; D9; D13; D20; D22; C8; A3; A11b | |
 | 6 | A1b, then D3; D8; C9; D17, then D19; A10; A11c | |
 | 7 | A8; C7 and A5 as decided | |
 

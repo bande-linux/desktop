@@ -1,3 +1,13 @@
+bande-desktop (0.3.0-1) unstable; urgency=medium
+
+  * Add the MCP server with Settings reachability and a Claude Code descriptor.
+  * Add the Tasks app and the Routines service: routines the person makes run
+    on their time and their keys.
+  * Open the keyring with the login password, follow password changes on disk,
+    and let the keyring name go when the last Bande session ends.
+
+ -- Mikael Hug <mikaelhug@gmail.com>  Sun, 14 Dec 2026 21:53:49 +0100
+
 bande-desktop (0.2.0-1) unstable; urgency=medium
 
   * Build every Bande package from one Debian source package.

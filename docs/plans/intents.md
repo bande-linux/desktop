@@ -12,7 +12,7 @@ by itself.
 | Broker, Settings ▸ Agents, the agents' log in Activity | built; not yet: the status item, a choice of how long the log is kept, stems and synonyms in `intents`, pictures in `get`, `today` and `tomorrow`; Stop This Agent is told from a Deny by the prompt's sentence until `bande-intents` names the answer |
 | MCP server `bande-mcp`, `bande agent add`, `test` and `skill`, the Agent Skill | built at protocol revision 2026-07-28 (stateless requests, `server/discover`, the tasks extension, progress, a cancelled request stopping its job, structured content); checked with scripted clients only, not with real agent programs |
 | Sandbox `bande-agent run` with its proxy and terminal filter | built; not yet run against the real broker with the package installed |
-| Routines | not built |
+| Routines | built; not yet: an event as a trigger (no owner declares one), a stored search and the event's things as step arguments, a short alias in Search |
 | Approval prompt with its own compositor role | built; not yet: the withdrawal time in Settings (60 seconds now), holding other programs' settings and window changes while a question is open, labelling a provider's claim, dropping an owner's temporary authorisations before an agent's critical plan, ending a critical plan when the session locks; with the broker, Stop This Agent and a third Deny ending the agent's run (both count as a Deny now) |
 | Owners | files, archives, photo and document facts, notes, calendar, contacts, tasks, mail, clock, calculator, music, recordings, dictionary, session, processes, network, devices and print, backups (not yet versions and restore), media, notifications, clipboard and documents in Text Editor |
 | Apps that serve without a window | Notes, Calendar, Contacts, Tasks, Mail, Clock, Music, Recorder and Text Editor as owners; Velox and Installer run in the background, Dictionary waits for activation; the rest is tied to a window |
@@ -38,8 +38,9 @@ by itself.
    hand-off.
 3. **Guards are stubs until built.** An intent whose guard is missing answers `Unavailable`, through
    one function in `bande-intents` that C3 replaces, so a domain does not wait for the prompt. An
-   argument that makes a plan wait (`at`, and an `until` that puts something back) is `Unavailable`,
-   and no events are declared, until C8 builds both in `bande-intents`. `account` parameters and
+   argument that makes a plan wait (`at`, and an `until` that puts something back) is `Unavailable`
+   until its owner adopts the shared timed `Timers`, which are built (C8); events are declared and
+   raised through `bande-intents` (C8), and no owner declares one yet. `account` parameters and
    properties are left out until D3.
 4. **`bande-intents` is only added to** after C1. A thing, property, parameter or enum word that two
    packages share is in the specification first.

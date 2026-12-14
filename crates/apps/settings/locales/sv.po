@@ -1966,6 +1966,9 @@ msgstr "{label} ({id})"
 msgid "What it does"
 msgstr "Vad den gör"
 
+msgid "{name} (must be given)"
+msgstr "{name} (måste anges)"
+
 msgid "Show a tile in Quick Settings"
 msgstr "Visa en bricka i snabbinställningarna"
 

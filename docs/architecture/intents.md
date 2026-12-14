@@ -738,8 +738,9 @@ of hearing it, and raised by the plan that performs the change, which names the 
 to. A caller subscribes with `Subscribe`, its limits read at that moment; delivery is at most once:
 a subscriber subscribes again when the owner changes hands and treats the gap as possibly missed.
 A subscription hears every event of its id; the narrowing by the fields of `find` on its type is
-added with the first owner that declares an event whose things span more than one container. No
-owner declares an event yet; each adds its own as its domain's work package does it.
+added with the first owner that declares an event whose things span more than one container.
+`bande-routines` declares `routines.changed` over `routines.routine`; no owner declares an event
+a routine can wait for yet, and each adds its own as its domain's work package does it.
 
 **Routines** (`bande-routines`) are the person's own, and need no agent: a trigger (a time, a key
 through the GlobalShortcuts portal, a Quick Settings tile) and a list of intents. A step is an

@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use std::time::Instant;
 
 use bande_keyboard::read_global_shortcuts;
 use bande_watch::{Changes, FolderWatch};
@@ -23,6 +24,7 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 const BUS: &str = "org.freedesktop.DBus";
 const APP: &str = "org.bande.Routines";
 const AGAIN: Duration = Duration::from_secs(20);
+const SAID: Duration = Duration::from_secs(5);
 
 /// The session the portal last made and did not take back, as the activations name it.
 type Current = Arc<Mutex<Option<OwnedObjectPath>>>;
@@ -50,6 +52,13 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
         return;
     }
     portal_rises(connection, wake.clone());
+    let portal_answers = match answers(connection) {
+        Ok(answers) => answers,
+        Err(error) => {
+            tracing::warn!("cannot hear the portal's answers: {error}");
+            return;
+        }
+    };
     let shortcuts = bande_xdg::global_shortcuts_file();
     let watched = match (
         shortcuts.clone(),
@@ -82,7 +91,7 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             let mut session = None;
             loop {
                 if session.is_none() {
-                    match make_session(&connection) {
+                    match make_session(&connection, &portal_answers) {
                         Ok(made) => {
                             *current(&heard) = Some(made.clone());
                             session = Some(made);
@@ -97,7 +106,7 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                 let Some(held) = session.as_ref() else {
                     continue;
                 };
-                if let Err(error) = bind(&connection, held, chorded(&kept)) {
+                if let Err(error) = bind(&connection, &portal_answers, held, chorded(&kept)) {
                     tracing::warn!("cannot bind the routines’ keys: {error}");
                     *current(&heard) = None;
                     close(&connection, session.take().as_ref());
@@ -164,8 +173,17 @@ fn watch_folder(file: PathBuf, watch: FolderWatch) -> Option<FolderWatch> {
 }
 
 /// The portal's answers, asked for before the call whose answer they carry.
-fn answers(connection: &Connection) -> zbus::Result<MessageIterator> {
-    MessageIterator::for_match_rule(
+/// One answer the portal gave: the request it answers, and what it said.
+struct Answer {
+    request: OwnedObjectPath,
+    code: u32,
+    results: HashMap<String, OwnedValue>,
+}
+
+/// Listens once for every answer the portal gives, so the chords wait for their own and never
+/// longer than a moment for a portal that says nothing.
+fn answers(connection: &Connection) -> zbus::Result<Receiver<Answer>> {
+    let heard = MessageIterator::for_match_rule(
         MatchRule::builder()
             .msg_type(MessageType::Signal)
             .sender(DESKTOP)?
@@ -174,7 +192,59 @@ fn answers(connection: &Connection) -> zbus::Result<MessageIterator> {
             .build(),
         connection,
         None,
-    )
+    )?;
+    let (telling, told) = channel();
+    let started = std::thread::Builder::new()
+        .name("routines-answers".to_owned())
+        .spawn(move || {
+            for message in heard.flatten() {
+                let (code, results): (u32, HashMap<String, OwnedValue>) =
+                    match message.body().deserialize() {
+                        Ok(answers) => answers,
+                        Err(error) => {
+                            tracing::warn!("cannot read one of the portal's answers: {error}");
+                            continue;
+                        }
+                    };
+                let Some(request) = message.header().path().map(|path| path.to_owned()) else {
+                    continue;
+                };
+                if telling
+                    .send(Answer {
+                        request: request.into(),
+                        code,
+                        results,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+    started
+        .map(|_| told)
+        .map_err(|error| zbus::Error::Failure(error.to_string()))
+}
+
+/// The portal's answer for one request, or none when a short time ends without it: a portal
+/// that speaks never wedges the chords.
+fn answer_for(told: &Receiver<Answer>, of: &ObjectPath) -> Result<Answer, zbus::Error> {
+    let until = Instant::now() + SAID;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match told.recv_timeout(left) {
+            Ok(answer) if answer.request.as_str() == of.as_str() => return Ok(answer),
+            Ok(_) => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(zbus::Error::Failure(
+                    "the portal did not say in time".into(),
+                ));
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(zbus::Error::Failure("the portal's answers are gone".into()));
+            }
+        }
+    }
 }
 
 fn once() -> Result<String, zbus::Error> {
@@ -183,8 +253,10 @@ fn once() -> Result<String, zbus::Error> {
 
 /// Makes one session with the portal, as `org.bande.Routines`, under tokens nothing else can
 /// answer for.
-fn make_session(connection: &Connection) -> Result<OwnedObjectPath, zbus::Error> {
-    let told = answers(connection)?;
+fn make_session(
+    connection: &Connection,
+    told: &Receiver<Answer>,
+) -> Result<OwnedObjectPath, zbus::Error> {
     let once = once()?;
     let options = HashMap::from([
         (
@@ -205,25 +277,17 @@ fn make_session(connection: &Connection) -> Result<OwnedObjectPath, zbus::Error>
     )?;
     let given = given.body();
     let given: ObjectPath = given.deserialize()?;
-    for answer in told.flatten() {
-        if answer.header().path() != Some(&given) {
-            continue;
-        }
-        let (code, results): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize()?;
-        if code != 0 {
-            return Err(zbus::Error::Failure(
-                "the portal would not make a session".into(),
-            ));
-        }
-        let Some(handle) = results.get("session_handle") else {
-            return Err(zbus::Error::Failure("the portal gave no session".into()));
-        };
-        return OwnedObjectPath::try_from(handle.try_clone()?)
-            .map_err(|_| zbus::Error::Failure("the portal gave no session".into()));
+    let Answer { code, results, .. } = answer_for(told, &given)?;
+    match code {
+        0 => results
+            .get("session_handle")
+            .and_then(|handle| handle.try_clone().ok())
+            .and_then(|handle| OwnedObjectPath::try_from(handle).ok())
+            .ok_or_else(|| zbus::Error::Failure("the portal gave no session".into())),
+        _ => Err(zbus::Error::Failure(
+            "the portal would not make a session".into(),
+        )),
     }
-    Err(zbus::Error::Failure(
-        "the portal would not say the session".into(),
-    ))
 }
 
 /// The keyed routines: those that hold a chord, with their names.
@@ -257,10 +321,10 @@ fn chorded(kept: &Arc<Kept>) -> Vec<(String, String)> {
 /// it says whether it took them, under tokens nothing else can answer for.
 fn bind(
     connection: &Connection,
+    told: &Receiver<Answer>,
     session: &OwnedObjectPath,
     shortcuts: Vec<(String, String)>,
 ) -> Result<(), zbus::Error> {
-    let told = answers(connection)?;
     let wanted: Vec<(String, HashMap<String, Value<'static>>)> = shortcuts
         .into_iter()
         .map(|(id, name)| {
@@ -283,21 +347,12 @@ fn bind(
     )?;
     let given = given.body();
     let given: ObjectPath = given.deserialize()?;
-    for answer in told.flatten() {
-        if answer.header().path() != Some(&given) {
-            continue;
-        }
-        let (code, _): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize()?;
-        return match code {
-            0 => Ok(()),
-            _ => Err(zbus::Error::Failure(
-                "the portal would not bind the chords".into(),
-            )),
-        };
+    match answer_for(told, &given)?.code {
+        0 => Ok(()),
+        _ => Err(zbus::Error::Failure(
+            "the portal would not bind the chords".into(),
+        )),
     }
-    Err(zbus::Error::Failure(
-        "the portal would not say whether it bound the chords".into(),
-    ))
 }
 
 /// Listens once for the activations of every session the portal gives this service, and starts

@@ -180,7 +180,8 @@ fn trigger(stored: &Stored) -> Option<Text<255>> {
     Some(Text::clipped(&shown))
 }
 
-/// The whole routine as one text, as a put-back takes it back.
+/// The whole routine as one text, as a put-back takes it back. What this cannot hold can
+/// neither be changed nor undone later, and is not made.
 fn earlier(stored: &Stored) -> Result<Text<65536>, Refusal> {
     serde_json::to_string(stored)
         .map_err(|error| Refusal::failed(error.to_string()))
@@ -263,31 +264,30 @@ impl Perform<Routines> for Create {
             self.every.as_ref().map(|every| every.0.as_str()),
             self.at.is_some(),
         )?;
+        let stored = Stored {
+            token: token()?,
+            name,
+            enabled: true,
+            trashed: false,
+            at,
+            zone,
+            every: self.every.map(|every| every.0),
+            missed: self.missed.unwrap_or_default(),
+            tile: self.tile.unwrap_or_default(),
+            steps,
+            arguments,
+            unattended,
+            last: None,
+            limits: kept_limits(limits)?,
+            agent: limits.agent().map(str::to_owned),
+        };
+        earlier(&stored)?;
         Ok(Plan {
             effects: effects.clone(),
-            summary: tr!("New routine “{name}”", name = name),
+            summary: tr!("New routine “{name}”", name = stored.name),
             rows,
             references: Vec::new(),
-            prepared: (
-                Stored {
-                    token: token()?,
-                    name,
-                    enabled: true,
-                    trashed: false,
-                    at,
-                    zone,
-                    every: self.every.map(|every| every.0),
-                    missed: self.missed.unwrap_or_default(),
-                    tile: self.tile.unwrap_or_default(),
-                    steps,
-                    arguments,
-                    unattended,
-                    last: None,
-                    limits: kept_limits(limits)?,
-                    agent: limits.agent().map(str::to_owned),
-                },
-                effects,
-            ),
+            prepared: (stored, effects),
         })
     }
 
@@ -520,8 +520,27 @@ impl Perform<Routines> for SetEnabled {
     fn prepare(self, owner: &Routines, limits: &Limits) -> Result<Plan<Self::Prepared>, Refusal> {
         let before = owner.served(self.routine.token())?;
         let mut effects = vec![Effect::Change];
+        let mut rows = Vec::new();
         if limits.agent().is_some() {
             effects.push(Effect::Disrupt);
+        }
+        if self.enabled {
+            let manifests = Manifests::installed();
+            let before_limits = before.limits.clone();
+            let (held, planned) = checked(
+                owner,
+                limits,
+                before_limits.as_ref(),
+                &manifests,
+                &before.steps,
+                &before.arguments,
+            )?;
+            for effect in planned {
+                if !effects.contains(&effect) {
+                    effects.push(effect);
+                }
+            }
+            rows = held;
         }
         Ok(Plan {
             effects: effects.clone(),
@@ -529,7 +548,7 @@ impl Perform<Routines> for SetEnabled {
                 true => tr!("Turn routine “{name}” on", name = before.name),
                 false => tr!("Turn routine “{name}” off", name = before.name),
             },
-            rows: Vec::new(),
+            rows,
             references: vec![before.reference()],
             prepared: (before.clone(), self.enabled, earlier(&before)?, effects),
         })
@@ -683,7 +702,7 @@ impl Perform<Routines> for Start {
 }
 
 impl Perform<Routines> for PutBack {
-    type Prepared = Stored;
+    type Prepared = (Stored, Vec<Effect>);
     type Output = Routine;
 
     fn prepare(self, owner: &Routines, limits: &Limits) -> Result<Plan<Self::Prepared>, Refusal> {
@@ -695,20 +714,40 @@ impl Perform<Routines> for PutBack {
             )));
         }
         owner.served(self.routine.token())?;
+        let manifests = Manifests::installed();
+        let kept = earlier.limits.clone();
+        let (rows, held) = checked(
+            owner,
+            limits,
+            kept.as_ref(),
+            &manifests,
+            &earlier.steps,
+            &earlier.arguments,
+        )?;
         let mut effects = vec![Effect::Change];
         if limits.agent().is_some() {
             effects.push(Effect::Disrupt);
         }
+        for effect in held {
+            if !effects.contains(&effect) {
+                effects.push(effect);
+            }
+        }
         Ok(Plan {
-            effects,
+            effects: effects.clone(),
             summary: tr!("Put routine “{name}” back", name = earlier.name),
-            rows: Vec::new(),
+            rows,
             references: vec![earlier.reference()],
-            prepared: earlier,
+            prepared: (earlier, effects),
         })
     }
 
-    fn perform(stored: Stored, owner: &Routines, job: &Job) -> Result<Done<Routine>, Refusal> {
+    fn perform(
+        (stored, effects): (Stored, Vec<Effect>),
+        owner: &Routines,
+        job: &Job,
+    ) -> Result<Done<Routine>, Refusal> {
+        job.still(&effects)?;
         owner.kept.keep(stored.clone())?;
         job.raise("routines.changed", vec![stored.reference()]);
         Ok(Done::new(formed(&stored)))

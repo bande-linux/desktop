@@ -60,7 +60,15 @@ pub struct Routine {
 pub struct Step {
     pub id: String,
     pub label: String,
-    pub parameters: Vec<(String, bande_intents::Kind)>,
+    pub parameters: Vec<Asked>,
+}
+
+/// One value a new routine's step takes, said to the person as its definition says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub must: bool,
+    pub name: String,
+    pub kind: bande_intents::Kind,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -161,7 +169,14 @@ fn offered(manifests: &Manifests) -> Vec<Step> {
                 parameters: definition
                     .parameters
                     .iter()
-                    .map(|parameter| (parameter.name.to_owned(), parameter.kind.clone()))
+                    .map(|parameter| Asked {
+                        must: parameter.required,
+                        name: match parameter.description.is_empty() {
+                            true => parameter.name.to_owned(),
+                            false => parameter.description.to_owned(),
+                        },
+                        kind: parameter.kind.clone(),
+                    })
                     .collect(),
             });
         }
@@ -203,16 +218,18 @@ fn fires(formats: &DateFormats, given: &str) -> Result<Option<String>, String> {
 }
 
 /// The one JSON object that holds the chosen step's values.
-fn step_values(values: &[String], parameters: &[(String, bande_intents::Kind)]) -> String {
+fn step_values(values: &[String], parameters: &[Asked]) -> String {
     serde_json::to_string(
         &values
             .iter()
             .zip(parameters)
             .filter(|(given, _)| !given.trim().is_empty())
-            .map(|(given, (parameter, kind))| {
+            .map(|(given, asked)| {
                 (
-                    parameter.to_owned(),
-                    kind.word_to_json(given.trim())
+                    asked.name.to_owned(),
+                    asked
+                        .kind
+                        .word_to_json(given.trim())
                         .unwrap_or(Given::String(given.clone())),
                 )
             })
@@ -519,6 +536,17 @@ fn repeat(rule: Option<&str>) -> Option<String> {
     }
 }
 
+/// The popup place of the rule `every` among the choices the pane offers.
+fn place_of(every: Option<&str>) -> usize {
+    match every {
+        None => 0,
+        Some(every) => REPEATS
+            .iter()
+            .position(|rule| *rule == every)
+            .unwrap_or_else(|| repeats(Some(every)).len() - 1),
+    }
+}
+
 /// The repeats the pane offers for the rule the routine has: the four set ones, and, when its
 /// rule is none of them, one that says only this: as it already does.
 fn repeats(every: Option<&str>) -> Vec<String> {
@@ -571,6 +599,16 @@ impl SettingsView {
             && !state.routines.iter().any(|routine| &routine.token == token)
         {
             self.detail = None;
+        }
+        if let Some(Detail::Routine(token)) = &self.detail
+            && self.routine_repeat == self.routine_repeat_kept
+            && let Some(open) = state
+                .routines
+                .iter()
+                .find(|routine| &routine.token == token)
+        {
+            self.routine_repeat_kept = place_of(open.every.as_deref());
+            self.routine_repeat = self.routine_repeat_kept;
         }
         self.routines = Some(state);
     }
@@ -651,13 +689,7 @@ impl SettingsView {
             return;
         };
         self.routine_when = String::new();
-        self.routine_repeat = match known.every.as_deref() {
-            None => 0,
-            Some(every) => REPEATS
-                .iter()
-                .position(|rule| *rule == every)
-                .unwrap_or(repeats(Some(every)).len() - 1),
-        };
+        self.routine_repeat = place_of(known.every.as_deref());
         self.routine_repeat_kept = self.routine_repeat;
         self.detail = Some(Detail::Routine(token));
         self.focus_next = Some(Anchor::Back);
@@ -792,18 +824,21 @@ impl SettingsView {
                 Some(boxed(chosen)),
             )));
             if let Some(step) = form.step(&offered) {
-                for (at, (parameter, _)) in step.parameters.iter().enumerate() {
+                for (at, asked) in step.parameters.iter().enumerate() {
                     let mut value = intent(&self.intents, move |text: String| {
                         Intent::NewRoutineValue { at, text }
                     });
-                    let given = form.values.get(at).cloned().unwrap_or_default();
-                    let field =
-                        TextField::new(parameter, &given, move |text| value(text.to_owned()))
-                            .without_text_checking();
+                    let typed = form.values.get(at).cloned().unwrap_or_default();
+                    let shown = match asked.must {
+                        true => tr!("{name} (must be given)", name = asked.name),
+                        false => asked.name.clone(),
+                    };
+                    let field = TextField::new(&shown, &typed, move |text| value(text.to_owned()))
+                        .without_text_checking();
                     self.anchors
                         .push((Anchor::Item(format!("new-routine-value:{at}")), field.id()));
                     rows.push(boxed(Row::new(
-                        Text::new(parameter, Tone::Primary),
+                        Text::new(&shown, Tone::Primary),
                         Some(boxed(field)),
                     )));
                 }

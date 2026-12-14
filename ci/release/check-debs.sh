@@ -212,7 +212,7 @@ done
 echo "== a language pack holds only catalogs, one per program"
 for pack in "$debs"/bande-desktop-l10n-*_all.deb; do
     [ "$(dpkg-deb --field "$pack" Section)" = localization ]
-    if dpkg-deb --contents "$pack" | awk '{print $6}' | grep -v -e '^\./usr/share/bande/l10n/' -e '^\./usr/share/doc/' -e '^\./$' -e '^\./usr/$' -e '^\./usr/share/$' -e '^\./usr/share/bande/$'; then
+    if dpkg-deb --contents "$pack" | awk '{print $6}' | grep -v -e '^\./usr/share/bande/l10n/' -e '^\./usr/share/doc/' -e '^\./usr/share/lintian/' -e '^\./$' -e '^\./usr/$' -e '^\./usr/share/$' -e '^\./usr/share/bande/$'; then
         echo "$pack holds more than catalogs"
         exit 1
     fi

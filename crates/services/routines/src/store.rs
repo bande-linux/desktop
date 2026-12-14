@@ -204,11 +204,19 @@ impl Kept {
             all.push(stored.clone());
         }
         self.save()?;
-        let told = |error: std::io::Error| Refusal::failed(error.to_string());
+        self.arm(&stored)
+    }
+
+    /// Arms the routine's next run: what was changed stays changed even when the timers cannot
+    /// take it, and it fires when the timers can again.
+    fn arm(&self, stored: &Stored) -> Result<(), Refusal> {
         let timers = self.timers()?;
-        match stored.arrives()? {
-            Some(when) => timers.add(when, &stored.token).map_err(told)?,
-            None => timers.forget(&stored.token).map_err(told)?,
+        let arm = match stored.arrives()? {
+            Some(when) => timers.add(when, &stored.token),
+            None => timers.forget(&stored.token),
+        };
+        if let Err(error) = arm {
+            tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }
         Ok(())
     }
@@ -236,22 +244,16 @@ impl Kept {
         token: &str,
         change: impl Fn(&Stored) -> Stored,
     ) -> Result<(), Refusal> {
-        let arm = {
+        let touched = {
             let mut all = self.locked();
             let Some(stored) = all.iter_mut().find(|stored| stored.token == token) else {
                 return Err(Refusal::not_found(tr!("There is no routine by that name")));
             };
             *stored = change(stored);
-            stored.arrives()?
+            stored.clone()
         };
         self.save()?;
-        let told = |error: std::io::Error| Refusal::failed(error.to_string());
-        let timers = self.timers()?;
-        match arm {
-            Some(when) => timers.add(when, token).map_err(told)?,
-            None => timers.forget(token).map_err(told)?,
-        }
-        Ok(())
+        self.arm(&touched)
     }
 
     /// Writes the whole list and tells the change.

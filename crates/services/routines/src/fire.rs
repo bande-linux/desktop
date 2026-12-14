@@ -205,9 +205,15 @@ pub fn limits_dict(limits: Option<&KeptLimits>) -> Dict {
     if let Some(domains) = &limits.domains {
         let mut grants = Dict::new();
         for (domain, grant) in domains {
-            if let Ok(value) = OwnedValue::try_from(zbus::zvariant::Value::from(grant_dict(grant)))
-            {
-                grants.insert(domain.clone(), value);
+            let grant = OwnedValue::try_from(zbus::zvariant::Value::from(grant_dict(grant)));
+            match grant {
+                Ok(grant) => {
+                    grants.insert(domain.clone(), grant);
+                }
+                Err(error) => {
+                    tracing::warn!("cannot keep what {domain} was allowed for this run: {error}");
+                    continue;
+                }
             }
         }
         put(&mut dict, "domains", grants);
@@ -226,7 +232,10 @@ fn grant_dict(grant: &KeptGrant) -> Dict {
 
 #[allow(clippy::mutable_key_type)]
 fn put(dict: &mut Dict, name: &str, value: impl Into<zbus::zvariant::Value<'static>>) {
-    if let Ok(value) = OwnedValue::try_from(value.into()) {
-        dict.insert(name.to_owned(), value);
+    match OwnedValue::try_from(value.into()) {
+        Ok(value) => {
+            dict.insert(name.to_owned(), value);
+        }
+        Err(error) => tracing::warn!("cannot say what {name} was allowed: {error}"),
     }
 }

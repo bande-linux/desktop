@@ -133,7 +133,11 @@ impl Timers {
             });
             kept.written()
         };
-        changed.inspect(|_| self.roused())
+        if let Err(error) = &changed {
+            tracing::warn!("cannot keep what is to arrive: {error}");
+        }
+        self.roused();
+        changed
     }
 
     /// Takes work named `key` away.
@@ -147,7 +151,11 @@ impl Timers {
                 false => kept.written(),
             }
         };
-        changed.inspect(|_| self.roused())
+        if let Err(error) = &changed {
+            tracing::warn!("cannot keep what is away: {error}");
+        }
+        self.roused();
+        changed
     }
 
     fn roused(&self) {
@@ -191,20 +199,38 @@ fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, mut arrive: impl FnMut(Due)
 }
 
 /// Takes what is due at the moment and keeps what is left: taken work leaves the kept list on
-/// disk before it is returned — when the disk will not have it, nothing is taken — and the alarm
-/// is set to the earliest time left.
+/// disk before it is returned — when the disk will not have it, nothing is taken, the work waits
+/// a second and the alarm tries again — and the alarm is set to the earliest time left.
 fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
     let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Timestamp::now().as_second();
     let (due, later): (Vec<Kept>, Vec<Kept>) =
         kept.kept.iter().cloned().partition(|kept| kept.when <= now);
     kept.kept = later;
-    if let Err(error) = kept.written() {
-        tracing::error!("cannot take what is due without writing it: {error}");
-        kept.kept.extend(due);
-        return Vec::new();
-    }
-    let next = kept.kept.iter().map(|kept| kept.when).min();
+    let due = match kept.written() {
+        Ok(()) => {
+            armed(alarm, kept.kept.iter().map(|kept| kept.when).min());
+            due
+        }
+        Err(error) => {
+            tracing::error!("cannot take what is due without writing it: {error}");
+            kept.kept.extend(due);
+            armed(alarm, Some(now + 1));
+            return Vec::new();
+        }
+    };
+    due.into_iter()
+        .filter_map(|kept| {
+            Timestamp::from_second(kept.when).ok().map(|when| Due {
+                key: kept.key,
+                when,
+            })
+        })
+        .collect()
+}
+
+/// Sets the alarm to `next`, the earliest time left, or takes it away.
+fn armed(alarm: &OwnedFd, next: Option<i64>) {
     if let Err(error) = timerfd_settime(
         alarm,
         TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET,
@@ -221,14 +247,6 @@ fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
     ) {
         tracing::warn!("cannot set the timers’ alarm: {error}");
     }
-    due.into_iter()
-        .filter_map(|kept| {
-            Timestamp::from_second(kept.when).ok().map(|when| Due {
-                key: kept.key,
-                when,
-            })
-        })
-        .collect()
 }
 
 fn drain(readable: &OwnedFd) {

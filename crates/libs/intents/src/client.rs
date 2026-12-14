@@ -643,7 +643,7 @@ impl Client {
                     if telling_raised.send(Heard::MaybeMissed).is_err() {
                         break;
                     }
-                    let mut again = AGAIN;
+                    let mut again = 1;
                     loop {
                         match again_owner.subscribe(&event, &limits) {
                             Ok(()) => break,
@@ -653,9 +653,7 @@ impl Client {
                                     return;
                                 }
                                 std::thread::sleep(std::time::Duration::from_secs(again));
-                                if again < AGAIN {
-                                    again += AGAIN;
-                                }
+                                again = (again * 2).min(AGAIN);
                             }
                         }
                     }

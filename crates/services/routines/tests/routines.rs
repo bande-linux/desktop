@@ -88,6 +88,7 @@ impl Portal {
 
     async fn bind_shortcuts(
         &self,
+        #[zbus(connection)] connection: &zbus::Connection,
         session: ObjectPath<'_>,
         shortcuts: Vec<(String, HashMap<String, OwnedValue>)>,
         parent_window: String,
@@ -98,10 +99,21 @@ impl Portal {
         }
         let made = self.made.fetch_add(1, Ordering::SeqCst);
         let _ = (session, parent_window, options);
-        Ok(ObjectPath::try_from(format!(
+        let handle = ObjectPath::try_from(format!(
             "/org/freedesktop/portal/desktop/request/test/{made}"
         ))
-        .unwrap())
+        .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+        connection
+            .emit_signal(
+                None::<&str>,
+                handle.as_ref(),
+                REQUEST,
+                "Response",
+                &(0u32, HashMap::<String, OwnedValue>::new()),
+            )
+            .await
+            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+        Ok(handle)
     }
 
     #[zbus(property)]

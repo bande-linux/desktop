@@ -115,7 +115,7 @@ pub enum RoutineChange {
     Fire {
         token: String,
         at: String,
-        every: usize,
+        every: Option<usize>,
     },
     Tile {
         token: String,
@@ -199,7 +199,7 @@ fn fires(formats: &DateFormats, given: &str) -> Result<Option<String>, String> {
         .time(time)
         .build()
         .map(|at| Some(at.to_string()))
-        .map_err(|error| error.to_string())
+        .map_err(|_| refused())
 }
 
 /// The one JSON object that holds the chosen step's values.
@@ -250,7 +250,7 @@ fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> 
             ))),
         }
     })
-    .map_err(|error: std::io::Error| error.to_string())
+    .map_err(|error| format!("{}: {error}", tr!("The key cannot be kept")))
 }
 
 fn carry_out(
@@ -292,8 +292,10 @@ fn carry_out(
             RoutineChange::Fire { token, at, every } => {
                 let mut values = json!({
                     "routine": reference(token),
-                    "every": REPEATS.get(*every).copied().unwrap_or_default()
                 });
+                if let Some(every) = every {
+                    values["every"] = json!(REPEATS.get(*every).copied().unwrap_or_default());
+                }
                 if let Some(fires) = fires(&DateFormats::for_language(), at)? {
                     values["at"] = json!(fires);
                 }
@@ -468,14 +470,20 @@ fn repeat(rule: Option<&str>) -> Option<String> {
     }
 }
 
-fn repeats() -> Vec<String> {
-    [
+/// The repeats the pane offers for the rule the routine has: the four set ones, and, when its
+/// rule is none of them, one that says only this: as it already does.
+fn repeats(every: Option<&str>) -> Vec<String> {
+    let mut labels = [
         tr!("One time"),
         tr!("Every day"),
         tr!("Every week"),
         tr!("Every month"),
     ]
-    .to_vec()
+    .to_vec();
+    if every.is_some_and(|rule| REPEATS.iter().position(|kept| *kept == rule).is_none()) {
+        labels.push(tr!("As it already does"));
+    }
+    labels
 }
 
 impl SettingsView {
@@ -581,15 +589,14 @@ impl SettingsView {
             return;
         };
         self.routine_when = String::new();
-        self.routine_repeat = known
-            .every
-            .as_deref()
-            .and_then(|every| {
-                REPEATS
-                    .iter()
-                    .position(|rule| !rule.is_empty() && *rule == every)
-            })
-            .unwrap_or_default();
+        self.routine_repeat = match known.every.as_deref() {
+            None => 0,
+            Some(every) => REPEATS
+                .iter()
+                .position(|rule| *rule == every)
+                .unwrap_or(repeats(Some(every)).len() - 1),
+        };
+        self.routine_repeat_kept = self.routine_repeat;
         self.detail = Some(Detail::Routine(token));
         self.focus_next = Some(Anchor::Back);
         *self.scroll.borrow_mut() = Default::default();
@@ -680,7 +687,7 @@ impl SettingsView {
                 .caption(),
             ),
         ));
-        let labels = repeats();
+        let labels = repeats(None);
         let every = intent(&self.intents, Intent::NewRoutineEvery);
         let chosen = PopUpButton::new(
             &tr!("Repeats"),
@@ -840,7 +847,7 @@ impl SettingsView {
                 .caption(),
             ),
         ));
-        let labels = repeats();
+        let labels = repeats(routine.every.as_deref());
         let every = intent(&self.intents, Intent::RoutineRepeat);
         let shown = PopUpButton::new(
             &tr!("Repeats"),
@@ -856,10 +863,12 @@ impl SettingsView {
             Text::new(&tr!("Repeats"), Tone::Primary),
             Some(boxed(shown)),
         )));
+        let every = (self.routine_repeat != self.routine_repeat_kept)
+            .then_some(self.routine_repeat.min(labels.len() - 1));
         let change = RoutineChange::Fire {
             token: routine.token.clone(),
             at: self.routine_when.clone(),
-            every: self.routine_repeat,
+            every,
         };
         let mut apply = intent(&self.intents, move |(): ()| {
             Intent::Routine(RoutinesCommand::Change(change.clone()))

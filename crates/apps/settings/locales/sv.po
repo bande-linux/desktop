@@ -1915,6 +1915,9 @@ msgstr "Varje vecka"
 msgid "Every month"
 msgstr "Varje månad"
 
+msgid "As it already does"
+msgstr "Som den redan gör"
+
 msgid "{each} from {when}"
 msgstr "{each} från {when}"
 

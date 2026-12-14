@@ -348,6 +348,7 @@ impl Perform<Routines> for Update {
             None => before.every.clone(),
         };
         let (at, zone) = at_zone(at, zone, every.as_deref())?;
+        let earlier = earlier(&before)?;
         let stored = Stored {
             name,
             steps,
@@ -362,7 +363,6 @@ impl Perform<Routines> for Update {
             agent: limits.agent().map(str::to_owned).or(before.agent.clone()),
             ..before
         };
-        let earlier = earlier(&stored)?;
         Ok(Plan {
             effects: effects.clone(),
             summary: tr!("Change routine “{name}”", name = stored.name),

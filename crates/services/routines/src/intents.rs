@@ -57,7 +57,7 @@ pub struct Get {
 #[intent(
     id = "routines.create",
     title = text!("New Routine"),
-    effects = [Change, Disrupt, Send],
+    effects = [Change, Disrupt, Send, Show, Critical],
     undo
 )]
 pub struct Create {
@@ -84,7 +84,7 @@ pub struct Create {
 #[intent(
     id = "routines.update",
     title = text!("Change Routine"),
-    effects = [Change, Disrupt, Send],
+    effects = [Change, Disrupt, Send, Show, Critical],
     undo
 )]
 pub struct Update {
@@ -123,7 +123,11 @@ pub struct Restore {
 
 /// Run a routine now.
 #[derive(Intent)]
-#[intent(id = "routines.start", title = text!("Run Routine"), effects = [Change, Disrupt, Send])]
+#[intent(
+    id = "routines.start",
+    title = text!("Run Routine"),
+    effects = [Change, Disrupt, Send, Show, Critical]
+)]
 pub struct Start {
     pub routine: Ref<Routine>,
 }

@@ -32,7 +32,9 @@ pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<
     )
 }
 
-/// Its time arrived. The timer entry is already taken; the next run is armed before this runs.
+/// Its time arrived. The timer entry is already taken; the next run is armed before this runs,
+/// and what an agent made stays off while that agent is stopped: it can keep nothing of what it
+/// was allowed without it.
 pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Timestamp) {
     let mut stored = match kept.one(token) {
         Some(stored) if stored.enabled && !stored.trashed => stored,
@@ -50,8 +52,6 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         }
         return;
     }
-    // What an agent made stays off while that agent is stopped: it can keep nothing of what it
-    // was allowed without it.
     if let Some(agent) = &stored.agent
         && !agent_running(connection, agent)
     {

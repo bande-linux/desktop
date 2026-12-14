@@ -188,9 +188,6 @@ fn bind(
     session: &OwnedObjectPath,
     shortcuts: Vec<(String, String)>,
 ) -> Result<(), zbus::Error> {
-    if shortcuts.is_empty() {
-        return Ok(());
-    }
     let wanted: Vec<(String, HashMap<String, Value<'static>>)> = shortcuts
         .into_iter()
         .map(|(id, name)| {

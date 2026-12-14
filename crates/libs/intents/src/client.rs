@@ -15,6 +15,8 @@ use crate::{
     Access, Dict, Effect, Limits, Manifests, Opened, PATH, Reason, Refusal, Written, dict_to_json,
 };
 
+const AGAIN: u64 = 20;
+
 const INTERFACE: &str = "org.bande.Intents";
 const BUS: &str = "org.freedesktop.DBus";
 const OWNER_CHANGED: &str = "NameOwnerChanged";
@@ -583,8 +585,9 @@ impl Client {
     }
 
     /// Subscribes to `event` on the owner at `bus`, within the limits of every call of this
-    /// client; the owner is told again whenever it changes hands, heard as
-    /// [`Heard::MaybeMissed`], so the gap in between is never taken for heard events.
+    /// client; the owner is told again whenever it changes hands and until it takes the
+    /// telling, heard as [`Heard::MaybeMissed`] each time, so no gap in between is ever
+    /// taken for heard events.
     pub fn subscribe(&self, bus: &str, event: &str) -> Result<Subscribed, Refusal> {
         let (telling, hearing) = std::sync::mpsc::channel();
         let raised = MatchRule::builder()
@@ -640,8 +643,21 @@ impl Client {
                     if telling_raised.send(Heard::MaybeMissed).is_err() {
                         break;
                     }
-                    if let Err(error) = again_owner.subscribe(&event, &limits) {
-                        tracing::warn!("{bus} does not hear {event} again: {error}");
+                    let mut again = AGAIN;
+                    loop {
+                        match again_owner.subscribe(&event, &limits) {
+                            Ok(()) => break,
+                            Err(error) => {
+                                tracing::warn!("{bus} does not hear {event} again: {error}");
+                                if telling_raised.send(Heard::MaybeMissed).is_err() {
+                                    return;
+                                }
+                                std::thread::sleep(std::time::Duration::from_secs(again));
+                                if again < AGAIN {
+                                    again += AGAIN;
+                                }
+                            }
+                        }
                     }
                 }
             })

@@ -206,8 +206,9 @@ fn earlier(stored: &Stored) -> Result<Text<65536>, Refusal> {
 /// step's owner says, by preparing it with these values — and `disrupt` when an agent asked for
 /// the change.
 fn checked(
-    client: &Client,
+    owner: &Routines,
     limits: &Limits,
+    kept: Option<&crate::store::KeptLimits>,
     manifests: &Manifests,
     runs: &[String],
     values: &[serde_json::Value],
@@ -215,6 +216,10 @@ fn checked(
     if runs.is_empty() {
         return Err(Refusal::invalid("steps", vec![tr!("at least one intent")]));
     }
+    let client = owner.client(limits)?;
+    let kept_client = kept
+        .filter(|_| limits.agent().is_none())
+        .map(|kept| Client::new(&owner.connection).limited(crate::fire::limits_dict(Some(kept))));
     let held = || tr!("one JSON object per step");
     let mut effects = vec![Effect::Change];
     let mut rows = Vec::new();
@@ -226,6 +231,9 @@ fn checked(
             return Err(Refusal::invalid("arguments", vec![held()]));
         };
         let arguments = definition.arguments_from_json(step, object)?;
+        if let Some(kept_client) = &kept_client {
+            kept_client.prepare(&manifest.bus, step, &arguments)?;
+        }
         let planned = client.prepare(&manifest.bus, step, &arguments)?;
         for effect in &planned.effects {
             if !effects.contains(effect) {
@@ -254,13 +262,7 @@ impl Perform<Routines> for Create {
         let steps: Vec<String> = self.steps.0.iter().map(|step| step.0.clone()).collect();
         let arguments = objects(&self.arguments, steps.len())?;
         let unattended = numbered(&self.unattended, steps.len())?;
-        let (rows, effects) = checked(
-            &owner.client(limits)?,
-            limits,
-            &manifests,
-            &steps,
-            &arguments,
-        )?;
+        let (rows, effects) = checked(owner, limits, None, &manifests, &steps, &arguments)?;
         let at = self.at.as_ref().map(|at| at.timestamp().as_second());
         let zone = self
             .at
@@ -338,14 +340,14 @@ impl Perform<Routines> for Update {
             Some(unattended) => numbered(unattended, steps.len())?,
             None => before.unattended.clone(),
         };
-        let (rows, effects) = checked(
-            &owner.client(limits)?,
-            limits,
-            &manifests,
-            &steps,
-            &arguments,
-        )?;
-        let at = self.at.as_ref().map(|at| at.timestamp().as_second());
+        let kept = kept_limits(limits)?.or(before.limits.clone());
+        let (rows, effects) =
+            checked(owner, limits, kept.as_ref(), &manifests, &steps, &arguments)?;
+        let at = self
+            .at
+            .as_ref()
+            .map(|at| at.timestamp().as_second())
+            .or(before.at);
         let zone = self
             .at
             .as_ref()
@@ -367,7 +369,7 @@ impl Perform<Routines> for Update {
             every,
             missed: self.missed.unwrap_or(before.missed),
             tile: self.tile.unwrap_or(before.tile),
-            limits: kept_limits(limits)?.or(before.limits.clone()),
+            limits: kept,
             agent: limits.agent().map(str::to_owned).or(before.agent.clone()),
             ..before
         };
@@ -648,8 +650,9 @@ impl Perform<Routines> for Start {
         let manifests = Manifests::installed();
         let client = owner.client(limits)?;
         let (rows, effects) = checked(
-            &client,
+            owner,
             limits,
+            stored.limits.as_ref(),
             &manifests,
             &stored.steps,
             &stored.arguments,

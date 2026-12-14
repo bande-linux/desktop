@@ -488,6 +488,38 @@ fn load_artworks(outbox: Outbox<(String, Option<Image>)>) -> Option<Sender<(Stri
     }
 }
 
+/// Runs the routine a tile names, off the input thread, and says so when it refuses.
+fn run_routine(session: &Connection, token: &str) {
+    let refused = Client::new(session)
+        .perform_json(
+            &Manifests::installed(),
+            "routines.start",
+            &serde_json::json!({
+                "routine": format!("routines.routine:{token}")
+            }),
+        )
+        .map(drop)
+        .map_err(|refused| refused.message);
+    if let Err(what) = refused
+        && let Err(error) = notify(
+            session,
+            &Request {
+                app_name: "",
+                replaces_id: 0,
+                app_icon: "",
+                summary: &tr!("The routine did not run"),
+                body: &what,
+                actions: &[],
+                urgency: bande_notify::Urgency::Normal,
+                sound: None,
+                desktop_entry: Some("org.bande.Routines"),
+            },
+        )
+    {
+        tracing::warn!("cannot tell that a routine did not run: {error}");
+    }
+}
+
 /// Follows the routines that ask for a tile, so Quick Settings runs them from one.
 fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
     let client = Client::new(connection);
@@ -696,42 +728,6 @@ impl QuickSettings {
         }
     }
 
-    /// Runs the routine its tile names, and says so when it refuses.
-    fn start_routine(&self, token: &str) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let refused = Client::new(session)
-            .perform_json(
-                &Manifests::installed(),
-                "routines.start",
-                &serde_json::json!({
-                    "routine": format!("routines.routine:{token}")
-                }),
-            )
-            .map(drop)
-            .map_err(|refused| refused.message);
-        if let Err(what) = refused {
-            let shown = notify(
-                session,
-                &Request {
-                    app_name: "",
-                    replaces_id: 0,
-                    app_icon: "",
-                    summary: &bande_l10n::tr!("The routine did not run"),
-                    body: &what,
-                    actions: &[],
-                    urgency: bande_notify::Urgency::Normal,
-                    sound: None,
-                    desktop_entry: Some("org.bande.Routines"),
-                },
-            );
-            if let Err(error) = shown {
-                tracing::warn!("cannot tell that a routine did not run: {error}");
-            }
-        }
-    }
-
     fn panel_rect(&self, window: &Window, height: f32) -> Rect {
         let (width, surface_height) = window.size();
         place_beside(
@@ -896,7 +892,14 @@ impl QuickSettings {
                 self.launch(window, SETTINGS_APP, &["bande-settings"]);
                 self.dismiss(window);
             }
-            Change::Routine(token) => self.start_routine(&token),
+            Change::Routine(token) => {
+                let session = self.session.clone();
+                std::thread::spawn(move || {
+                    if let Some(session) = &session {
+                        run_routine(session, &token);
+                    }
+                });
+            }
             Change::Player(bus_name) => {
                 self.players.promote(&bus_name);
                 self.load_artwork();

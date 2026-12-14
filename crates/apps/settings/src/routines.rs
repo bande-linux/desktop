@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::{self, Sender};
 
-use bande_datetime::local_zone;
+use bande_datetime::{DateFormats, local_zone};
 use bande_intents::{Client, Dict, Manifests, Refusal, text};
 use bande_keyboard::{
     GlobalShortcut, Trigger, assign, read_global_shortcuts, write_global_shortcuts,
@@ -181,6 +181,22 @@ fn reference(token: &str) -> String {
     format!("routines.routine:{token}")
 }
 
+/// The instant the person typed as a first fire, in their formats, or why it is not one.
+fn fires(formats: &DateFormats, given: &str) -> Option<String> {
+    let text = given.trim();
+    let (date_text, time_text) = text.split_once(' ')?;
+    let time = formats.parse_time(time_text)?;
+    formats
+        .parse_date(date_text)?
+        .to_zoned(local_zone())
+        .ok()?
+        .with()
+        .time(time)
+        .build()
+        .ok()
+        .map(|at| at.to_string())
+}
+
 /// The one JSON object that holds the chosen step's values.
 fn step_values(values: &[String], parameters: &[String]) -> String {
     serde_json::to_string(
@@ -250,8 +266,8 @@ fn carry_out(
                 "steps": [step.id],
                 "arguments": [step_values(&form.values, &step.parameters)],
             });
-            if !form.at.trim().is_empty() {
-                values["at"] = json!(form.at.trim());
+            if let Some(at) = fires(&DateFormats::for_language(), &form.at) {
+                values["at"] = json!(at);
             }
             if let Some(rule) = REPEATS.get(form.every).filter(|rule| !rule.is_empty()) {
                 values["every"] = json!(rule);
@@ -273,8 +289,8 @@ fn carry_out(
                     "routine": reference(token),
                     "every": REPEATS.get(*every).copied().unwrap_or_default()
                 });
-                if !at.trim().is_empty() {
-                    values["at"] = json!(at.trim());
+                if let Some(fires) = fires(&DateFormats::for_language(), at) {
+                    values["at"] = json!(fires);
                 }
                 perform(client, manifests, "routines.update", &values)
             }

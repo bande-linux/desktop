@@ -5,7 +5,7 @@ package C8.
 
 | Thing | Properties (* foreign, ~ name) | In `find` |
 | :--- | :--- | :--- |
-| `routines.routine` | name~ text, trigger text, steps list<text>, tile bool, unattended list<text>, missed bool, enabled bool, last date_time, by_agent bool | name, enabled |
+| `routines.routine` | name~ text, trigger text, at date_time, every text, steps list<text>, tile bool, unattended list<text>, missed bool, enabled bool, last date_time, by_agent bool | name, enabled |
 
 | Intent | Parameters | Effects | Undo | Code | P |
 | :--- | :--- | :--- | :--- | :--- | :--- |

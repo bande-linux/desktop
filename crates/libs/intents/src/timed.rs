@@ -176,7 +176,8 @@ fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, mut arrive: impl FnMut(Due)
 }
 
 /// Takes what is due at the moment and keeps what is left: taken work leaves the kept list on
-/// disk before it is returned, and the alarm is set to the earliest time left.
+/// disk before it is returned — when the disk will not have it, nothing is taken — and the alarm
+/// is set to the earliest time left.
 fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
     let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Timestamp::now().as_second();
@@ -184,7 +185,9 @@ fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
         kept.kept.iter().cloned().partition(|kept| kept.when <= now);
     kept.kept = later;
     if let Err(error) = kept.written() {
-        tracing::error!("{error}");
+        tracing::error!("cannot take what is due without writing it: {error}");
+        kept.kept.extend(due);
+        return Vec::new();
     }
     let next = kept.kept.iter().map(|kept| kept.when).min();
     if let Err(error) = timerfd_settime(

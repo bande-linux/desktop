@@ -4,11 +4,11 @@ Origin: vendor, https://codeberg.org/librewolf/source/src/commit/553f147001a6007
 Forwarded: not-needed
 Last-Update: 2026-11-07
 
-Index: firefox-esr-153.6.0esr/services/settings/RemoteSettings.worker.mjs
+Index: firefox-esr-153.9.0esr/services/settings/RemoteSettings.worker.mjs
 ===================================================================
---- firefox-esr-153.6.0esr.orig/services/settings/RemoteSettings.worker.mjs
-+++ firefox-esr-153.6.0esr/services/settings/RemoteSettings.worker.mjs
-@@ -62,12 +62,16 @@ const Agent = {
+--- firefox-esr-153.9.0esr.orig/services/settings/RemoteSettings.worker.mjs
++++ firefox-esr-153.9.0esr/services/settings/RemoteSettings.worker.mjs
+@@ -60,12 +60,16 @@ const Agent = {
     *
     * @param {string} bucket
     * @param {string} collection
@@ -27,10 +27,10 @@ Index: firefox-esr-153.6.0esr/services/settings/RemoteSettings.worker.mjs
      );
      if (records === null) {
        // Return -1 if file is missing.
-Index: firefox-esr-153.6.0esr/services/settings/RemoteSettingsClient.sys.mjs
+Index: firefox-esr-153.9.0esr/services/settings/RemoteSettingsClient.sys.mjs
 ===================================================================
---- firefox-esr-153.6.0esr.orig/services/settings/RemoteSettingsClient.sys.mjs
-+++ firefox-esr-153.6.0esr/services/settings/RemoteSettingsClient.sys.mjs
+--- firefox-esr-153.9.0esr.orig/services/settings/RemoteSettingsClient.sys.mjs
++++ firefox-esr-153.9.0esr/services/settings/RemoteSettingsClient.sys.mjs
 @@ -209,12 +209,21 @@ class AttachmentDownloader extends Downl
      return cacheImpl;
    }
@@ -86,25 +86,25 @@ Index: firefox-esr-153.6.0esr/services/settings/RemoteSettingsClient.sys.mjs
      );
      if (result < 0) {
        lazy.console.debug(`${this.identifier} no dump available`);
-Index: firefox-esr-153.6.0esr/services/settings/RemoteSettingsWorker.sys.mjs
+Index: firefox-esr-153.9.0esr/services/settings/RemoteSettingsWorker.sys.mjs
 ===================================================================
---- firefox-esr-153.6.0esr.orig/services/settings/RemoteSettingsWorker.sys.mjs
-+++ firefox-esr-153.6.0esr/services/settings/RemoteSettingsWorker.sys.mjs
-@@ -162,8 +162,8 @@ class Worker {
+--- firefox-esr-153.9.0esr.orig/services/settings/RemoteSettingsWorker.sys.mjs
++++ firefox-esr-153.9.0esr/services/settings/RemoteSettingsWorker.sys.mjs
+@@ -138,8 +138,8 @@ class Worker {
      ]);
    }
  
 -  async importJSONDump(bucket, collection) {
--    return this._execute("importJSONDump", [bucket, collection], {
+-    return this._execute("importJSONDump", [bucket, collection]);
 +  async importJSONDump(bucket, collection, allowedCollections, allowedCollectionsFromDump) {
-+    return this._execute("importJSONDump", [bucket, collection, allowedCollections, allowedCollectionsFromDump], {
-       mustComplete: true,
-     });
++    return this._execute("importJSONDump", [bucket, collection, allowedCollections, allowedCollectionsFromDump]);
    }
-Index: firefox-esr-153.6.0esr/services/settings/SharedUtils.sys.mjs
+ 
+   async checkFileHash(filepath, size, hash) {
+Index: firefox-esr-153.9.0esr/services/settings/SharedUtils.sys.mjs
 ===================================================================
---- firefox-esr-153.6.0esr.orig/services/settings/SharedUtils.sys.mjs
-+++ firefox-esr-153.6.0esr/services/settings/SharedUtils.sys.mjs
+--- firefox-esr-153.9.0esr.orig/services/settings/SharedUtils.sys.mjs
++++ firefox-esr-153.9.0esr/services/settings/SharedUtils.sys.mjs
 @@ -34,8 +34,13 @@ export var SharedUtils = {
     *
     * @param {string}  bucket
@@ -196,10 +196,10 @@ Index: firefox-esr-153.6.0esr/services/settings/SharedUtils.sys.mjs
 +    return false;
 +  },
  };
-Index: firefox-esr-153.6.0esr/services/settings/Utils.sys.mjs
+Index: firefox-esr-153.9.0esr/services/settings/Utils.sys.mjs
 ===================================================================
---- firefox-esr-153.6.0esr.orig/services/settings/Utils.sys.mjs
-+++ firefox-esr-153.6.0esr/services/settings/Utils.sys.mjs
+--- firefox-esr-153.9.0esr.orig/services/settings/Utils.sys.mjs
++++ firefox-esr-153.9.0esr/services/settings/Utils.sys.mjs
 @@ -91,6 +91,18 @@ XPCOMUtils.defineLazyPreferenceGetter(
    false
  );
@@ -256,10 +256,10 @@ Index: firefox-esr-153.6.0esr/services/settings/Utils.sys.mjs
        timestamp,
        serverTimeMillis,
        backoffSeconds,
-Index: firefox-esr-153.6.0esr/toolkit/components/search/SearchEngineSelector.sys.mjs
+Index: firefox-esr-153.9.0esr/toolkit/components/search/SearchEngineSelector.sys.mjs
 ===================================================================
---- firefox-esr-153.6.0esr.orig/toolkit/components/search/SearchEngineSelector.sys.mjs
-+++ firefox-esr-153.6.0esr/toolkit/components/search/SearchEngineSelector.sys.mjs
+--- firefox-esr-153.9.0esr.orig/toolkit/components/search/SearchEngineSelector.sys.mjs
++++ firefox-esr-153.9.0esr/toolkit/components/search/SearchEngineSelector.sys.mjs
 @@ -409,13 +409,7 @@ export class SearchEngineSelector {
     *   could be obtained.
     */

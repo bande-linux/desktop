@@ -19,6 +19,9 @@ msgstr "Filer kan inte öppnas just nu"
 msgid "The file was not replaced"
 msgstr "Filen ersattes inte"
 
+msgid "Nothing can do “{id}”"
+msgstr "Inget kan utföra “{id}”"
+
 msgid "There is nothing to undo"
 msgstr "Det finns inget att ångra"
 

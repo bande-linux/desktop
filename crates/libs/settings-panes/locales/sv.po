@@ -121,6 +121,9 @@ msgstr "Historik"
 msgid "Agents"
 msgstr "Agenter"
 
+msgid "Routines"
+msgstr "Rutiner"
+
 msgid "Join networks and see how you are connected"
 msgstr "Anslut till nätverk och se hur du är ansluten"
 
@@ -223,6 +226,9 @@ msgstr "Vad som har ändrats åt dig, och hur du ångrar det"
 msgid "Programs you let use your apps, and what each may do"
 msgstr "Program som du låter använda dina appar, och vad vart och ett får göra"
 
+msgid "Your intents that run by themselves, at a time or by a key"
+msgstr "Dina avsikter som körs på egen hand, vid en tid eller genom en tangent"
+
 msgid "wireless, wlan, internet, network"
 msgstr "trådlöst, wlan, internet, nätverk"
 
@@ -324,6 +330,9 @@ msgstr "ångra, historik, ändringar, kvitton, vad hände, logg"
 
 msgid "agent, assistant, permissions, stop"
 msgstr "agent, assistent, behörigheter, stoppa"
+
+msgid "automation, automatic, schedule, timer, at a time, key, shortcut, tile, run by itself"
+msgstr "automation, automatisk, schemalägg, tidur, vid en tid, tangent, snabbtangent, bricka, körs själv"
 
 msgid "When available"
 msgstr "När de finns"
@@ -1367,6 +1376,9 @@ msgstr "fjärrinloggning, ssh, säkerhet, inloggningssida, captive portal, anslu
 
 msgid "undo, undo changes, history, take back"
 msgstr "ångra, ångra ändringar, historik, ta tillbaka"
+
+msgid "routine, add routine, run a routine, key for a routine"
+msgstr "rutin, lägg till rutin, kör en rutin, tangent för en rutin"
 
 msgid "agent, add agent, permissions, stop"
 msgstr "agent, lägg till agent, behörigheter, stoppa"

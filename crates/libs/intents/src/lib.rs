@@ -37,7 +37,7 @@ pub use domain::{Domain, Things};
 pub use files::{Access, Files, Opened, Written};
 pub use limits::Limits;
 pub use manifest::{EventDefinition, MANIFESTS, Manifest, Manifests};
-pub use owner::{Current, Owner, PATH, Serving};
+pub use owner::{Current, Owner, PATH, Serving, token};
 pub use plan::{
     Computed, ComputedList, Describe, Done, Find, Found, Job, Output, Perform, Plan, Record, Row,
     RowKind, Store, Undo, Unit, Wanted,

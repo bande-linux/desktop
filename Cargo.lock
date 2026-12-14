@@ -2146,7 +2146,6 @@ name = "bande-routines"
 version = "0.2.0"
 dependencies = [
  "bande-bus",
- "bande-cli",
  "bande-datetime",
  "bande-icalendar",
  "bande-intents",
@@ -2156,11 +2155,9 @@ dependencies = [
  "bande-notes",
  "bande-notify",
  "bande-test-bus",
- "bande-test-intents",
  "bande-watch",
  "bande-xdg",
  "jiff",
- "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",

@@ -181,20 +181,25 @@ fn reference(token: &str) -> String {
     format!("routines.routine:{token}")
 }
 
-/// The instant the person typed as a first fire, in their formats, or why it is not one.
-fn fires(formats: &DateFormats, given: &str) -> Option<String> {
+/// The instant the person typed as a first fire, in their formats; an empty field is none,
+/// and one that is not a date and time in their formats is refused.
+fn fires(formats: &DateFormats, given: &str) -> Result<Option<String>, String> {
     let text = given.trim();
-    let (date_text, time_text) = text.split_once(' ')?;
-    let time = formats.parse_time(time_text)?;
-    formats
-        .parse_date(date_text)?
-        .to_zoned(local_zone())
-        .ok()?
-        .with()
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let refused = || tr!("Enter it as 2027-01-01 09:00");
+    let (date_text, time_text) = text.split_once(' ').ok_or_else(refused)?;
+    let time = formats.parse_time(time_text).ok_or_else(refused)?;
+    let date = formats
+        .parse_date(date_text)
+        .and_then(|date| date.to_zoned(local_zone()).ok())
+        .ok_or_else(refused)?;
+    date.with()
         .time(time)
         .build()
-        .ok()
-        .map(|at| at.to_string())
+        .map(|at| Some(at.to_string()))
+        .map_err(|error| error.to_string())
 }
 
 /// The one JSON object that holds the chosen step's values.
@@ -266,7 +271,7 @@ fn carry_out(
                 "steps": [step.id],
                 "arguments": [step_values(&form.values, &step.parameters)],
             });
-            if let Some(at) = fires(&DateFormats::for_language(), &form.at) {
+            if let Some(at) = fires(&DateFormats::for_language(), &form.at)? {
                 values["at"] = json!(at);
             }
             if let Some(rule) = REPEATS.get(form.every).filter(|rule| !rule.is_empty()) {
@@ -289,7 +294,7 @@ fn carry_out(
                     "routine": reference(token),
                     "every": REPEATS.get(*every).copied().unwrap_or_default()
                 });
-                if let Some(fires) = fires(&DateFormats::for_language(), at) {
+                if let Some(fires) = fires(&DateFormats::for_language(), at)? {
                     values["at"] = json!(fires);
                 }
                 perform(client, manifests, "routines.update", &values)

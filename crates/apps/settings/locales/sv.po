@@ -1879,6 +1879,9 @@ msgstr "Skilj namnen som ska nås direkt åt med kommatecken, till exempel local
 msgid "This account has no configuration folder."
 msgstr "Kontot har ingen konfigurationsmapp."
 
+msgid "Enter it as 2027-01-01 09:00"
+msgstr "Skriv den som 2027-01-01 09:00"
+
 msgid "The key cannot be kept"
 msgstr "Nyckeln kan inte sparas"
 

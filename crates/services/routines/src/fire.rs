@@ -36,7 +36,7 @@ pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<
 /// and what an agent made stays off while that agent is stopped: it can keep nothing of what it
 /// was allowed without it.
 pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Timestamp) {
-    let mut stored = match kept.one(token) {
+    let stored = match kept.one(token) {
         Some(stored) if stored.enabled && !stored.trashed => stored,
         _ => return,
     };
@@ -47,7 +47,7 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
             &stored,
             tr!("It did not run: it is more than ten minutes late."),
         );
-        if let Err(error) = kept.keep(stored.clone()) {
+        if let Err(error) = kept.armed(token) {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }
         return;
@@ -56,13 +56,12 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         && !agent_running(connection, agent)
     {
         tracing::info!("“{}” does not run: {agent} is stopped", stored.name);
-        if let Err(error) = kept.keep(stored.clone()) {
+        if let Err(error) = kept.armed(token) {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }
         return;
     }
-    stored.last = Some(Timestamp::now().as_second());
-    if let Err(error) = kept.keep(stored.clone()) {
+    if let Err(error) = kept.fired(token, Timestamp::now().as_second()) {
         tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         return;
     }
@@ -168,7 +167,14 @@ fn agent_running(connection: &Connection, name: &str) -> bool {
             return false;
         }
     };
-    let Some(agents) = agents.ok().and_then(|agents| agents.as_array().cloned()) else {
+    let agents = match agents {
+        Ok(agents) => agents,
+        Err(error) => {
+            tracing::warn!("cannot read the agents’ answer: {error}");
+            return false;
+        }
+    };
+    let Some(agents) = agents.as_array().cloned() else {
         return false;
     };
     agents

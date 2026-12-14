@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bande_keyboard::read_global_shortcuts;
@@ -22,6 +22,13 @@ const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const APP: &str = "org.bande.Routines";
 const AGAIN: Duration = Duration::from_secs(20);
+
+/// The session the portal last made and did not take back, as the activations name it.
+type Current = Arc<Mutex<Option<OwnedObjectPath>>>;
+
+fn current(heard: &Current) -> MutexGuard<'_, Option<OwnedObjectPath>> {
+    heard.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Follows the person's chords: binds the keyed routines through the portal, again whenever the
 /// routines or their chords change, and starts the routine an activation names.
@@ -65,14 +72,17 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
         .name("routines-chords".to_owned())
         .spawn(move || {
             let _watch = watched;
+            let heard: Current = Arc::new(Mutex::new(None));
+            if let Err(error) = hear(&connection, Arc::clone(&kept), Arc::clone(&heard)) {
+                tracing::warn!("cannot hear the routines’ keys: {error}");
+                return;
+            }
             let mut session = None;
             loop {
                 if session.is_none() {
                     match make_session(&connection) {
                         Ok(made) => {
-                            if let Err(error) = hear(&connection, &kept, made.clone()) {
-                                tracing::warn!("cannot hear the routines’ keys: {error}");
-                            }
+                            *current(&heard) = Some(made.clone());
                             session = Some(made);
                         }
                         Err(error) => {
@@ -82,18 +92,14 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                         }
                     }
                 }
-                let failed = session
-                    .as_ref()
-                    .and_then(|session| bind(&connection, session, chorded(&kept)).err());
-                let gone = failed.is_some();
-                if let Some(error) = failed {
+                let Some(held) = session.as_ref() else {
+                    continue;
+                };
+                if let Err(error) = bind(&connection, held, chorded(&kept)) {
                     tracing::warn!("cannot bind the routines’ keys: {error}");
-                    session = None;
-                }
-                if session.is_none() {
-                    if gone {
-                        let _ = waking.recv_timeout(AGAIN);
-                    }
+                    *current(&heard) = None;
+                    close(&connection, session.take().as_ref());
+                    let _ = waking.recv_timeout(AGAIN);
                     continue;
                 }
                 let _ = waking.recv();
@@ -208,22 +214,22 @@ fn bind(
     Ok(())
 }
 
-/// Listens for the activations of one session, and starts the routine each names.
-fn hear(connection: &Connection, kept: &Arc<Kept>, session: OwnedObjectPath) -> zbus::Result<()> {
+/// Listens once for the activations of every session the portal gives this service, and starts
+/// the routine the current session names — a session that could not bind is not it.
+fn hear(connection: &Connection, kept: Arc<Kept>, heard: Current) -> zbus::Result<()> {
     let rule = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .sender(DESKTOP)?
         .interface(SHORTCUTS)?
         .member("Activated")?
         .build();
-    let heard = MessageIterator::for_match_rule(rule, connection, None)?;
+    let told = MessageIterator::for_match_rule(rule, connection, None)?;
     let connection = connection.clone();
-    let kept = Arc::clone(kept);
     let started = std::thread::Builder::new()
         .name("routines-activated".to_owned())
         .spawn(move || {
-            for message in heard.flatten() {
-                answer(&message, &connection, &kept, &session);
+            for message in told.flatten() {
+                answer(&message, &connection, &kept, &heard);
             }
         });
     started
@@ -231,15 +237,30 @@ fn hear(connection: &Connection, kept: &Arc<Kept>, session: OwnedObjectPath) -> 
         .map_err(|error| zbus::Error::Failure(error.to_string()))
 }
 
-fn answer(message: &Message, connection: &Connection, kept: &Arc<Kept>, session: &OwnedObjectPath) {
-    let Ok((heard, id, ..)) =
+/// Ends a session the portal gave but will not take chords on.
+fn close(connection: &Connection, session: Option<&OwnedObjectPath>) {
+    if let Some(session) = session
+        && let Err(error) = connection.call_method(
+            Some(DESKTOP),
+            DESKTOP_PATH,
+            Some(SHORTCUTS),
+            "Close",
+            &(session),
+        )
+    {
+        tracing::warn!("cannot end a session that would not bind: {error}");
+    }
+}
+
+fn answer(message: &Message, connection: &Connection, kept: &Arc<Kept>, heard: &Current) {
+    let Ok((session, id, ..)) =
         message
             .body()
             .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
     else {
         return;
     };
-    if &heard != session {
+    if current(heard).as_ref() != Some(&session) {
         return;
     }
     if let Err(error) = fire::starts(kept, connection, &id) {

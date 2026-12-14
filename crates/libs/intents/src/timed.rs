@@ -48,11 +48,26 @@ struct KeptFile {
 impl KeptFile {
     fn read(path: PathBuf) -> Self {
         let text = match std::fs::read_to_string(&path) {
+            // A file that is not there yet is a list with nothing in it.
+            Ok(text) if text.trim().is_empty() => {
+                return Self {
+                    path,
+                    kept: Vec::new(),
+                };
+            }
             Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Self {
+                    path,
+                    kept: Vec::new(),
+                };
+            }
             Err(error) => {
                 tracing::warn!("cannot read {}: {error}", path.display());
-                String::new()
+                return Self {
+                    path,
+                    kept: Vec::new(),
+                };
             }
         };
         let kept = serde_json::from_str(&text).unwrap_or_else(|error| {

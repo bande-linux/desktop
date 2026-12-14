@@ -520,7 +520,8 @@ fn run_routine(session: &Connection, token: &str) {
     }
 }
 
-/// Follows the routines that ask for a tile, so Quick Settings runs them from one.
+/// Follows the routines that ask for a tile, so Quick Settings runs them from one; when the
+/// routines are not up yet, or go away and come back, this tries again until the pane is gone.
 fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
     let client = Client::new(connection);
     let read = || {
@@ -572,12 +573,15 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
             true
         }
     };
-    if !tell(read()) {
-        return;
-    }
-    match client.subscribe("org.bande.Routines", "routines.changed") {
-        Ok(heard) => while heard.next().is_some() && tell(read()) {},
-        Err(refused) => tracing::warn!("Quick Settings no longer hears the routines: {refused}"),
+    loop {
+        if !tell(read()) {
+            return;
+        }
+        match client.subscribe("org.bande.Routines", "routines.changed") {
+            Ok(heard) => while heard.next().is_some() && tell(read()) {},
+            Err(refused) => tracing::warn!("Quick Settings cannot hear the routines: {refused}"),
+        }
+        std::thread::sleep(std::time::Duration::from_secs(20));
     }
 }
 

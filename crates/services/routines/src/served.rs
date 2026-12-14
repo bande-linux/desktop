@@ -7,7 +7,7 @@ use zbus::blocking::Connection;
 
 use bande_intents::{
     Client, Describe, Dict, Done, Effect, Find, Found, Job, Limits, List, Manifests, Name, Perform,
-    Plan, Ref, Refusal, Row, RowKind, Store, Text, Undo, Wanted,
+    Plan, Ref, Refusal, Row, RowKind, Store, Text, Undo, Wanted, token,
 };
 use bande_l10n::tr;
 
@@ -178,17 +178,6 @@ fn trigger(stored: &Stored) -> Option<Text<255>> {
         false => shown,
     };
     Some(Text::clipped(&shown))
-}
-
-fn token() -> Result<String, Refusal> {
-    let mut bytes = [0u8; 16];
-    let mut filled = 0;
-    while filled < bytes.len() {
-        filled +=
-            rustix::rand::getrandom(&mut bytes[filled..], rustix::rand::GetRandomFlags::empty())
-                .map_err(|error| Refusal::failed(error.to_string()))?;
-    }
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// The whole routine as one text, as a put-back takes it back.

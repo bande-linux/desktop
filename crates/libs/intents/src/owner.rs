@@ -368,7 +368,8 @@ struct Shared {
     changed: Condvar,
 }
 
-fn token() -> Result<String, Refusal> {
+/// One name that names nothing else: 16 random bytes, as 32 letters.
+pub fn token() -> Result<String, Refusal> {
     let mut bytes = [0u8; 16];
     let mut filled = 0;
     while filled < bytes.len() {

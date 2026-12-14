@@ -213,6 +213,47 @@ impl Kept {
         Ok(())
     }
 
+    /// Arms the next run of the routine named `token` with nothing else changed, so what the
+    /// person changed while it ran is kept.
+    pub fn armed(self: &Arc<Self>, token: &str) -> Result<(), Refusal> {
+        self.changed(token, Stored::clone)
+    }
+
+    /// Stamps when the routine named `token` ran — and only that — then arms its next run, so
+    /// what the person changed while it ran is kept.
+    pub fn fired(self: &Arc<Self>, token: &str, at: i64) -> Result<(), Refusal> {
+        self.changed(token, |stored| {
+            let mut touched = stored.clone();
+            touched.last = Some(at);
+            touched
+        })
+    }
+
+    /// Applies `change` to the routine named `token` under the list's lock and arms its next
+    /// run, overwriting nothing a fire held in its hands while other calls changed it.
+    fn changed(
+        self: &Arc<Self>,
+        token: &str,
+        change: impl Fn(&Stored) -> Stored,
+    ) -> Result<(), Refusal> {
+        let arm = {
+            let mut all = self.locked();
+            let Some(stored) = all.iter_mut().find(|stored| stored.token == token) else {
+                return Err(Refusal::not_found(tr!("There is no routine by that name")));
+            };
+            *stored = change(stored);
+            stored.arrives()?
+        };
+        self.save()?;
+        let told = |error: std::io::Error| Refusal::failed(error.to_string());
+        let timers = self.timers()?;
+        match arm {
+            Some(when) => timers.add(when, token).map_err(told)?,
+            None => timers.forget(token).map_err(told)?,
+        }
+        Ok(())
+    }
+
     /// Writes the whole list and tells the change.
     fn save(&self) -> Result<(), Refusal> {
         let mut all = self.locked().clone();

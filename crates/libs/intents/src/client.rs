@@ -623,7 +623,7 @@ impl Client {
             .msg_type(MessageType::Signal)
             .interface(BUS)?
             .member(OWNER_CHANGED)?
-            .arg(1, bus)?
+            .add_arg(bus)?
             .build();
         let hands = MessageIterator::for_match_rule(again, &self.connection, None)?;
         let (again_owner, bus) = (self.owner(bus)?, bus.to_owned());

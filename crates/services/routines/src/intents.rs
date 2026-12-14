@@ -91,7 +91,7 @@ pub struct Update {
     pub routine: Ref<Routine>,
     /// Its name.
     pub name: Option<Text<255>>,
-    /// The next time it fires; without one it fires only by its key or tile.
+    /// The next time it fires; kept as it is when absent.
     pub at: Option<Zoned>,
     /// How it repeats after the first fire, as an RFC 5545 rule; empty: it no longer repeats.
     pub every: Option<Text<255>>,

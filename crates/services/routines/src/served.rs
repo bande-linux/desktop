@@ -327,6 +327,12 @@ impl Perform<Routines> for Update {
         };
         let unattended = match &self.unattended {
             Some(unattended) => numbered(unattended, steps.len())?,
+            None if self.steps.is_some() && !before.unattended.is_empty() => {
+                return Err(Refusal::invalid(
+                    "unattended",
+                    vec![tr!("which steps run while no one is there")],
+                ));
+            }
             None => before.unattended.clone(),
         };
         let kept = kept_limits(limits)?.or(before.limits.clone());
@@ -455,6 +461,9 @@ fn at_zone(
         return Err(Refusal::invalid("every", vec![tr!("an RFC 5545 rule")]));
     }
     match (at, every) {
+        (Some(at), _) if every.is_none() && at < jiff::Timestamp::now().as_second() => {
+            Err(Refusal::invalid("at", vec![tr!("a time still to come")]))
+        }
         (Some(at), _) => Ok((Some(at), zone)),
         (None, Some(_)) => Err(Refusal::invalid(
             "at",

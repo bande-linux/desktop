@@ -599,8 +599,9 @@ impl Client {
             .build();
         let heard = MessageIterator::for_match_rule(raised, &self.connection, None)?;
         self.owner(bus)?.subscribe(event, &self.limits)?;
-        let (telling_events, event, telling_raised) =
-            (telling.clone(), event.to_owned(), telling.clone());
+        let wanted = event.to_owned();
+        let (telling_events, telling_raised, wanted_again) =
+            (telling.clone(), telling.clone(), wanted.clone());
         std::thread::Builder::new()
             .name("events".to_owned())
             .spawn(move || {
@@ -610,6 +611,9 @@ impl Client {
                     else {
                         continue;
                     };
+                    if event != wanted {
+                        continue;
+                    }
                     if telling_events
                         .send(Heard::Happened { event, references })
                         .is_err()
@@ -626,7 +630,7 @@ impl Client {
             .add_arg(bus)?
             .build();
         let hands = MessageIterator::for_match_rule(again, &self.connection, None)?;
-        let (again_owner, bus) = (self.owner(bus)?, bus.to_owned());
+        let (again_owner, bus, wanted) = (self.owner(bus)?, bus.to_owned(), wanted_again);
         let limits = self.limits.clone();
         std::thread::Builder::new()
             .name("owner change".to_owned())
@@ -645,10 +649,10 @@ impl Client {
                     }
                     let mut again = 1;
                     loop {
-                        match again_owner.subscribe(&event, &limits) {
+                        match again_owner.subscribe(&wanted, &limits) {
                             Ok(()) => break,
                             Err(error) => {
-                                tracing::warn!("{bus} does not hear {event} again: {error}");
+                                tracing::warn!("{bus} does not hear {wanted} again: {error}");
                                 if telling_raised.send(Heard::MaybeMissed).is_err() {
                                     return;
                                 }

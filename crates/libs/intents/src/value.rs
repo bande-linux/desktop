@@ -151,6 +151,11 @@ impl Kind {
         self.from_json(&json)
     }
 
+    /// The JSON a person's word for a value of this kind is, when it is one.
+    pub fn word_to_json(&self, word: &str) -> Option<Json> {
+        self.json_from_word(word)
+    }
+
     fn json_from_word(&self, word: &str) -> Option<Json> {
         Some(match self {
             Self::Bool => Json::Bool(match word {

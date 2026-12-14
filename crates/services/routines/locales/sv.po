@@ -73,6 +73,9 @@ msgstr "Steg {number}"
 msgid "New routine “{name}”"
 msgstr "Ny rutin “{name}”"
 
+msgid "which steps run while no one is there"
+msgstr "vilka steg som körs medan ingen är där"
+
 msgid "Change routine “{name}”"
 msgstr "Ändra rutin “{name}”"
 
@@ -84,6 +87,9 @@ msgstr "numret på ett steg, från 1"
 
 msgid "an RFC 5545 rule"
 msgstr "en RFC 5545-regel"
+
+msgid "a time still to come"
+msgstr "en tid som fortfarande ligger framåt"
 
 msgid "when it fires the first time"
 msgstr "när den körs första gången"

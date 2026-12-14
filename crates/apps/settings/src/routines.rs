@@ -56,14 +56,14 @@ pub struct Routine {
 }
 
 /// One intent a new routine may run as its single step.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub id: String,
     pub label: String,
-    pub parameters: Vec<String>,
+    pub parameters: Vec<(String, bande_intents::Kind)>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RoutinesState {
     /// Whether the routines service is installed on this computer.
     pub installed: bool,
@@ -161,7 +161,7 @@ fn offered(manifests: &Manifests) -> Vec<Step> {
                 parameters: definition
                     .parameters
                     .iter()
-                    .map(|parameter| parameter.name.to_owned())
+                    .map(|parameter| (parameter.name.to_owned(), parameter.kind.clone()))
                     .collect(),
             });
         }
@@ -203,13 +203,19 @@ fn fires(formats: &DateFormats, given: &str) -> Result<Option<String>, String> {
 }
 
 /// The one JSON object that holds the chosen step's values.
-fn step_values(values: &[String], parameters: &[String]) -> String {
+fn step_values(values: &[String], parameters: &[(String, bande_intents::Kind)]) -> String {
     serde_json::to_string(
         &values
             .iter()
             .zip(parameters)
             .filter(|(given, _)| !given.trim().is_empty())
-            .map(|(given, parameter)| (parameter.to_owned(), Given::String(given.clone())))
+            .map(|(given, (parameter, kind))| {
+                (
+                    parameter.to_owned(),
+                    kind.word_to_json(given.trim())
+                        .unwrap_or(Given::String(given.clone())),
+                )
+            })
             .collect::<Map<String, Given>>(),
     )
     .unwrap_or_else(|error| {
@@ -219,10 +225,17 @@ fn step_values(values: &[String], parameters: &[String]) -> String {
 }
 
 fn bound() -> Vec<GlobalShortcut> {
-    bande_xdg::global_shortcuts_file()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .map(|text| read_global_shortcuts(&text))
-        .unwrap_or_default()
+    match bande_xdg::global_shortcuts_file() {
+        Some(file) => match std::fs::read_to_string(&file) {
+            Ok(text) => read_global_shortcuts(&text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => {
+                tracing::warn!("cannot read the global shortcuts: {error}");
+                Vec::new()
+            }
+        },
+        None => Vec::new(),
+    }
 }
 
 /// Writes the chord that runs the routine, in the store the Keyboard pane shows.
@@ -399,7 +412,9 @@ fn installed(connection: &Connection) -> bool {
 }
 
 /// Hears the routines the service says changed, so the pane reads them again.
-fn follow_changes(client: &Client, refresh: Sender<RoutinesCommand>) {
+/// Whether the changes are being followed: when the routines service is not up yet, `Refresh`
+/// comes again in a moment until it is.
+fn follow_changes(client: &Client, refresh: Sender<RoutinesCommand>) -> bool {
     match client.subscribe(BUS, "routines.changed") {
         Ok(heard) => {
             spawn("routines-changed", move || {
@@ -409,8 +424,17 @@ fn follow_changes(client: &Client, refresh: Sender<RoutinesCommand>) {
                     }
                 }
             });
+            true
         }
-        Err(error) => tracing::warn!("cannot follow the routines' changes: {error}"),
+        Err(error) => {
+            tracing::warn!("cannot follow the routines' changes yet: {error}");
+            let refresh = refresh.clone();
+            spawn("routines-again", move || {
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                let _ = refresh.send(RoutinesCommand::Refresh);
+            });
+            false
+        }
     }
 }
 
@@ -428,8 +452,7 @@ pub fn follow_routines(session: &Connection, updates: Updates) -> Sender<Routine
         let mut following = false;
         while let Ok(first) = receiver.recv() {
             if !following {
-                follow_changes(&client, worker.clone());
-                following = true;
+                following = follow_changes(&client, worker.clone());
             }
             for command in std::iter::once(first).chain(receiver.try_iter()) {
                 if let Err(message) = carry_out(&client, &manifests, &command) {
@@ -730,7 +753,7 @@ impl SettingsView {
                 Some(boxed(chosen)),
             )));
             if let Some(step) = form.step(&offered) {
-                for (at, parameter) in step.parameters.iter().enumerate() {
+                for (at, (parameter, _)) in step.parameters.iter().enumerate() {
                     let mut value = intent(&self.intents, move |text: String| {
                         Intent::NewRoutineValue { at, text }
                     });

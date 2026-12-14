@@ -188,10 +188,17 @@ fn make_session(connection: &Connection) -> Result<OwnedObjectPath, zbus::Error>
 
 /// The keyed routines: those that hold a chord, with their names.
 fn chorded(kept: &Arc<Kept>) -> Vec<(String, String)> {
-    let Some(text) = bande_xdg::global_shortcuts_file()
-        .map(|file| std::fs::read_to_string(&file).map(|text| (file, text)))
-        .and_then(Result::ok)
-    else {
+    let Some(text) = (match bande_xdg::global_shortcuts_file() {
+        Some(file) => match std::fs::read_to_string(&file) {
+            Ok(text) => Some((file, text)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!("cannot read the global shortcuts: {error}");
+                return Vec::new();
+            }
+        },
+        None => None,
+    }) else {
         return Vec::new();
     };
     read_global_shortcuts(&text.1)
@@ -302,7 +309,11 @@ fn answer(message: &Message, connection: &Connection, kept: &Arc<Kept>, heard: &
     if current(heard).as_ref() != Some(&session) {
         return;
     }
-    if let Err(error) = fire::starts(kept, connection, &id) {
-        tracing::warn!("cannot run {id} by its key: {error}");
+    match fire::starts(kept, connection, &id) {
+        Ok(()) => {}
+        Err(refused) => match kept.one(&id) {
+            Some(stored) => fire::told(connection, &stored, refused.message),
+            None => tracing::warn!("cannot run {id} by its key: {refused}"),
+        },
     }
 }

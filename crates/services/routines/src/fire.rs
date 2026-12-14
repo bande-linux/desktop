@@ -18,7 +18,7 @@ const MISSED: i64 = 600;
 const AGENTS: &str = "org.bande.Agents";
 const AGENTS_PATH: &str = "/org/bande/Agents";
 
-/// A key or a tile started it: the person is there.
+/// A key or a tile started it: the person is there, so its steps run with their allowance.
 pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<(), Refusal> {
     let stored = kept
         .one(token)
@@ -26,7 +26,7 @@ pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<
         .ok_or_else(|| Refusal::not_found(tr!("There is no routine by that name")))?;
     run(
         &stored,
-        &steps_client(&stored, connection),
+        &Client::new(connection),
         &Manifests::installed(),
         false,
     )
@@ -135,7 +135,7 @@ fn steps_client(stored: &Stored, connection: &Connection) -> Client {
     Client::new(connection).limited(limits_dict(stored.limits.as_ref()))
 }
 
-fn told(connection: &Connection, stored: &Stored, body: String) {
+pub(crate) fn told(connection: &Connection, stored: &Stored, body: String) {
     let shown = notify(
         connection,
         &Request {

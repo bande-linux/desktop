@@ -3,7 +3,7 @@
 use std::sync::mpsc::{self, Sender};
 
 use bande_datetime::{DateFormats, local_zone};
-use bande_intents::{Client, Dict, Manifests, Refusal, text};
+use bande_intents::{Client, Dict, Effect, Manifests, Refusal, text};
 use bande_keyboard::{
     GlobalShortcut, Trigger, assign, read_global_shortcuts, write_global_shortcuts,
 };
@@ -60,6 +60,7 @@ pub struct Routine {
 pub struct Step {
     pub id: String,
     pub label: String,
+    pub critical: bool,
     pub parameters: Vec<Asked>,
 }
 
@@ -168,6 +169,10 @@ fn offered(manifests: &Manifests) -> Vec<Step> {
             offered.push(Step {
                 id: id.to_owned(),
                 label: manifest.label(&definition.title),
+                critical: definition
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::Critical)),
                 parameters: definition
                     .parameters
                     .iter()
@@ -311,7 +316,7 @@ fn carry_out(
             if let Some(rule) = REPEATS.get(form.every).filter(|rule| !rule.is_empty()) {
                 values["every"] = json!(rule);
             }
-            if form.unattended {
+            if form.unattended && !step.critical {
                 values["unattended"] = json!(["1"]);
             }
             perform(client, manifests, "routines.create", &values)
@@ -481,6 +486,7 @@ pub fn follow_routines(session: &Connection, updates: Updates) -> Sender<Routine
     let (sender, receiver) = mpsc::channel();
     let session = session.clone();
     let worker = sender.clone();
+    let _ = sender.send(RoutinesCommand::Refresh);
     spawn("routines", move || {
         let manifests = Manifests::installed();
         let mut client = None;
@@ -866,20 +872,31 @@ impl SettingsView {
             Text::new(&tr!("Show a tile in Quick Settings"), Tone::Primary),
             Some(boxed(shown)),
         )));
-        let unattended = intent(&self.intents, Intent::NewRoutineUnattended);
-        let shown = Toggle::new(
-            &tr!("Run the step while no one is there"),
-            form.unattended,
-            unattended,
-        );
-        self.anchors.push((
-            Anchor::Item("new-routine-unattended".to_owned()),
-            shown.id(),
-        ));
-        rows.push(boxed(Row::new(
-            Text::new(&tr!("Run the step while no one is there"), Tone::Primary),
-            Some(boxed(shown)),
-        )));
+        if form.step(&offered).is_some_and(|step| step.critical) {
+            rows.push(boxed(Row::new(
+                Text::new(
+                    &tr!("This step never runs while no one is there"),
+                    Tone::Muted,
+                )
+                .caption(),
+                None,
+            )));
+        } else {
+            let unattended = intent(&self.intents, Intent::NewRoutineUnattended);
+            let shown = Toggle::new(
+                &tr!("Run the step while no one is there"),
+                form.unattended,
+                unattended,
+            );
+            self.anchors.push((
+                Anchor::Item("new-routine-unattended".to_owned()),
+                shown.id(),
+            ));
+            rows.push(boxed(Row::new(
+                Text::new(&tr!("Run the step while no one is there"), Tone::Primary),
+                Some(boxed(shown)),
+            )));
+        }
         let mut cancel = intent(&self.intents, |()| Intent::AskNewRoutine(false));
         let mut add = intent(&self.intents, |()| Intent::AddRoutine);
         let buttons = Stack::new(

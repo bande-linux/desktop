@@ -29,21 +29,37 @@ const SAID: Duration = Duration::from_secs(5);
 /// The session the portal last made and did not take back, as the activations name it.
 type Current = Arc<Mutex<Option<OwnedObjectPath>>>;
 
+/// What can wake the chords: the chords or routines changed, or the portal itself changed
+/// hands.
+enum Waking {
+    Changed,
+    Portal,
+}
+
+/// What the next wake is; a thing that cannot happen counts as no change.
+fn woke(waking: &Receiver<Waking>) -> Waking {
+    match waking.recv() {
+        Ok(waking) => waking,
+        Err(_) => Waking::Changed,
+    }
+}
+
 fn current(heard: &Current) -> MutexGuard<'_, Option<OwnedObjectPath>> {
     heard.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Follows the person's chords: binds the keyed routines through the portal whenever they or
 /// their chords change — never for a save that changes nothing — and starts the routine an
-/// activation names.
+/// activation names. The portal changing hands takes its sessions with it: the next wake makes
+/// a fresh one and binds it however little the chords changed.
 pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
-    let (wake, waking) = channel::<()>();
+    let (wake, waking) = channel::<Waking>();
     let forwarded = wake.clone();
     let started = std::thread::Builder::new()
         .name("routines-keys".to_owned())
         .spawn(move || {
             while told.recv().is_ok() {
-                if forwarded.send(()).is_err() {
+                if forwarded.send(Waking::Changed).is_err() {
                     break;
                 }
             }
@@ -67,7 +83,7 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             if let Some(file) = &shortcuts
                 && changed.contains(file)
             {
-                let _ = wake.send(());
+                let _ = wake.send(Waking::Changed);
             }
         }),
     ) {
@@ -110,7 +126,11 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                 };
                 let wanted = chorded(&kept);
                 if bound.as_ref().is_some_and(|bound| *bound == wanted) {
-                    let _ = waking.recv();
+                    if let Waking::Portal = woke(&waking) {
+                        *current(&heard) = None;
+                        session = None;
+                        bound = None;
+                    }
                     continue;
                 }
                 if let Err(error) = bind(&connection, &portal_answers, held, wanted.clone()) {
@@ -122,7 +142,11 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                     continue;
                 }
                 bound = Some(wanted);
-                let _ = waking.recv();
+                if let Waking::Portal = woke(&waking) {
+                    *current(&heard) = None;
+                    session = None;
+                    bound = None;
+                }
             }
         });
     if let Err(error) = started {
@@ -132,7 +156,7 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
 
 /// Wakes the chords thread when the portal changes hands, so a portal that goes away binds
 /// again when it comes back.
-fn portal_rises(connection: &Connection, wake: Sender<()>) {
+fn portal_rises(connection: &Connection, wake: Sender<Waking>) {
     let hands = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .interface(BUS)
@@ -149,7 +173,14 @@ fn portal_rises(connection: &Connection, wake: Sender<()>) {
     let started = std::thread::Builder::new()
         .name("routines-portal".to_owned())
         .spawn(move || {
-            for message in hands.flatten() {
+            for came in hands {
+                let message = match came {
+                    Ok(message) => message,
+                    Err(error) => {
+                        tracing::warn!("cannot hear the portal changing hands: {error}");
+                        continue;
+                    }
+                };
                 let Ok((_, before, after)) =
                     message.body().deserialize::<(String, String, String)>()
                 else {
@@ -158,7 +189,7 @@ fn portal_rises(connection: &Connection, wake: Sender<()>) {
                 if after == before {
                     continue;
                 }
-                if wake.send(()).is_err() {
+                if wake.send(Waking::Portal).is_err() {
                     return;
                 }
             }
@@ -206,7 +237,14 @@ fn answers(connection: &Connection) -> zbus::Result<Receiver<Answer>> {
     let started = std::thread::Builder::new()
         .name("routines-answers".to_owned())
         .spawn(move || {
-            for message in heard.flatten() {
+            for came in heard {
+                let message = match came {
+                    Ok(message) => message,
+                    Err(error) => {
+                        tracing::warn!("cannot hear the portal's answers: {error}");
+                        continue;
+                    }
+                };
                 let (code, results): (u32, HashMap<String, OwnedValue>) =
                     match message.body().deserialize() {
                         Ok(answers) => answers,
@@ -378,7 +416,14 @@ fn hear(connection: &Connection, kept: Arc<Kept>, heard: Current) -> zbus::Resul
     let started = std::thread::Builder::new()
         .name("routines-activated".to_owned())
         .spawn(move || {
-            for message in told.flatten() {
+            for came in told {
+                let message = match came {
+                    Ok(message) => message,
+                    Err(error) => {
+                        tracing::warn!("cannot hear a key pressed: {error}");
+                        continue;
+                    }
+                };
                 let Some(run) = wants(&message, &heard) else {
                     continue;
                 };

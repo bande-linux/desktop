@@ -1972,6 +1972,9 @@ msgstr "{name} (måste anges)"
 msgid "Show a tile in Quick Settings"
 msgstr "Visa en bricka i snabbinställningarna"
 
+msgid "This step never runs while no one is there"
+msgstr "Det här steget körs aldrig medan ingen är där"
+
 msgid "Run the step while no one is there"
 msgstr "Kör steget utan att någon är där"
 

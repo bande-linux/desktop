@@ -611,7 +611,14 @@ impl Client {
         std::thread::Builder::new()
             .name("events".to_owned())
             .spawn(move || {
-                for message in heard.flatten() {
+                for came in heard {
+                    let message = match came {
+                        Ok(message) => message,
+                        Err(error) => {
+                            tracing::warn!("cannot hear a raised event: {error}");
+                            continue;
+                        }
+                    };
                     let Ok((event, references)) =
                         message.body().deserialize::<(String, Vec<String>)>()
                     else {
@@ -634,7 +641,14 @@ impl Client {
         std::thread::Builder::new()
             .name("owner change".to_owned())
             .spawn(move || {
-                for message in hands.flatten() {
+                for came in hands {
+                    let message = match came {
+                        Ok(message) => message,
+                        Err(error) => {
+                            tracing::warn!("cannot hear an owner change: {error}");
+                            continue;
+                        }
+                    };
                     let Ok((_, before, after)) =
                         message.body().deserialize::<(String, String, String)>()
                     else {

@@ -526,13 +526,25 @@ fn run_routine(session: &Connection, token: &str) {
 fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
     let client = Client::new(connection);
     let read = || {
-        let found = client.find("org.bande.Routines", "routines.find", &Dict::new(), "", 100)?;
-        let references: Vec<String> = found
-            .things
-            .iter()
-            .map(|thing| text(thing, "reference").to_owned())
-            .filter(|reference| !reference.is_empty())
-            .collect();
+        let mut references: Vec<String> = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let found = client.find(
+                "org.bande.Routines",
+                "routines.find",
+                &Dict::new(),
+                &cursor,
+                100,
+            )?;
+            references.extend(found.things.iter().filter_map(|thing| {
+                let reference = text(thing, "reference").to_owned();
+                (!reference.is_empty()).then_some(reference)
+            }));
+            if found.cursor.is_empty() {
+                break;
+            }
+            cursor = found.cursor;
+        }
         if references.is_empty() {
             return Ok::<Vec<Choice>, Refusal>(Vec::new());
         }

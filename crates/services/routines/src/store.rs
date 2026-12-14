@@ -92,7 +92,10 @@ impl Stored {
     fn repeat(&self, at: Timestamp, every: &str) -> Option<Timestamp> {
         let zone = self.zone();
         let started = at.to_zoned(zone.clone());
-        let rule = Rule::parse(every, &Zones::default())?;
+        let rule = Rule::parse(every, &Zones::default()).or_else(|| {
+            tracing::warn!("“{every}” cannot be read");
+            None
+        })?;
         let mut next = None;
         let now = Timestamp::now();
         rule.expand(

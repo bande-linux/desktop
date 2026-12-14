@@ -749,8 +749,9 @@ every fire; of an argument that takes many things, one may be a stored search's 
 fire spends, and the event's things will come with the first routine triggered by one. Making or
 changing one is approved by the strongest effect in it. `critical` never runs unattended; `send`
 and `disrupt` only if the person chose so for that step, and not on what an agent made or changed
-since, nor from an event an agent caused: such a fire stops there, a notification says it waits for
-the person, and the person starts it by hand, when it is asked as any other plan is. A routine an
+since, nor from an event an agent caused: a fire goes on past such steps, the waiting ones named
+together in one notification, and the person starts it by hand, when it is asked as any other plan
+is. A routine an
 agent made or changed keeps that agent's name and permissions, is off when the agent is stopped, and
 for an agent making, changing, trashing, turning off or starting a routine is `disrupt`, and one it
 starts runs with its limits. Local times follow the zone; a fire more than ten minutes late is one

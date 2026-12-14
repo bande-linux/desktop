@@ -783,6 +783,7 @@ impl Perform<Routines> for PutBack {
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
         owner.kept.keep(stored.clone())?;
+        crate::keys::describe_shortcut(&stored.token, &stored.name);
         job.raise("routines.changed", vec![stored.reference()]);
         Ok(Done::new(formed(&stored)))
     }

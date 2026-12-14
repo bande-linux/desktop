@@ -285,14 +285,14 @@ impl Kept {
         Ok(())
     }
 
-    /// Arms the routine's next run: what was changed stays changed even when the timers cannot
-    /// take it, and it fires when the timers can again.
-    /// Arms the run the list now holds for `token`, read again for this, so a change that landed
-    /// while an older one armed from its own snapshot is never unwritten by it.
+    /// Arms the run the list now holds for `token`, read again for this with the list held, so
+    /// a change that landed while an older one armed from its own snapshot is never unwritten
+    /// by it; what was changed stays changed even when the timers cannot take it, and it fires
+    /// when the timers can again.
     fn arm(&self, token: &str) -> Result<(), Refusal> {
         let timers = self.timers()?;
-        let stored = self
-            .locked()
+        let held = self.locked();
+        let stored = held
             .iter()
             .find(|kept| kept.token == token)
             .cloned()
@@ -301,6 +301,7 @@ impl Kept {
             Some(when) => timers.add(when, &stored.token),
             None => timers.forget(&stored.token),
         };
+        drop(held);
         if let Err(error) = arm {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }

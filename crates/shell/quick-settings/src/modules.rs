@@ -332,14 +332,19 @@ impl Widget for Tile {
     }
 
     fn access(&self, _cx: &Context) -> Node {
-        let mut node = Node::new(Role::Switch);
+        let mut node = match self.spec.pressing {
+            Pressing::Toggle(_) => Node::new(Role::Switch),
+            Pressing::Once(_) => Node::new(Role::Button),
+        };
         node.set_label(self.spec.title.clone());
         node.set_description(self.spec.detail.clone());
-        node.set_toggled(if self.spec.on {
-            Toggled::True
-        } else {
-            Toggled::False
-        });
+        if matches!(self.spec.pressing, Pressing::Toggle(_)) {
+            node.set_toggled(if self.spec.on {
+                Toggled::True
+            } else {
+                Toggled::False
+            });
+        }
         node.add_action(Action::Click);
         if self.spec.details.is_some() {
             node.add_action(Action::Expand);

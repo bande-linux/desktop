@@ -1,5 +1,6 @@
 debian/build/bin/bande-routines usr/bin/
 crates/services/routines/data/org.bande.Routines.service usr/share/dbus-1/services/
+crates/services/routines/data/org.bande.Routines.desktop usr/share/applications/
 crates/services/routines/data/bande-routines.service usr/lib/systemd/user/
 debian/build/intents/bande-routines/* usr/share/bande/intents/
 debian/build/l10n/development/bande-routines/* usr/share/bande/l10n/bande-routines/

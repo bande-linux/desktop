@@ -36,7 +36,6 @@ enum Waking {
     Portal,
 }
 
-/// What the next wake is; a thing that cannot happen counts as no change.
 /// What the next wake is; a moment that passes in silence counts as no change, and a thing
 /// that cannot happen counts the same.
 fn woke(waking: &Receiver<Waking>) -> Waking {
@@ -240,9 +239,9 @@ struct Answer {
     results: HashMap<String, OwnedValue>,
 }
 
-/// Listens once for every answer the portal gives, so the chords wait for their own and never
-/// longer than a moment for a portal that says nothing.
-/// The portal's answers, asked for before the call whose answer they carry.
+/// Listens once for every answer the portal gives — asked for before the call whose answer it
+/// carries — so the chords wait for their own and never longer than a moment for a portal that
+/// says nothing.
 fn answers(connection: &Connection) -> zbus::Result<Receiver<Answer>> {
     let heard = MessageIterator::for_match_rule(
         MatchRule::builder()

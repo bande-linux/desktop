@@ -25,7 +25,7 @@ impl Routines {
     pub fn domain() -> bande_intents::Domain<Self> {
         bande_intents::Domain::new(|connection: &Connection| {
             Ok(Self {
-                kept: crate::opened(),
+                kept: crate::opened()?,
                 connection: connection.clone(),
             })
         })

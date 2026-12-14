@@ -52,6 +52,9 @@ msgstr "Slå rutinen på eller av"
 msgid "Put Routine Back"
 msgstr "Lägg tillbaka rutinen"
 
+msgid "The routines are not open yet"
+msgstr "Rutinerna är inte öppnade än"
+
 msgid "Again, from {at}"
 msgstr "Igen, från {at}"
 

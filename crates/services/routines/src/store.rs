@@ -162,7 +162,7 @@ impl Kept {
         let stored = kept.locked().clone();
         for one in stored {
             if let Some(when) = one.arrives()? {
-                kept.timers()
+                kept.timers()?
                     .add(when, &one.token)
                     .map_err(|error| Refusal::failed(error.to_string()))?;
             }
@@ -170,12 +170,11 @@ impl Kept {
         Ok(kept)
     }
 
-    /// The timers that tell the routines when to arrive.
-    pub fn timers(&self) -> &Timers {
-        match self.timers.get() {
-            Some(timers) => timers,
-            None => unreachable!("the timers are set before anything can change"),
-        }
+    /// The timers that tell the routines when to arrive, or why they cannot be.
+    pub fn timers(&self) -> Result<&Timers, Refusal> {
+        self.timers
+            .get()
+            .ok_or_else(|| Refusal::failed(tr!("The routines’ timers could not be started")))
     }
 
     fn locked(&self) -> MutexGuard<'_, Vec<Stored>> {
@@ -206,9 +205,10 @@ impl Kept {
         }
         self.save()?;
         let told = |error: std::io::Error| Refusal::failed(error.to_string());
+        let timers = self.timers()?;
         match stored.arrives()? {
-            Some(when) => self.timers().add(when, &stored.token).map_err(told)?,
-            None => self.timers().forget(&stored.token).map_err(told)?,
+            Some(when) => timers.add(when, &stored.token).map_err(told)?,
+            None => timers.forget(&stored.token).map_err(told)?,
         }
         Ok(())
     }

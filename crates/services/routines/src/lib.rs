@@ -27,11 +27,10 @@ pub fn owner() -> Owner {
 }
 
 /// The kept routines, opened once by the service; the domain reads what is kept.
-pub(crate) fn opened() -> Arc<store::Kept> {
-    match OPENED.get() {
-        Some(kept) => Arc::clone(kept),
-        None => unreachable!("the routines are opened before anything can be kept"),
-    }
+pub(crate) fn opened() -> Result<Arc<store::Kept>, bande_intents::Refusal> {
+    OPENED.get().cloned().ok_or_else(|| {
+        bande_intents::Refusal::failed(bande_l10n::tr!("The routines are not open yet"))
+    })
 }
 
 /// Keeps the person's routines, serves their intents, and stays while any is kept.

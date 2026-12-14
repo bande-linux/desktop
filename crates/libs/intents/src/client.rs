@@ -412,6 +412,7 @@ impl Client {
         self.perform(planned)
     }
 
+    /// Prepares what takes back the change of `receipt`.
     pub fn prepare_undo(&self, bus: &str, receipt: &str) -> Result<Prepared, Refusal> {
         let (plan, description) = self.owner(bus)?.prepare_undo(receipt, &self.limits)?;
         Ok(Self::prepared(bus, plan, description))
@@ -585,7 +586,6 @@ impl Client {
     /// client; the owner is told again whenever it changes hands, heard as
     /// [`Heard::MaybeMissed`], so the gap in between is never taken for heard events.
     pub fn subscribe(&self, bus: &str, event: &str) -> Result<Subscribed, Refusal> {
-        self.owner(bus)?.subscribe(event, &self.limits)?;
         let (telling, hearing) = std::sync::mpsc::channel();
         let raised = MatchRule::builder()
             .msg_type(MessageType::Signal)
@@ -595,6 +595,7 @@ impl Client {
             .path(PATH)?
             .build();
         let heard = MessageIterator::for_match_rule(raised, &self.connection, None)?;
+        self.owner(bus)?.subscribe(event, &self.limits)?;
         let (telling_events, event, telling_raised) =
             (telling.clone(), event.to_owned(), telling.clone());
         std::thread::Builder::new()

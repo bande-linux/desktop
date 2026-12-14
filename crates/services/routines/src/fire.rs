@@ -56,6 +56,9 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         && !agent_running(connection, agent)
     {
         tracing::info!("“{}” does not run: {agent} is stopped", stored.name);
+        if let Err(error) = kept.keep(stored.clone()) {
+            tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
+        }
         return;
     }
     stored.last = Some(Timestamp::now().as_second());

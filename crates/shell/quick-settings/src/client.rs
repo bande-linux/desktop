@@ -22,7 +22,7 @@ use bande_config::{
     Appearance as Style, BUS_NAME as CONFIG_BUS, NightLightValue, OBJECT_PATH as CONFIG_PATH,
 };
 use bande_inbox::{Inbox, Outbox};
-use bande_intents::{Client, Dict, Manifests, Refusal};
+use bande_intents::{Client, Dict, Manifests, Refusal, text};
 use bande_intents_media::mpris::{self, Command, Playback, Player, Players};
 use bande_network::{NetworkManager, wifi_in_kernel};
 use bande_network::{airplane_mode, set_airplane_mode};
@@ -496,7 +496,8 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
         let references: Vec<String> = found
             .things
             .iter()
-            .filter_map(|thing| word(thing, "reference"))
+            .map(|thing| text(thing, "reference").to_owned())
+            .filter(|reference| !reference.is_empty())
             .collect();
         let properties: Vec<String> = ["name", "tile", "enabled"]
             .iter()
@@ -523,9 +524,10 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
                     )
                 })
                 .filter_map(|(reference, record)| {
-                    Some(Choice {
-                        key: reference.rsplit(':').next()?.to_owned(),
-                        title: word(&record, "name")?,
+                    let title = text(&record, "name");
+                    (!title.is_empty()).then(|| Choice {
+                        key: reference.rsplit(':').next().unwrap_or_default().to_owned(),
+                        title: title.to_owned(),
                     })
                 })
                 .collect(),
@@ -545,14 +547,6 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
         Ok(heard) => while heard.next().is_some() && tell(read()) {},
         Err(refused) => tracing::warn!("Quick Settings no longer hears the routines: {refused}"),
     }
-}
-
-/// The string a record holds, as one piece of text.
-fn word(record: &Dict, name: &str) -> Option<String> {
-    record
-        .get(name)
-        .and_then(|value| <&str>::try_from(value).ok())
-        .map(str::to_owned)
 }
 
 fn artwork_key(player: &Player) -> String {

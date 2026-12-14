@@ -27,7 +27,7 @@ mod value;
 
 pub use bande_intents_macros::{Intent, Record, Thing, Words};
 pub use client::{
-    Client, Follow, Heard, JobHandle, Page, Performed, Prepared, Receipt, Subscribed,
+    Client, Follow, Heard, JobHandle, Page, Performed, Prepared, Receipt, Subscribed, text,
 };
 pub use definition::{
     Definition, Effect, Intent, Label, Parameter, Phrase, Property, Returns, Thing,

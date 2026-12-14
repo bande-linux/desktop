@@ -3,7 +3,7 @@
 use std::sync::mpsc::{self, Sender};
 
 use bande_datetime::local_zone;
-use bande_intents::{Client, Dict, Manifests, Refusal};
+use bande_intents::{Client, Dict, Manifests, Refusal, text};
 use bande_keyboard::{
     GlobalShortcut, Trigger, assign, read_global_shortcuts, write_global_shortcuts,
 };
@@ -224,8 +224,8 @@ fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> 
         }
         match assign(&mut shortcuts, APP, token, key) {
             true => Ok(write_global_shortcuts(&shortcuts)),
-            false => Err(std::io::Error::other(format!(
-                "{APP} cannot have those keys for {token}"
+            false => Err(std::io::Error::other(tr!(
+                "Another shortcut already holds those keys"
             ))),
         }
     })
@@ -269,12 +269,12 @@ fn carry_out(
         ),
         RoutinesCommand::Change(change) => match change {
             RoutineChange::Fire { token, at, every } => {
-                let mut values = json!({ "routine": reference(token) });
+                let mut values = json!({
+                    "routine": reference(token),
+                    "every": REPEATS.get(*every).copied().unwrap_or_default()
+                });
                 if !at.trim().is_empty() {
                     values["at"] = json!(at.trim());
-                }
-                if let Some(rule) = REPEATS.get(*every).filter(|rule| !rule.is_empty()) {
-                    values["every"] = json!(rule);
                 }
                 perform(client, manifests, "routines.update", &values)
             }
@@ -307,11 +307,10 @@ fn carry_out(
     }
 }
 
-fn word(record: &Dict, name: &str) -> Option<String> {
-    record
-        .get(name)
-        .and_then(|value| <&str>::try_from(&**value).ok())
-        .map(str::to_owned)
+/// The text `name` of `record`, taken only when it is there and not empty.
+fn owned(record: &Dict, name: &str) -> Option<String> {
+    let text = text(record, name);
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 fn each(record: &Dict, name: &str) -> Vec<String> {
@@ -337,7 +336,8 @@ fn read(client: &Client) -> Result<Vec<Routine>, Refusal> {
     let references: Vec<String> = found
         .things
         .iter()
-        .filter_map(|thing| word(thing, "reference"))
+        .map(|thing| text(thing, "reference").to_owned())
+        .filter(|reference| !reference.is_empty())
         .collect();
     let properties: Vec<String> = PROPERTIES.iter().map(|of| of.to_string()).collect();
     let records = client.get(BUS, "routines.get", &references, &properties, &Dict::new())?;
@@ -353,13 +353,13 @@ fn read(client: &Client) -> Result<Vec<Routine>, Refusal> {
             let token = reference.rsplit(':').next().unwrap_or_default().to_owned();
             Routine {
                 token: token.clone(),
-                name: word(&record, "name").unwrap_or_default(),
+                name: owned(&record, "name").unwrap_or_default(),
                 enabled: flag(&record, "enabled"),
                 missed: flag(&record, "missed"),
                 tile: flag(&record, "tile"),
                 steps: each(&record, "steps"),
-                at: word(&record, "at"),
-                every: word(&record, "every"),
+                at: owned(&record, "at"),
+                every: owned(&record, "every"),
                 key: keyed
                     .iter()
                     .find(|(id, _)| *id == token)
@@ -546,8 +546,29 @@ impl SettingsView {
     pub(crate) fn open_routine(&mut self, token: String) {
         self.clear_failure();
         self.forgetting = None;
+        let known = self
+            .routines
+            .as_ref()
+            .and_then(|routines| {
+                routines
+                    .routines
+                    .iter()
+                    .find(|routine| routine.token == token)
+            })
+            .cloned();
+        let Some(known) = known else {
+            return;
+        };
         self.routine_when = String::new();
-        self.routine_repeat = 0;
+        self.routine_repeat = known
+            .every
+            .as_deref()
+            .and_then(|every| {
+                REPEATS
+                    .iter()
+                    .position(|rule| !rule.is_empty() && *rule == every)
+            })
+            .unwrap_or_default();
         self.detail = Some(Detail::Routine(token));
         self.focus_next = Some(Anchor::Back);
         *self.scroll.borrow_mut() = Default::default();
@@ -652,47 +673,50 @@ impl SettingsView {
             Text::new(&tr!("Repeats"), Tone::Primary),
             Some(boxed(chosen)),
         )));
-        let labels: Vec<String> = offered
-            .iter()
-            .map(|step| match offered.len() == 1 {
-                true => step.label.clone(),
-                false => tr!(
-                    "{label} ({id})",
-                    label = step.label.clone(),
-                    id = step.id.clone()
-                ),
-            })
-            .collect();
-        if labels.is_empty() {
-            return rows;
-        }
-        let step = intent(&self.intents, Intent::NewRoutineStep);
-        let chosen = PopUpButton::new(
-            &tr!("What it does"),
-            &labels,
-            form.step.min(labels.len() - 1),
-            step,
-        );
-        self.anchors
-            .push((Anchor::Item("new-routine-step".to_owned()), chosen.id()));
-        rows.push(boxed(Row::new(
-            Text::new(&tr!("What it does"), Tone::Primary),
-            Some(boxed(chosen)),
-        )));
-        if let Some(step) = form.step(&offered) {
-            for (at, parameter) in step.parameters.iter().enumerate() {
-                let mut value = intent(&self.intents, move |text: String| {
-                    Intent::NewRoutineValue { at, text }
-                });
-                let given = form.values.get(at).cloned().unwrap_or_default();
-                let field = TextField::new(parameter, &given, move |text| value(text.to_owned()))
-                    .without_text_checking();
-                self.anchors
-                    .push((Anchor::Item(format!("new-routine-value:{at}")), field.id()));
-                rows.push(boxed(Row::new(
-                    Text::new(parameter, Tone::Primary),
-                    Some(boxed(field)),
-                )));
+        if offered.is_empty() {
+            rows.push(muted_row(&tr!(
+                "Nothing installed can run by itself in a routine yet"
+            )));
+        } else {
+            let labels: Vec<String> = offered
+                .iter()
+                .map(|step| {
+                    tr!(
+                        "{label} ({id})",
+                        label = step.label.clone(),
+                        id = step.id.clone()
+                    )
+                })
+                .collect();
+            let step = intent(&self.intents, Intent::NewRoutineStep);
+            let chosen = PopUpButton::new(
+                &tr!("What it does"),
+                &labels,
+                form.step.min(labels.len() - 1),
+                step,
+            );
+            self.anchors
+                .push((Anchor::Item("new-routine-step".to_owned()), chosen.id()));
+            rows.push(boxed(Row::new(
+                Text::new(&tr!("What it does"), Tone::Primary),
+                Some(boxed(chosen)),
+            )));
+            if let Some(step) = form.step(&offered) {
+                for (at, parameter) in step.parameters.iter().enumerate() {
+                    let mut value = intent(&self.intents, move |text: String| {
+                        Intent::NewRoutineValue { at, text }
+                    });
+                    let given = form.values.get(at).cloned().unwrap_or_default();
+                    let field =
+                        TextField::new(parameter, &given, move |text| value(text.to_owned()))
+                            .without_text_checking();
+                    self.anchors
+                        .push((Anchor::Item(format!("new-routine-value:{at}")), field.id()));
+                    rows.push(boxed(Row::new(
+                        Text::new(parameter, Tone::Primary),
+                        Some(boxed(field)),
+                    )));
+                }
             }
         }
         let tile = intent(&self.intents, Intent::NewRoutineTile);

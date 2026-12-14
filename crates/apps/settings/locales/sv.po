@@ -1882,6 +1882,9 @@ msgstr "Kontot har ingen konfigurationsmapp."
 msgid "The key cannot be kept"
 msgstr "Nyckeln kan inte sparas"
 
+msgid "Another shortcut already holds those keys"
+msgstr "En annan genväg har redan de här tangenterna"
+
 msgid "Nothing can do that yet"
 msgstr "Inget kan göra det än"
 
@@ -1947,6 +1950,9 @@ msgstr "Till exempel 2027-01-01 09:00. Utan en tid körs den bara genom sin tang
 
 msgid "Repeats"
 msgstr "Upprepas"
+
+msgid "Nothing installed can run by itself in a routine yet"
+msgstr "Inget installerat kan köra på egen hand i en rutin än"
 
 msgid "{label} ({id})"
 msgstr "{label} ({id})"

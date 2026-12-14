@@ -82,10 +82,19 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                         }
                     }
                 }
-                if let Some(session) = &session
-                    && let Err(error) = bind(&connection, session, chorded(&kept))
-                {
+                let failed = session
+                    .as_ref()
+                    .and_then(|session| bind(&connection, session, chorded(&kept)).err());
+                let gone = failed.is_some();
+                if let Some(error) = failed {
                     tracing::warn!("cannot bind the routines’ keys: {error}");
+                    session = None;
+                }
+                if session.is_none() {
+                    if gone {
+                        let _ = waking.recv_timeout(AGAIN);
+                    }
+                    continue;
                 }
                 let _ = waking.recv();
             }

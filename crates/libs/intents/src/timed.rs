@@ -268,8 +268,8 @@ fn drain(readable: &OwnedFd) {
     let mut read_into = [0; 8];
     loop {
         match read(readable, &mut read_into) {
+            Ok(0) | Err(Errno::AGAIN) | Err(Errno::CANCELED) => break,
             Ok(_) => continue,
-            Err(Errno::AGAIN) | Err(Errno::CANCELED) => break,
             Err(Errno::INTR) => continue,
             Err(error) => return tracing::warn!("cannot read the timers’ wake: {error}"),
         }

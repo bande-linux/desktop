@@ -533,6 +533,9 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
             .map(|thing| text(thing, "reference").to_owned())
             .filter(|reference| !reference.is_empty())
             .collect();
+        if references.is_empty() {
+            return Ok::<Vec<Choice>, Refusal>(Vec::new());
+        }
         let properties: Vec<String> = ["name", "tile", "enabled"]
             .iter()
             .map(|of| (*of).to_owned())

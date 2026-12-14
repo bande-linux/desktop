@@ -401,6 +401,9 @@ fn read(client: &Client) -> Result<Vec<Routine>, Refusal> {
         }
         cursor = found.cursor;
     }
+    if references.is_empty() {
+        return Ok(Vec::new());
+    }
     let properties: Vec<String> = PROPERTIES.iter().map(|of| of.to_string()).collect();
     let records = client.get(BUS, "routines.get", &references, &properties, &Dict::new())?;
     let keyed = bound()

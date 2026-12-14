@@ -119,11 +119,6 @@ impl Stored {
             .and_then(|zone| jiff::tz::TimeZone::get(zone).ok())
             .unwrap_or_else(bande_datetime::local_zone)
     }
-
-    /// Seconds since 1970 of its last run, for telling what changed since it was last seen.
-    pub fn made(&self) -> i64 {
-        self.last.or(self.at).unwrap_or_default()
-    }
 }
 
 /// Where the routines stand: one file of all of them, changed by writing it whole.

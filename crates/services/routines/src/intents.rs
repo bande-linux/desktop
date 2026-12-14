@@ -137,7 +137,7 @@ pub struct Start {
 #[intent(
     id = "routines.set_enabled",
     title = text!("Turn Routine On or Off"),
-    effects = [Change, Disrupt],
+    effects = [Change, Disrupt, Send, Show, Critical],
     undo
 )]
 pub struct SetEnabled {
@@ -150,7 +150,7 @@ pub struct SetEnabled {
 #[intent(
     id = "routines.put_back",
     title = text!("Put Routine Back"),
-    effects = [Change, Disrupt]
+    effects = [Change, Disrupt, Send, Show, Critical]
 )]
 pub struct PutBack {
     pub routine: Ref<Routine>,

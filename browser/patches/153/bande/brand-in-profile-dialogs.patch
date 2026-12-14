@@ -1,0 +1,158 @@
+Description: Name the Browser, not Firefox, to the desktop (application name, media controls) and when its profile is missing, locked, not responding or encrypted unlike the build, and in the folder a profile refresh keeps the old data in
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-29
+
+--- a/toolkit/xre/nsAppRunner.cpp
++++ b/toolkit/xre/nsAppRunner.cpp
+@@ -2730,6 +2730,17 @@
+ static const char kProfileProperties[] =
+     "chrome://mozapps/locale/profile/profileSelection.properties";
+ 
++nsString BrandName(nsIStringBundleService* aBundles) {
++  nsCOMPtr<nsIStringBundle> brand;
++  nsAutoString name;
++  if (NS_FAILED(aBundles->CreateBundle(
++          "chrome://branding/locale/brand.properties", getter_AddRefs(brand))) ||
++      NS_FAILED(brand->GetStringFromName("brandShortName", name))) {
++    CopyUTF8toUTF16(MakeStringSpan(gAppData->name), name);
++  }
++  return nsString(name);
++}
++
+ namespace {
+ 
+ /**
+@@ -2804,7 +2815,7 @@
+     sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+     NS_ENSURE_TRUE_LOG(sb, NS_ERROR_FAILURE);
+ 
+-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
++    nsString appName = BrandName(sbs);
+     AutoTArray<nsString, 2> params = {appName, appName};
+ 
+     // profileMissing
+@@ -2870,7 +2881,7 @@
+     sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+     NS_ENSURE_TRUE_LOG(sb, NS_ERROR_FAILURE);
+ 
+-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
++    nsString appName = BrandName(sbs);
+     AutoTArray<nsString, 3> params = {appName, appName, appName};
+ 
+     nsAutoString msg;
+@@ -2937,7 +2948,7 @@
+     sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+     NS_ENSURE_TRUE_LOG(sbs, NS_ERROR_FAILURE);
+ 
+-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
++    nsString appName = BrandName(sbs);
+     AutoTArray<nsString, 3> params = {appName, appName, appName};
+ 
+     nsAutoString killMessage;
+@@ -5273,10 +5284,6 @@
+     }
+   }
+ #endif
+-#if defined(MOZ_WIDGET_GTK)
+-  g_set_application_name(mAppData->name);
+-
+-#endif /* defined(MOZ_WIDGET_GTK) */
+ #ifdef MOZ_X11
+   // Do this after initializing GDK, or GDK will install its own handler.
+   XRE_InstallX11ErrorHandler();
+@@ -6197,6 +6204,12 @@
+ 
+       nsCOMPtr<nsIObserverService> obsService =
+           mozilla::services::GetObserverService();
++#if defined(MOZ_WIDGET_GTK)
++      if (nsCOMPtr<nsIStringBundleService> bundles =
++              mozilla::components::StringBundle::Service()) {
++        g_set_application_name(NS_ConvertUTF16toUTF8(BrandName(bundles)).get());
++      }
++#endif
+       if (obsService)
+         obsService->NotifyObservers(nullptr, "final-ui-startup", nullptr);
+ 
+--- a/toolkit/xre/nsAppRunner.h
++++ b/toolkit/xre/nsAppRunner.h
+@@ -38,11 +38,15 @@
+ class nsIProfileLock;
+ class nsIProfileUnlocker;
+ class nsIFactory;
++class nsIStringBundleService;
+ 
+ extern nsXREDirProvider* gDirServiceProvider;
+ 
+ // NOTE: gAppData will be null in embedded contexts.
+ extern const mozilla::XREAppData* gAppData;
++
++// The browser's short brand name, or the application name if it has none.
++nsString BrandName(nsIStringBundleService* aBundles);
+ extern bool gSafeMode;
+ extern bool gFxREmbedded;
+ 
+--- a/toolkit/xre/ProfileReset.cpp
++++ b/toolkit/xre/ProfileReset.cpp
+@@ -9,6 +9,7 @@
+ #include "nsIWindowWatcher.h"
+ 
+ #include "ProfileReset.h"
++#include "nsAppRunner.h"
+ 
+ #include "nsDirectoryServiceDefs.h"
+ #include "nsDirectoryServiceUtils.h"
+@@ -51,7 +52,7 @@
+   (void)sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
+   if (!sb) return NS_ERROR_FAILURE;
+ 
+-  NS_ConvertUTF8toUTF16 appName(gAppData->name);
++  nsString appName = BrandName(sbs);
+   AutoTArray<nsString, 2> params = {appName, appName};
+ 
+   nsAutoString resetBackupDirectoryName;
+--- a/widget/gtk/MPRISServiceHandler.cpp
++++ b/widget/gtk/MPRISServiceHandler.cpp
+@@ -4,6 +4,8 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "MPRISServiceHandler.h"
++#include "mozilla/Components.h"
++#include "nsIStringBundle.h"
+ 
+ #include <stdint.h>
+ #include <unordered_map>
+@@ -481,8 +483,16 @@
+       do_GetService("@mozilla.org/xre/app-info;1", &rv);
+   MOZ_ASSERT(NS_SUCCEEDED(rv));
+ 
+-  rv = appInfo->GetVendor(mIdentity);
+-  MOZ_ASSERT(NS_SUCCEEDED(rv));
++  nsCOMPtr<nsIStringBundleService> bundles =
++      mozilla::components::StringBundle::Service();
++  nsCOMPtr<nsIStringBundle> brand;
++  nsAutoString brandName;
++  if (bundles &&
++      NS_SUCCEEDED(bundles->CreateBundle(
++          "chrome://branding/locale/brand.properties", getter_AddRefs(brand))) &&
++      NS_SUCCEEDED(brand->GetStringFromName("brandShortName", brandName))) {
++    CopyUTF16toUTF8(brandName, mIdentity);
++  }
+ 
+   if (gAppData) {
+     mDesktopEntry = gAppData->remotingName;
+@@ -491,8 +501,12 @@
+     MOZ_ASSERT(NS_SUCCEEDED(rv));
+   }
+ 
+-  mIdentity.Append(' ');
+-  mIdentity.Append(mDesktopEntry);
++  if (mIdentity.IsEmpty()) {
++    rv = appInfo->GetVendor(mIdentity);
++    MOZ_ASSERT(NS_SUCCEEDED(rv));
++    mIdentity.Append(' ');
++    mIdentity.Append(mDesktopEntry);
++  }
+ 
+   LOGMPRIS("InitIdentity() MPRIS desktop ID %s", mDesktopEntry.get());
+ }

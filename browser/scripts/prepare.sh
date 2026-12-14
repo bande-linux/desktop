@@ -75,6 +75,8 @@ open(install, 'w').write(s)
 PY
 sed -i "s/^%define RAW_DESCRIPTION .*/%define RAW_DESCRIPTION Bande's web browser, based on Mozilla Firefox source code/" debian/control.in
 sed -i 's/^Depends: ${shlibs:Depends},/Depends: bande-compositor, ${shlibs:Depends},/' debian/control.in
+sed -i 's/^Recommends: @LIBAVCODEC@$/Recommends: @LIBAVCODEC@, libnotify4/' debian/control.in
+grep -q '^Recommends: @LIBAVCODEC@, libnotify4$' debian/control.in
 sed -i -e "s/^Maintainer: .*/Maintainer: $maintainer/" -e '/^Uploaders:/d' debian/control.in
 rm -f debian/google.key debian/mls.key debian/browser.desktop.in debian/browser-symbolic.svg.in \
     debian/browser.preinst.in debian/browser.postrm.in debian/firefox.in
@@ -132,7 +134,11 @@ python3 "$repo/scripts/gut.py" . browser/components/asrouter browser/components/
     toolkit/components/ipprotection browser/components/genai browser/components/aiwindow \
     browser/components/reportbrokensite toolkit/components/reportbrokensite browser/components/messagepreview
 cp "$repo"/theme/pages/* browser/base/content/
+wayland-scanner client-header "$repo/protocol/bande-app-v1.xml" widget/gtk/wayland/bande-app-v1-client-protocol.h
+wayland-scanner private-code "$repo/protocol/bande-app-v1.xml" widget/gtk/wayland/bande-app-v1-protocol.c
+sed -i 's/^extern const struct wl_interface wl_seat_interface;$/#pragma GCC visibility push(default)\n&\n#pragma GCC visibility pop/' widget/gtk/wayland/bande-app-v1-protocol.c
 cat "$repo/theme/colors.css" >> browser/base/content/bande-newtab.css
+cat "$repo/theme/colors.css" "$repo/theme/private.css" >> browser/themes/shared/privatebrowsing/aboutPrivateBrowsing.css
 cp "$repo/l10n/en-US/bande.ftl" browser/locales/en-US/browser/
 for lang in $(cat "$repo/l10n/languages"); do
     [ ! -f "$repo/l10n/$lang/bande.ftl" ] || cp "$repo/l10n/$lang/bande.ftl" "l10n-$lang/browser/browser/"
@@ -155,6 +161,9 @@ Copyright: 1998-2026 Mozilla Foundation
 License: MPL-2.0
 
 Files: browser/base/content/bande-*
+ browser/components/BandeApp.sys.mjs
+ browser/components/downloads/DownloadAlerts.sys.mjs
+ widget/gtk/wayland/bande-app-v1-*
  browser/locales/en-US/browser/bande.ftl
  l10n-*/browser/browser/bande.ftl
  debian/org.bande.Browser.desktop

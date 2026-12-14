@@ -5,3 +5,14 @@
 bande-translations-enable =
     .label = Slå på översättning
     .description = Översättningen sker på den här datorn. När du slår på den hämtas språkmodellerna du använder från Mozilla. Innan dess hämtas ingenting.
+
+bande-home-group =
+    .label = Nya fönster och flikar
+bande-home-page =
+    .label = Startsida
+    .description = Lämna tomt för sidan Ny flik.
+bande-home-newtab-sites =
+    .label = Visa webbplatser du ofta besöker på sidan Ny flik
+
+bande-search-engine-none =
+    .label = Ingen

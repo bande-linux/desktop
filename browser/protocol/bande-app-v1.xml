@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="bande_app_v1">
+  <interface name="bande_app_v1" version="11">
+    <description summary="requests from the desktop to a whole app">
+      Offered to every client. A client that binds it takes over app-level
+      requests that the compositor would otherwise express per window: while
+      it is bound, the compositor sends quit_requested instead of closing each
+      of the client's toplevels.
+    </description>
+
+    <request name="destroy" type="destructor"/>
+
+    <event name="quit_requested">
+      <description summary="the user asked to quit the app">
+        Sent for the shell's Quit item. The app should
+        quit: close all its windows and exit, asking the user once first if
+        something would be lost, as a terminal with running programs does. If
+        the user cancels, the app keeps running and nothing is closed.
+      </description>
+    </event>
+
+    <enum name="placement">
+      <entry name="left" value="0" summary="the left half of the usable area"/>
+      <entry name="right" value="1" summary="the right half"/>
+      <entry name="top_left" value="2" summary="the top left quarter"/>
+      <entry name="top_right" value="3" summary="the top right quarter"/>
+      <entry name="bottom_left" value="4" summary="the bottom left quarter"/>
+      <entry name="bottom_right" value="5" summary="the bottom right quarter"/>
+      <entry name="restore" value="6" summary="the size and place the window had before it was tiled or maximized"/>
+      <entry name="next_display" value="7" summary="the next display, keeping its place there"/>
+    </enum>
+
+    <request name="place_window">
+      <description summary="tile one of the app's windows">
+        Places the toplevel as the window menu's Move and Resize items do, with
+        the same animation as dragging the window to a screen edge or pressing
+        Super+Arrows. Restore undoes tiling and maximize. Maximize,
+        full screen and minimize use xdg_toplevel's own requests. Ignored for a
+        toplevel of another client and in full screen.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="placement" type="uint" enum="placement"/>
+    </request>
+
+    <enum name="workspace">
+      <entry name="previous" value="0" summary="the workspace to the left"/>
+      <entry name="next" value="1" summary="the workspace to the right, a new one past the last"/>
+    </enum>
+
+    <request name="move_to_workspace">
+      <description summary="move one of the app's windows to a neighbouring workspace">
+        Moves the toplevel to the workspace beside the active one, as the
+        window menu's Move to Workspace items do: the window slides off the
+        screen and keeps its place and size there, and the keyboard goes to the
+        next window. Moving past the last workspace adds one. Previous does
+        nothing on the first workspace. Ignored for a toplevel of another client
+        and in full screen.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="workspace" type="uint" enum="workspace"/>
+    </request>
+
+    <request name="set_keep_on_top">
+      <description summary="keep one of the app's windows above the others">
+        Sets or clears the window menu's Keep on Top toggle for the toplevel.
+        While set, the window stays in front of every window without it on
+        its workspace, even when another window is focused, and still below
+        the Taskbar and other shell surfaces. Windows that keep on
+        top stack among themselves by focus as usual. The state lasts until
+        it is cleared or the window closes. Ignored for a toplevel of another
+        client.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="keep" type="uint" summary="1 to keep the window on top, 0 to stop"/>
+    </request>
+
+    <request name="show_emoji_picker">
+      <description summary="open the emoji and symbols picker">
+        Sent by a text field's Emoji and Symbols item. The compositor opens the
+        launcher's emoji mode as Super+. does, and the chosen
+        character is typed into the app's focused text field.
+      </description>
+    </request>
+
+    <request name="keep_running" since="2">
+      <description summary="keep the app running after its last window closes">
+        Says that this client is the app with this app id and keeps running
+        when its last window closes, until it destroys this
+        object or disconnects. While it has no window the compositor still
+        counts it as a running app: the Taskbar shows it as running
+        (bande_shell_v1.windowless_app), it stays the active app in the menu
+        bar when it was active, Force Quit and the app switcher list it,
+        quit_app and quit_all_apps ask it to quit and the apps to reopen at
+        the next login include it. Quit requests for the client are then sent
+        only to this object. Asking again changes the app id. A client that
+        has not asked is not a running app while it has no window: an app
+        that runs in the background asks only when it
+        opens its first window, and destroys this object to go back to the
+        background, which also makes the next app active if it was the
+        active app.
+      </description>
+      <arg name="app_id" type="string"/>
+    </request>
+
+    <event name="reopen" since="2">
+      <description summary="the user asked for the app while it has no window">
+        Sent to an object that asked to keep_running when the app has no
+        window and the user asks for it, by clicking its Taskbar icon or a
+        notification (bande_shell_v1.reopen_app). Picking it in the app switcher only makes it the active app. The
+        app becomes the active app at once and should open its main window,
+        activating it with this xdg_activation_v1 token.
+      </description>
+      <arg name="token" type="string"/>
+    </event>
+
+    <event name="key" since="2">
+      <description summary="a key pressed while the app is active without a window">
+        Sent to an object that asked to keep_running for each key the user
+        presses while its app is the active app, no surface has the keyboard
+        (or a layer surface acting for the app passes the key on,
+        bande_shell_v1.pass_key) and the key is not one of the compositor's
+        own shortcuts, so the active app's menu shortcuts work while it has
+        no window. Keysym is the xkb keysym with the modifiers applied, such as
+        q for Ctrl+Q and W for Shift+Ctrl+W. Modifiers adds 1 for Shift, 2
+        for Control, 4 for Alt and 8 for Super.
+      </description>
+      <arg name="keysym" type="uint"/>
+      <arg name="modifiers" type="uint"/>
+    </event>
+      <request name="end_session" since="3">
+      <description summary="ask the user to log out or restart, as the Bande menu does">
+        Opens the same confirmation as the Bande menu's Log Out, Restart and
+        Shut Down (bande_shell_v1.confirm_session_end), or brings forward the
+        one already open. If the user confirms, every app is asked to quit
+        first and an app with unsaved work can stop it. Sent by
+        Software Update's Restart Now and Log Out.
+      </description>
+      <arg name="ending" type="uint"/>
+    </request>
+
+    <request name="set_menu_button" since="4">
+      <description summary="say where a window shows its menu button">
+        The toplevel draws a menu button (⋮) for the app's menus at this
+        rectangle in its window geometry; a zero width or height says it has
+        none. The compositor uses it to place the menus.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <request name="show_menus" since="4">
+      <description summary="the user pressed a window's menu button">
+        Asks the shell to open the app's menus below the toplevel's menu
+        button, with the serial of the press that pressed it or of the last
+        input event the window had when a screen reader pressed it. Ignored
+        unless the toplevel is the focused window, has a menu button, and the
+        press is not the one that just closed its menus.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="seat" type="object" interface="wl_seat"/>
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="set_panel" since="5">
+      <description summary="make one of the app's windows a panel that never takes the keyboard">
+        Makes the toplevel a floating panel that does not activate (Glance): it stays in front of every other window, never
+        becomes the focused window and never takes the keyboard, whether it maps,
+        is clicked, asks for activation or goes full screen, so the app's focused
+        window keeps its keys and its menus. Pointer input reaches it as
+        usual and it can be moved and resized. Full screen covers its display
+        without a full-screen workspace of its own. It is not listed as a window
+        of its own to other clients. Lasts until the window closes. Ignored
+        for a toplevel of another client.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+    </request>
+
+    <request name="set_panel_origin" since="6">
+      <description summary="say which item a panel shows, for its zoom">
+        Names the rectangle, in the window geometry of the owner toplevel,
+        of the item a panel (set_panel) shows, such as a file's icon. The
+        panel zooms out of it when it maps and back into it when it closes,
+        or fades under Reduce Motion. Sent again when the panel shows another
+        item. Ignored unless both toplevels are the client's and the first is
+        a panel.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="owner" type="object" interface="xdg_toplevel"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <event name="menus_open" since="4">
+      <description summary="the menus of a window's menu button opened or closed">
+        Sent with open 1 when the menus opened below the toplevel's menu
+        button and with open 0 when they closed, or did not open, so the
+        button shows itself pressed while they are open.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="open" type="uint"/>
+    </event>
+
+    <event name="window_tiled" since="7">
+      <description summary="a window took or left a tile">
+        Sent with tiled 1 when the toplevel was tiled and with tiled 0 when it
+        stopped being tiled: it was moved away, resized by the user, maximized or
+        restored. A tile is only a shape: the window keeps its rounded corners,
+        resize edges and xdg_toplevel states, without xdg_toplevel's tiled
+        states. While tiled, Restore in place_window has something to return to
+        and the app should keep the size it is configured to.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="tiled" type="uint"/>
+    </event>
+
+    <event name="session_ending" since="9">
+      <description summary="the next quit_requested is because the session ends">
+        Sent just before quit_requested when the session is ending. The user did
+        not choose to close this app's windows, so it should keep what it needs
+        to bring them back, and should not ask about work it can keep.
+      </description>
+    </event>
+
+    <enum name="offer" since="8">
+      <entry name="resting" value="0" summary="the pointer rests on the control; the menu leaves with the pointer and takes no input from the window"/>
+      <entry name="held" value="1" summary="the button is held on the control; the menu takes the press like any menu"/>
+    </enum>
+
+    <request name="offer_placements" since="8">
+      <description summary="offer Move and Resize below a toplevel's maximize control">
+        Opens the compositor's Move and Resize menu below the maximize control of
+        the toolkit's title bar. Ignored unless the pointer is on that control,
+        the window can be resized and is not in full screen, and no window
+        menu is open.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="offer" type="uint" enum="offer"/>
+    </request>
+
+    <request name="set_popover" since="10">
+      <description summary="make one of the app's windows a popover at the pointer">
+        Makes the toplevel a transient popover (Look Up): it maps
+        at the pointer, kept inside the usable area, stays in front of other
+        windows and takes the keyboard as usual. It is not listed as a window
+        of its own to other clients and is not saved for resume. Lasts until
+        the window closes. Must be sent before the first commit. Ignored for
+        a toplevel of another client.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+    </request>
+
+    <event name="kept_on_top" since="11">
+      <description summary="the window menu's Keep on Top changed">
+        Sent when the compositor's own window menu set or cleared Keep on Top
+        for the toplevel, so the app's window menu shows the same state.
+      </description>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="keep" type="uint" summary="1 when the window keeps on top, 0 when not"/>
+    </event>
+  </interface>
+</protocol>

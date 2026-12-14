@@ -1,4 +1,4 @@
-Description: Ask for a search engine on first launch: no default until the user picks one
+Description: Ask for a search engine on first launch: no default until the user picks one, and let Settings pick none or an engine, which turns search on
 Author: Mikael Hug <mikaelhug@gmail.com>
 Forwarded: not-needed
 Last-Update: 2026-11-08
@@ -110,3 +110,78 @@ Last-Update: 2026-11-08
          content/browser/browser-main.js                     (content/browser-main.js)
          content/browser/browser-menubar.js                  (content/browser-menubar.js)
          content/browser/browser-pageActions.js              (content/browser-pageActions.js)
+--- a/browser/components/preferences/config/search.mjs
++++ b/browser/components/preferences/config/search.mjs
+@@ -101,13 +101,19 @@
+     defaultGetControlConfig = { options: [] };
+ 
+     async get() {
++      if (!Services.prefs.getBoolPref("keyword.enabled")) {
++        return "";
++      }
+       let engine = await getEngine();
+       return engine?.id;
+     }
+ 
+     /** @param {string} id */
+     async set(id) {
+-      await setEngine(id);
++      if (id) {
++        await setEngine(id);
++      }
++      Services.prefs.setBoolPref("keyword.enabled", !!id);
+     }
+ 
+     async getControlConfig() {
+@@ -125,19 +131,23 @@
+ 
+       /** @type {Partial<SettingControlConfig>} */
+       return {
+-        options: optionsInfo
+-          .filter(o => o.status == "fulfilled")
+-          .map(o => o.value),
++        options: [
++          { value: "", l10nId: "bande-search-engine-none" },
++          ...optionsInfo.filter(o => o.status == "fulfilled").map(o => o.value),
++        ],
+       };
+     }
+ 
+     setup() {
+       Services.obs.addObserver(this, lazy.SearchUtils.TOPIC_ENGINE_MODIFIED);
+-      return () =>
++      Services.prefs.addObserver("keyword.enabled", this);
++      return () => {
+         Services.obs.removeObserver(
+           this,
+           lazy.SearchUtils.TOPIC_ENGINE_MODIFIED
+         );
++        Services.prefs.removeObserver("keyword.enabled", this);
++      };
+     }
+ 
+     /**
+@@ -146,7 +156,10 @@
+      * @param {string} _data
+      */
+     observe(_subject, topic, _data) {
+-      if (topic == lazy.SearchUtils.TOPIC_ENGINE_MODIFIED) {
++      if (
++        topic == lazy.SearchUtils.TOPIC_ENGINE_MODIFIED ||
++        topic == "nsPref:changed"
++      ) {
+         // Always emit change for any change that could affect the engine list
+         // or default.
+         this.emitChange();
+--- a/browser/locales/en-US/browser/preferences/preferences.ftl
++++ b/browser/locales/en-US/browser/preferences/preferences.ftl
+@@ -1078,6 +1078,9 @@
+     .label = Default search engine
+ search-default-engine =
+     .aria-label = Default search engine
++
++bande-search-engine-none =
++    .label = None
+ 
+ # With this option enabled, while on a SERP, the URL normally displayed in the
+ # address bar will be replaced with the search term used to generate that SERP.

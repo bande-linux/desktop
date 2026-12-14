@@ -4,6 +4,7 @@
     --background-color-box: var(--bande-overlay) !important;
     --background-color-box-info: var(--bande-chassis) !important;
     --background-color-list-item-hover: var(--bande-well) !important;
+    --background-color-information: color-mix(in srgb, var(--bande-accent) 14%, var(--bande-overlay)) !important;
     --text-color: var(--bande-ink) !important;
     --text-color-deemphasized: var(--bande-ink2) !important;
     --text-color-disabled: var(--bande-ink3) !important;

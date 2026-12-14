@@ -33,5 +33,6 @@ fi
 ci/check-apps.sh
 python3 data/icons/src/generate.py --check
 python3 browser/scripts/theme-colors.py --check
+python3 browser/scripts/app-protocol.py --check
 ci/release/check-protocols.py
 echo "lint passed"

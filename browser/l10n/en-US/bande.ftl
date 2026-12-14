@@ -7,9 +7,41 @@ bande-search-choice-description = Words typed in the address bar go to the engin
 bande-search-choice-none = Don’t use a search engine for now
 
 bande-newtab-title = New Tab
-bande-newtab-empty = The sites you visit most will appear here.
-bande-newtab-favorites = Favorites
-bande-newtab-frequent = Frequently Visited
+bande-newtab-search =
+    .placeholder = Search or enter address
+    .aria-label = Search or enter address
+bande-newtab-address =
+    .placeholder = Enter address
+    .aria-label = Enter address
+bande-newtab-sites =
+    .aria-label = Sites you visit often
+# Variables:
+#   $name (String) - the site's short name
+bande-newtab-more =
+    .aria-label = More for { $name }
+    .title = More
+# Variables:
+#   $name (String) - the site's short name
+bande-newtab-pinned-site =
+    .aria-label = { $name }, pinned
+bande-newtab-open-tab = Open in New Tab
+bande-newtab-open-private = Open in New Private Window
+bande-newtab-pin = Pin
+bande-newtab-unpin = Unpin
+bande-newtab-remove = Remove
+# Variables:
+#   $name (String) - the site's short name
+bande-newtab-removed = { $name } removed
+bande-newtab-undo = Undo
+
+bande-private-address = Enter address
+bande-private-address-button =
+    .title = Enter address
+
+bande-appmenu-page =
+    .label = Page
+bande-download-finished = Download finished
+bande-download-finished-private = A download in a private window finished
 
 bande-rights-title = Your rights
 bande-rights-licence = { -brand-product-name } is free software, based on Mozilla Firefox source code. Most of it is under the Mozilla Public License 2.0. The full list of licences is at <a data-l10n-name="licence">about:license</a>, and the source of our changes is at <a data-l10n-name="source">github.com/bande-linux/desktop</a>.

@@ -1,0 +1,88 @@
+Description: Say through a desktop notification when a download finishes while no browser window has the focus
+Author: Mikael Hug <mikaelhug@gmail.com>
+Forwarded: not-needed
+Last-Update: 2026-11-29
+
+--- /dev/null
++++ b/browser/components/downloads/DownloadAlerts.sys.mjs
+@@ -0,0 +1,60 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++import { Downloads } from "resource://gre/modules/Downloads.sys.mjs";
++
++const lazy = {};
++
++ChromeUtils.defineLazyGetter(
++  lazy,
++  "l10n",
++  () => new Localization(["browser/bande.ftl"], true)
++);
++
++export const DownloadAlerts = {
++  _succeeded: new WeakMap(),
++
++  async init() {
++    const list = await Downloads.getList(Downloads.ALL);
++    await list.addView(this);
++  },
++
++  onDownloadAdded(download) {
++    this._succeeded.set(download, download.succeeded);
++  },
++
++  onDownloadChanged(download) {
++    const before = this._succeeded.get(download);
++    this._succeeded.set(download, download.succeeded);
++    if (before || !download.succeeded || Services.focus.activeWindow) {
++      return;
++    }
++    const isPrivate = download.source.isPrivate;
++    const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(
++      Ci.nsIAlertNotification
++    );
++    alert.init(
++      download.target.path,
++      "chrome://branding/content/about-logo.png",
++      lazy.l10n.formatValueSync("bande-download-finished"),
++      isPrivate
++        ? lazy.l10n.formatValueSync("bande-download-finished-private")
++        : PathUtils.filename(download.target.path),
++      true,
++      "",
++      "auto",
++      "",
++      "",
++      null,
++      isPrivate
++    );
++    Cc["@mozilla.org/alerts-service;1"]
++      .getService(Ci.nsIAlertsService)
++      .showAlert(alert, (_subject, topic) => {
++        if (topic == "alertclickcallback") {
++          download.showContainingDirectory().catch(console.error);
++        }
++      });
++  },
++};
+--- a/browser/components/downloads/moz.build
++++ b/browser/components/downloads/moz.build
+@@ -10,6 +10,7 @@
+ JAR_MANIFESTS += ["jar.mn"]
+ 
+ MOZ_SRC_FILES += [
++    "DownloadAlerts.sys.mjs",
+     "DownloadsCommon.sys.mjs",
+     "DownloadSpamProtection.sys.mjs",
+     "DownloadsTaskbar.sys.mjs",
+--- a/browser/components/BrowserComponents.manifest
++++ b/browser/components/BrowserComponents.manifest
+@@ -99,6 +99,7 @@
+ category browser-first-window-ready resource:///modules/ContentCrashHandlers.sys.mjs TabCrashHandler.init
+ category browser-first-window-ready resource:///modules/ProcessHangMonitor.sys.mjs ProcessHangMonitor.init
+ category browser-first-window-ready resource://gre/modules/PageThumbs.sys.mjs PageThumbs.init
++category browser-first-window-ready moz-src:///browser/components/downloads/DownloadAlerts.sys.mjs DownloadAlerts.init
+ category browser-first-window-ready resource://gre/modules/NewTabUtils.sys.mjs NewTabUtils.init
+ category browser-first-window-ready resource:///modules/PageActions.sys.mjs PageActions.init
+ category browser-first-window-ready moz-src:///toolkit/profile/ProfilesDatastoreService.sys.mjs ProfilesDatastoreService.init

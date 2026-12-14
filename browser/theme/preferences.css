@@ -1,4 +1,9 @@
 
 setting-group[groupid^="defaultBrowser"],
 setting-group[groupid="dataCollection"],
+setting-group[groupid="securityPrivacyStatus"],
+setting-group[groupid="securityPrivacyWarnings"],
 [data-srd-groupid="dataCollection"] { display: none !important; }
+#setting-control-alwaysCheckDefault,
+#setting-control-supportShareIdeas,
+#setting-control-breachAlerts { display: none !important; }

@@ -1,0 +1,25 @@
+@media not (forced-colors) {
+  html.private {
+    --background-color-canvas: var(--bande-sheet) !important;
+    --text-color: var(--bande-ink) !important;
+    --link-color: var(--bande-accent) !important;
+    --link-color-hover: var(--bande-accent) !important;
+    --link-color-active: var(--bande-accent) !important;
+    color-scheme: light dark !important;
+    content-search-handoff-ui {
+      --content-search-handoff-ui-background-color: var(--bande-well) !important;
+      --content-search-handoff-ui-color: var(--bande-ink) !important;
+      --content-search-handoff-ui-fill: var(--bande-ink2) !important;
+      --content-search-handoff-ui-caret-color: var(--bande-ink) !important;
+      --content-search-handoff-ui-border-radius: 12px !important;
+      --content-search-handoff-ui-unfocused-border-color: var(--bande-field-edge) !important;
+      --content-search-handoff-ui-fakefocus-border-color: var(--bande-accent) !important;
+      --content-search-handoff-ui-fakefocus-box-shadow-inner: transparent !important;
+      --content-search-handoff-ui-fakefocus-box-shadow-outer: transparent !important;
+      --box-shadow-level-3: none !important;
+    }
+    body { background: var(--bande-sheet) !important; color: var(--bande-ink) !important; }
+    .logo-and-wordmark, .promo { display: none !important; }
+    .info-border, .info { background: none !important; border: none !important; box-shadow: none !important; color: var(--bande-ink2) !important; }
+  }
+}

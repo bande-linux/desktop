@@ -72,7 +72,10 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         _ => return,
     };
     if !kept.takes(token) {
-        tracing::info!("“{}” runs again while it still runs", stored.name);
+        tracing::info!("“{}” omits its run: it still runs", stored.name);
+        if let Err(error) = kept.armed(token) {
+            tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
+        }
         return;
     }
     let behind = Timestamp::now().as_second() - when.as_second();

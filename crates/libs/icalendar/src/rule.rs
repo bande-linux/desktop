@@ -253,7 +253,8 @@ impl Rule {
         if from_period == 0 && !self.emit(start, &zone, &mut emitted, &mut keep_going) {
             return;
         }
-        for period in from_period as usize..MAX_PERIODS {
+        for period in from_period as usize..from_period.saturating_add(MAX_PERIODS as u32) as usize
+        {
             let Some(anchor) = self
                 .period_anchor(first, period)
                 .filter(|anchor| *anchor <= horizon)

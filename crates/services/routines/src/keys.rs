@@ -172,7 +172,6 @@ fn watch_folder(file: PathBuf, watch: FolderWatch) -> Option<FolderWatch> {
         .ok()
 }
 
-/// The portal's answers, asked for before the call whose answer they carry.
 /// One answer the portal gave: the request it answers, and what it said.
 struct Answer {
     request: OwnedObjectPath,
@@ -182,6 +181,7 @@ struct Answer {
 
 /// Listens once for every answer the portal gives, so the chords wait for their own and never
 /// longer than a moment for a portal that says nothing.
+/// The portal's answers, asked for before the call whose answer they carry.
 fn answers(connection: &Connection) -> zbus::Result<Receiver<Answer>> {
     let heard = MessageIterator::for_match_rule(
         MatchRule::builder()

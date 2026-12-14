@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use bande_icalendar::{Frequency, MAX_PERIODS, Moment, Rule, Zones};
+use bande_icalendar::{Frequency, Moment, Rule, Zones};
 use bande_intents::{Due, Refusal, Timers};
 use bande_l10n::tr;
 
@@ -217,13 +217,32 @@ impl Kept {
 
     /// Adds or moves the routine `stored` names: saved whole, with the fire of what it is now.
     pub fn keep(self: &Arc<Self>, stored: Stored) -> Result<(), Refusal> {
-        {
+        let earlier = {
             let mut all = self.locked();
+            let held = all.iter().find(|kept| kept.token == stored.token).cloned();
             all.retain(|kept| kept.token != stored.token);
             all.push(stored.clone());
-        }
-        self.save()?;
+            held
+        };
+        self.saved(stored.clone(), earlier)?;
         self.arm(&stored)
+    }
+
+    /// Writes the list and, when the disk will not have it, leaves the list as it was.
+    fn saved(&self, stored: Stored, earlier: Option<Stored>) -> Result<(), Refusal> {
+        if let Err(error) = self.save() {
+            let mut all = self.locked();
+            if let Some(held) = all.iter_mut().find(|kept| kept.token == stored.token) {
+                match earlier {
+                    Some(earlier) => *held = earlier,
+                    None => {
+                        all.retain(|kept| kept.token != stored.token);
+                    }
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Arms the routine's next run: what was changed stays changed even when the timers cannot
@@ -263,15 +282,16 @@ impl Kept {
         token: &str,
         change: impl Fn(&Stored) -> Stored,
     ) -> Result<(), Refusal> {
-        let touched = {
+        let (earlier, touched) = {
             let mut all = self.locked();
             let Some(stored) = all.iter_mut().find(|stored| stored.token == token) else {
                 return Err(Refusal::not_found(tr!("There is no routine by that name")));
             };
+            let earlier = stored.clone();
             *stored = change(stored);
-            stored.clone()
+            (earlier, stored.clone())
         };
-        self.save()?;
+        self.saved(touched.clone(), Some(earlier))?;
         self.arm(&touched)
     }
 
@@ -312,7 +332,8 @@ fn skipped(rule: &Rule, at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone
         Frequency::Monthly => month,
         Frequency::Yearly => i64::from(ended.year() - started.year()),
     } / i64::from(rule.interval.max(1));
-    (past.max(0).saturating_sub(2).min((MAX_PERIODS - 2) as i64)) as u32
+    let past = past.max(0).saturating_sub(2);
+    u32::try_from(past).unwrap_or(u32::MAX.saturating_sub(1))
 }
 
 fn read(path: &Path) -> Result<Vec<Stored>, Refusal> {

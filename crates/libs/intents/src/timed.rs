@@ -194,9 +194,19 @@ fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, arrive: Arc<dyn Fn(Due) + S
     };
     loop {
         for due in take_due(&kept, &alarm) {
+            let back = (due.key.clone(), due.when.as_second());
             let arrive = Arc::clone(&arrive);
             if let Err(error) = thread::Builder::new().spawn(move || arrive(due)) {
                 tracing::error!("cannot arrive what is due: {error}");
+                let mut held = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                held.kept.push(Kept {
+                    key: back.0,
+                    when: back.1,
+                });
+                if let Err(error) = held.written() {
+                    tracing::warn!("cannot keep what could not run: {error}");
+                }
+                armed(&alarm, Some(Timestamp::now().as_second() + 1));
             }
         }
         let mut watched = [

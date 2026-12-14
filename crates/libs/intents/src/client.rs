@@ -597,7 +597,14 @@ impl Client {
             .member("Event")?
             .path(PATH)?
             .build();
+        let again = MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .interface(BUS)?
+            .member(OWNER_CHANGED)?
+            .add_arg(bus)?
+            .build();
         let heard = MessageIterator::for_match_rule(raised, &self.connection, None)?;
+        let hands = MessageIterator::for_match_rule(again, &self.connection, None)?;
         self.owner(bus)?.subscribe(event, &self.limits)?;
         let wanted = event.to_owned();
         let (telling_events, telling_raised, wanted_again) =
@@ -623,13 +630,6 @@ impl Client {
                 }
             })
             .map_err(|error| Refusal::failed(error.to_string()))?;
-        let again = MatchRule::builder()
-            .msg_type(MessageType::Signal)
-            .interface(BUS)?
-            .member(OWNER_CHANGED)?
-            .add_arg(bus)?
-            .build();
-        let hands = MessageIterator::for_match_rule(again, &self.connection, None)?;
         let (again_owner, bus, wanted) = (self.owner(bus)?, bus.to_owned(), wanted_again);
         let limits = self.limits.clone();
         std::thread::Builder::new()

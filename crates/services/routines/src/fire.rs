@@ -22,7 +22,7 @@ const AGENTS_PATH: &str = "/org/bande/Agents";
 pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<(), Refusal> {
     let stored = kept
         .one(token)
-        .filter(|stored| !stored.trashed)
+        .filter(|stored| !stored.trashed && stored.enabled)
         .ok_or_else(|| Refusal::not_found(tr!("There is no routine by that name")))?;
     run(
         &stored,

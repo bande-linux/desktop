@@ -566,10 +566,18 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
                 .collect(),
         )
     };
-    let tell = |routines: Result<Vec<Choice>, Refusal>| match routines {
-        Ok(routines) => outbox.send(routines),
+    // A routines service that is not there yet is waited for quietly after the first telling.
+    let mut told = false;
+    let mut tell = |routines: Result<Vec<Choice>, Refusal>| match routines {
+        Ok(routines) => {
+            told = false;
+            outbox.send(routines)
+        }
         Err(refused) => {
-            tracing::warn!("Quick Settings cannot read the tiled routines: {refused}");
+            if !told {
+                tracing::warn!("Quick Settings cannot read the tiled routines: {refused}");
+                told = true;
+            }
             true
         }
     };

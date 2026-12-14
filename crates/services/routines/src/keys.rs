@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ const DESKTOP: &str = "org.freedesktop.portal.Desktop";
 const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
+const BUS: &str = "org.freedesktop.DBus";
 const APP: &str = "org.bande.Routines";
 const AGAIN: Duration = Duration::from_secs(20);
 
@@ -48,6 +49,7 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
         tracing::warn!("cannot follow the routines’ keys: {error}");
         return;
     }
+    portal_rises(connection, wake.clone());
     let shortcuts = bande_xdg::global_shortcuts_file();
     let watched = match (
         shortcuts.clone(),
@@ -107,6 +109,44 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
         });
     if let Err(error) = started {
         tracing::warn!("cannot follow the routines’ keys: {error}");
+    }
+}
+
+/// Wakes the chords thread when the portal changes hands, so a portal that goes away binds
+/// again when it comes back.
+fn portal_rises(connection: &Connection, wake: Sender<()>) {
+    let hands = MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .interface(BUS)
+        .and_then(|rule| rule.member("NameOwnerChanged"))
+        .and_then(|rule| rule.add_arg(DESKTOP))
+        .and_then(|rule| MessageIterator::for_match_rule(rule.build(), connection, None));
+    let hands = match hands {
+        Ok(hands) => hands,
+        Err(error) => {
+            tracing::warn!("cannot watch the portal: {error}");
+            return;
+        }
+    };
+    let started = std::thread::Builder::new()
+        .name("routines-portal".to_owned())
+        .spawn(move || {
+            for message in hands.flatten() {
+                let Ok((_, before, after)) =
+                    message.body().deserialize::<(String, String, String)>()
+                else {
+                    continue;
+                };
+                if after == before {
+                    continue;
+                }
+                if wake.send(()).is_err() {
+                    return;
+                }
+            }
+        });
+    if let Err(error) = started {
+        tracing::warn!("cannot watch the portal: {error}");
     }
 }
 
@@ -207,7 +247,7 @@ fn chorded(kept: &Arc<Kept>) -> Vec<(String, String)> {
         .filter(|shortcut| shortcut.trigger.is_some())
         .filter_map(|shortcut| {
             kept.one(&shortcut.id)
-                .filter(|stored| !stored.trashed)
+                .filter(|stored| !stored.trashed && stored.enabled)
                 .map(|stored| (shortcut.id, stored.name))
         })
         .collect()

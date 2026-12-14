@@ -306,8 +306,8 @@ fn carry_out(
                 let mut values = json!({
                     "routine": reference(token),
                 });
-                if let Some(every) = every {
-                    values["every"] = json!(REPEATS.get(*every).copied().unwrap_or_default());
+                if let Some(rule) = every.and_then(|every| REPEATS.get(every)) {
+                    values["every"] = json!(rule);
                 }
                 if let Some(fires) = fires(&DateFormats::for_language(), at)? {
                     values["at"] = json!(fires);
@@ -550,8 +550,21 @@ impl SettingsView {
     }
 
     pub(crate) fn ask_new_routine(&mut self, asking: bool) {
-        self.new_routine = asking.then(NewRoutine::default);
+        self.new_routine = asking.then(|| self.sized(NewRoutine::default()));
         self.focus_next = Some(Anchor::Item(if asking { NEW_NAME } else { ADD }.to_owned()));
+    }
+
+    /// One form whose typed values are held for the step it offers, from the first step on.
+    fn sized(&self, form: NewRoutine) -> NewRoutine {
+        let step = self
+            .routines
+            .as_ref()
+            .and_then(|state| form.step(&state.offered));
+        let mut form = form;
+        if let Some(step) = step {
+            form.values = vec![String::new(); step.parameters.len()];
+        }
+        form
     }
 
     pub(crate) fn new_routine_field(&mut self, intent: Intent) -> bool {

@@ -161,10 +161,10 @@ impl Kept {
             .map_err(|_| Refusal::failed(tr!("The routines’ timers could not be started")))?;
         let stored = kept.locked().clone();
         for one in stored {
-            if let Some(when) = one.arrives()? {
-                kept.timers()?
-                    .add(when, &one.token)
-                    .map_err(|error| Refusal::failed(error.to_string()))?;
+            if let Some(when) = one.arrives()?
+                && let Err(error) = kept.timers()?.add(when, &one.token)
+            {
+                tracing::warn!("cannot arm the next run of “{}”: {error}", one.name);
             }
         }
         Ok(kept)

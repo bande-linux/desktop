@@ -506,10 +506,13 @@ fn found(client: &Client) -> Result<Vec<Routine>, Refusal> {
         .collect())
 }
 
-fn installed(connection: &Connection) -> bool {
-    zbus::blocking::fdo::DBusProxy::new(connection)
-        .and_then(|bus| bus.list_activatable_names().map_err(zbus::Error::from))
-        .is_ok_and(|names| names.iter().any(|name| name.as_str() == BUS))
+/// Whether the routines service can be started, or whether the bus cannot say yet.
+fn installed(connection: &Connection) -> Option<bool> {
+    let names = zbus::blocking::fdo::DBusProxy::new(connection)
+        .and_then(|bus| bus.list_activatable_names().map_err(zbus::Error::from));
+    names
+        .map(|names| names.iter().any(|name| name.as_str() == BUS))
+        .ok()
 }
 
 /// Follows the routines the service says changed, so the pane reads them again; whether this
@@ -548,12 +551,29 @@ pub fn follow_routines(session: &Connection, updates: Updates) -> Sender<Routine
         let mut client = None;
         let mut following = false;
         while let Ok(first) = receiver.recv() {
-            if client.is_none() && !installed(&session) {
-                updates.send(Update::Routines(RoutinesState::default()));
-                for command in std::iter::once(first).chain(receiver.try_iter()) {
-                    drop(command);
+            if client.is_none() {
+                match installed(&session) {
+                    Some(false) => {
+                        updates.send(Update::Routines(RoutinesState::default()));
+                        for command in std::iter::once(first).chain(receiver.try_iter()) {
+                            drop(command);
+                        }
+                        continue;
+                    }
+                    None => {
+                        tracing::warn!("cannot say yet whether the routines service is there");
+                        let again = worker.clone();
+                        spawn("routines-there", move || {
+                            std::thread::sleep(std::time::Duration::from_secs(20));
+                            let _ = again.send(RoutinesCommand::Refresh);
+                        });
+                        for command in std::iter::once(first).chain(receiver.try_iter()) {
+                            drop(command);
+                        }
+                        continue;
+                    }
+                    Some(true) => {}
                 }
-                continue;
             }
             let client = client.get_or_insert_with(|| Client::new(&session));
             if !following {

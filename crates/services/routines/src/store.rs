@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -136,9 +136,10 @@ pub struct Kept {
 
 impl Kept {
     /// Loads what was kept in `folder`, starts the timers that call `fires` when a routine's time
-    /// arrives, and plans every routine whose time is still to come — one kept routine the
-    /// timers cannot arm does not stop the others from running. `telling` hears of every change,
-    /// so that what follows the routines hears of it.
+    /// arrives — an entry already due at the start waits for this opening to finish, so arming
+    /// its next run cannot miss — and plans every routine whose time is still to come — one kept
+    /// routine the timers cannot arm does not stop the others from running. `telling` hears of
+    /// every change, so that what follows the routines hears of it.
     pub fn open(
         folder: &Path,
         telling: Sender<()>,
@@ -160,15 +161,27 @@ impl Kept {
             telling,
             timers: OnceLock::new(),
         });
+        let opened = Arc::new((Mutex::new(false), Condvar::new()));
         let timers = Timers::open(folder, {
             let kept = Arc::clone(&kept);
+            let opened = Arc::clone(&opened);
             let fires = fires;
-            Arc::new(move |due: Due| fires(&kept, &due.key, due.when))
+            Arc::new(move |due: Due| {
+                let (set, told) = &*opened;
+                let mut set = set.lock().unwrap_or_else(PoisonError::into_inner);
+                while !*set {
+                    set = told.wait(set).unwrap_or_else(PoisonError::into_inner);
+                }
+                fires(&kept, &due.key, due.when);
+            })
         })
         .map_err(|error| Refusal::failed(error.to_string()))?;
         kept.timers
             .set(timers)
             .map_err(|_| Refusal::failed(tr!("The routines’ timers could not be started")))?;
+        let (set, told) = &*opened;
+        *set.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        told.notify_all();
         let stored = kept.locked().clone();
         for one in stored {
             let armed = match one.arrives() {

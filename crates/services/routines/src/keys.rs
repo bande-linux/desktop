@@ -76,23 +76,25 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             return;
         }
     };
-    let shortcuts = bande_xdg::global_shortcuts_file();
-    let watched = match (
-        shortcuts.clone(),
-        FolderWatch::spawn(Changes::Saved, move |changed| {
-            if let Some(file) = &shortcuts
-                && changed.contains(file)
-            {
-                let _ = wake.send(Waking::Changed);
+    let watched = match bande_xdg::global_shortcuts_file() {
+        Some(file) => {
+            let watching = {
+                let watched = file.clone();
+                move |changed: Vec<PathBuf>| {
+                    if changed.contains(&watched) {
+                        let _ = wake.send(Waking::Changed);
+                    }
+                }
+            };
+            match FolderWatch::spawn(Changes::Saved, watching) {
+                Ok(watch) => watch_folder(file, watch),
+                Err(error) => {
+                    tracing::warn!("cannot watch the global shortcuts: {error}");
+                    None
+                }
             }
-        }),
-    ) {
-        (Some(file), Ok(watch)) => watch_folder(file, watch),
-        (_, Ok(_)) => None,
-        (_, Err(error)) => {
-            tracing::warn!("cannot watch the global shortcuts: {error}");
-            None
         }
+        None => None,
     };
     let connection = connection.clone();
     let kept = Arc::clone(kept);

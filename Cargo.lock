@@ -2035,6 +2035,7 @@ dependencies = [
  "bande-bus",
  "bande-config",
  "bande-inbox",
+ "bande-intents",
  "bande-intents-media",
  "bande-l10n",
  "bande-network",
@@ -2043,6 +2044,7 @@ dependencies = [
  "bande-status",
  "bande-toolkit",
  "bande-xdg",
+ "serde_json",
  "tracing",
  "zbus",
 ]

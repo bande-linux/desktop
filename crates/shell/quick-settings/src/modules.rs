@@ -168,8 +168,15 @@ pub struct TileSpec {
     pub detail: String,
     pub symbol: &'static str,
     pub on: bool,
-    pub toggle: fn(bool) -> Change,
+    pub pressing: Pressing,
     pub details: Option<Change>,
+}
+
+/// What pressing the tile does: switches something on or off, or runs one thing once.
+#[derive(Debug, Clone)]
+pub enum Pressing {
+    Toggle(fn(bool) -> Change),
+    Once(Change),
 }
 
 pub struct Tile {
@@ -213,10 +220,13 @@ impl Tile {
     }
 
     fn toggle(&mut self) {
-        self.spec.on = !self.spec.on;
-        self.changes
-            .borrow_mut()
-            .push((self.spec.toggle)(self.spec.on));
+        match self.spec.pressing.clone() {
+            Pressing::Once(change) => self.changes.borrow_mut().push(change),
+            Pressing::Toggle(toggle) => {
+                self.spec.on = !self.spec.on;
+                self.changes.borrow_mut().push(toggle(self.spec.on));
+            }
+        }
     }
 
     fn show_details(&self) -> bool {

@@ -171,39 +171,10 @@ fn offered(manifests: &Manifests) -> Vec<Step> {
 
 /// Performs the intent `id` with the given values, which its definition takes or refuses.
 fn perform(client: &Client, manifests: &Manifests, id: &str, values: &Given) -> Result<(), String> {
-    let Some((manifest, definition)) = manifests.intent(id) else {
-        return Err(tr!("Nothing can do “{id}”", id = id.to_owned()));
-    };
-    let mut arguments = Dict::new();
-    let Some(wanted) = values.as_object() else {
-        return Err(tr!("Those values cannot be given"));
-    };
-    for (name, value) in wanted {
-        let Some(parameter) = definition
-            .parameters
-            .iter()
-            .find(|parameter| &parameter.name == name)
-        else {
-            return Err(Refusal::invalid(
-                name,
-                definition
-                    .parameters
-                    .iter()
-                    .map(|parameter| parameter.name.to_owned())
-                    .collect(),
-            )
-            .message);
-        };
-        let Some(given) = parameter.kind.from_json(value) else {
-            return Err(Refusal::invalid(name, parameter.kind.accepts()).message);
-        };
-        arguments.insert(name.to_owned(), given);
-    }
     client
-        .prepare(&manifest.bus, id, &arguments)
-        .and_then(|planned| client.perform(planned))
+        .perform_json(manifests, id, values)
         .map(drop)
-        .map_err(|refusal: Refusal| refusal.message)
+        .map_err(|refusal| refusal.message)
 }
 
 fn reference(token: &str) -> String {

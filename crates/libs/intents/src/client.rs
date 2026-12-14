@@ -381,6 +381,37 @@ impl Client {
     }
 
     /// Prepares what takes back the change of `receipt`.
+    /// Performs `id` from its owner, with the values in `json`, typed by its definition, the
+    /// same way the owner decodes them.
+    pub fn perform_json(
+        &self,
+        manifests: &Manifests,
+        id: &str,
+        json: &Json,
+    ) -> Result<Performed, Refusal> {
+        let Some((manifest, definition)) = manifests.intent(id) else {
+            return Err(Refusal::unavailable(bande_l10n::tr!(
+                "Nothing can do “{id}”",
+                id = id.to_owned()
+            )));
+        };
+        let Some(wanted) = json.as_object() else {
+            return Err(Refusal::invalid("arguments", Vec::new()));
+        };
+        let mut arguments = Dict::new();
+        for (name, value) in wanted {
+            let Some(parameter) = definition.parameter(name) else {
+                return Err(crate::definition::unknown(id, name, definition.names()));
+            };
+            let Some(given) = parameter.kind.from_json(value) else {
+                return Err(Refusal::invalid(name, parameter.kind.accepts()));
+            };
+            arguments.insert(name.to_owned(), given);
+        }
+        let planned = self.prepare(&manifest.bus, id, &arguments)?;
+        self.perform(planned)
+    }
+
     pub fn prepare_undo(&self, bus: &str, receipt: &str) -> Result<Prepared, Refusal> {
         let (plan, description) = self.owner(bus)?.prepare_undo(receipt, &self.limits)?;
         Ok(Self::prepared(bus, plan, description))

@@ -22,10 +22,12 @@ use bande_config::{
     Appearance as Style, BUS_NAME as CONFIG_BUS, NightLightValue, OBJECT_PATH as CONFIG_PATH,
 };
 use bande_inbox::{Inbox, Outbox};
+use bande_intents::{Client, Dict, Manifests, Refusal};
 use bande_intents_media::mpris::{self, Command, Playback, Player, Players};
 use bande_network::{NetworkManager, wifi_in_kernel};
 use bande_network::{airplane_mode, set_airplane_mode};
 use bande_notify::client::NotificationsProxy;
+use bande_notify::client::{Request, notify};
 use bande_status::Command as StatusCommand;
 use bande_status::backlight::{KeyboardLight, SYSFS_LEDS};
 use bande_status::brightness::{DisplayLevel, LevelRequest, follow_levels, level_requests};
@@ -84,6 +86,8 @@ pub struct QuickSettings {
     artwork: Option<(String, Option<Image>)>,
     artwork_requests: Option<Sender<(String, Player)>>,
     artworks: Inbox<(String, Option<Image>)>,
+    routine_updates: Inbox<Vec<Choice>>,
+    routines: Vec<Choice>,
     meter: Option<Meter>,
     input_level: Rc<Cell<f32>>,
     connected: Connected,
@@ -484,6 +488,73 @@ fn load_artworks(outbox: Outbox<(String, Option<Image>)>) -> Option<Sender<(Stri
     }
 }
 
+/// Follows the routines that ask for a tile, so Quick Settings runs them from one.
+fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
+    let client = Client::new(connection);
+    let read = || {
+        let found = client.find("org.bande.Routines", "routines.find", &Dict::new(), "", 100)?;
+        let references: Vec<String> = found
+            .things
+            .iter()
+            .filter_map(|thing| word(thing, "reference"))
+            .collect();
+        let properties: Vec<String> = ["name", "tile", "enabled"]
+            .iter()
+            .map(|of| (*of).to_owned())
+            .collect();
+        let heard = client.get(
+            "org.bande.Routines",
+            "routines.get",
+            &references,
+            &properties,
+            &Dict::new(),
+        )?;
+        Ok::<Vec<Choice>, Refusal>(
+            references
+                .into_iter()
+                .zip(heard)
+                .filter(|(_, record)| {
+                    matches!(
+                        record.get("tile").map(|value| &**value),
+                        Some(zbus::zvariant::Value::Bool(true))
+                    ) && matches!(
+                        record.get("enabled").map(|value| &**value),
+                        Some(zbus::zvariant::Value::Bool(true))
+                    )
+                })
+                .filter_map(|(reference, record)| {
+                    Some(Choice {
+                        key: reference.rsplit(':').next()?.to_owned(),
+                        title: word(&record, "name")?,
+                    })
+                })
+                .collect(),
+        )
+    };
+    let tell = |routines: Result<Vec<Choice>, Refusal>| match routines {
+        Ok(routines) => outbox.send(routines),
+        Err(refused) => {
+            tracing::warn!("Quick Settings cannot read the tiled routines: {refused}");
+            true
+        }
+    };
+    if !tell(read()) {
+        return;
+    }
+    match client.subscribe("org.bande.Routines", "routines.changed") {
+        Ok(heard) => while heard.next().is_some() && tell(read()) {},
+        Err(refused) => tracing::warn!("Quick Settings no longer hears the routines: {refused}"),
+    }
+}
+
+/// The string a record holds, as one piece of text.
+fn word(record: &Dict, name: &str) -> Option<String> {
+    record
+        .get(name)
+        .and_then(|value| <&str>::try_from(value).ok())
+        .map(str::to_owned)
+}
+
 fn artwork_key(player: &Player) -> String {
     format!(
         "{}\n{}",
@@ -626,7 +697,44 @@ impl QuickSettings {
                 .collect(),
             player,
             person: Some(full_name()),
+            routines: self.routines.clone(),
             icon_dirs: data_dirs(),
+        }
+    }
+
+    /// Runs the routine its tile names, and says so when it refuses.
+    fn start_routine(&self, token: &str) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let refused = Client::new(session)
+            .perform_json(
+                &Manifests::installed(),
+                "routines.start",
+                &serde_json::json!({
+                    "routine": format!("routines.routine:{token}")
+                }),
+            )
+            .map(drop)
+            .map_err(|refused| refused.message);
+        if let Err(what) = refused {
+            let shown = notify(
+                session,
+                &Request {
+                    app_name: "",
+                    replaces_id: 0,
+                    app_icon: "",
+                    summary: &bande_l10n::tr!("The routine did not run"),
+                    body: &what,
+                    actions: &[],
+                    urgency: bande_notify::Urgency::Normal,
+                    sound: None,
+                    desktop_entry: Some("org.bande.Routines"),
+                },
+            );
+            if let Err(error) = shown {
+                tracing::warn!("cannot tell that a routine did not run: {error}");
+            }
         }
     }
 
@@ -794,6 +902,7 @@ impl QuickSettings {
                 self.launch(window, SETTINGS_APP, &["bande-settings"]);
                 self.dismiss(window);
             }
+            Change::Routine(token) => self.start_routine(&token),
             Change::Player(bus_name) => {
                 self.players.promote(&bus_name);
                 self.load_artwork();
@@ -1299,6 +1408,7 @@ impl App for QuickSettings {
             self.artworks.fd(),
             self.light_updates.fd(),
             self.cannot_sleep.fd(),
+            self.routine_updates.fd(),
         ]
     }
 
@@ -1307,7 +1417,9 @@ impl App for QuickSettings {
             self.can_sleep &= self.cannot_sleep.drain().is_empty();
             return;
         }
-        if index == 3 {
+        if index == 5 {
+            self.routines = self.routine_updates.drain().pop().unwrap_or_default();
+        } else if index == 3 {
             let Some(lights) = self.light_updates.drain().pop() else {
                 return;
             };
@@ -1400,6 +1512,11 @@ impl QuickSettings {
         });
         let artworks = Inbox::new()?;
         let artwork_requests = load_artworks(artworks.outbox());
+        let routine_updates = Inbox::new()?;
+        if let Some(connection) = session {
+            let (watching, outbox) = (connection.clone(), routine_updates.outbox());
+            std::thread::spawn(move || watch_routines(&watching, &outbox));
+        }
         let work = follow_connected(session, system, answers.outbox());
         let player_commands = session.map(|connection| {
             let (commands, received) = mpsc::channel();
@@ -1441,6 +1558,8 @@ impl QuickSettings {
             artwork: None,
             artwork_requests,
             artworks,
+            routine_updates,
+            routines: Vec::new(),
             meter: None,
             input_level: Rc::default(),
             connected: Connected::default(),

@@ -364,6 +364,16 @@ fn carry_out(
     }
 }
 
+/// The moment `name` of `record`, given as seconds since the epoch, as the stamp the pane parses.
+fn moment(record: &Dict, name: &str) -> Option<String> {
+    let Value::I64(seconds) = record.get(name).map(|value| &**value)? else {
+        return None;
+    };
+    jiff::Timestamp::from_second(*seconds)
+        .ok()
+        .map(|at| at.to_string())
+}
+
 /// The text `name` of `record`, taken only when it is there and not empty.
 fn owned(record: &Dict, name: &str) -> Option<String> {
     let text = text(record, name);
@@ -424,7 +434,7 @@ fn read(client: &Client) -> Result<Vec<Routine>, Refusal> {
                 missed: flag(&record, "missed"),
                 tile: flag(&record, "tile"),
                 steps: each(&record, "steps"),
-                at: owned(&record, "at"),
+                at: moment(&record, "at"),
                 every: owned(&record, "every"),
                 key: keyed
                     .iter()
@@ -473,22 +483,26 @@ pub fn follow_routines(session: &Connection, updates: Updates) -> Sender<Routine
     let worker = sender.clone();
     spawn("routines", move || {
         let manifests = Manifests::installed();
-        if !installed(&session) {
-            updates.send(Update::Routines(RoutinesState::default()));
-            return;
-        }
-        let client = Client::new(&session);
+        let mut client = None;
         let mut following = false;
         while let Ok(first) = receiver.recv() {
+            if client.is_none() && !installed(&session) {
+                updates.send(Update::Routines(RoutinesState::default()));
+                for command in std::iter::once(first).chain(receiver.try_iter()) {
+                    drop(command);
+                }
+                continue;
+            }
+            let client = client.get_or_insert_with(|| Client::new(&session));
             if !following {
-                following = follow_changes(&client, worker.clone());
+                following = follow_changes(client, worker.clone());
             }
             for command in std::iter::once(first).chain(receiver.try_iter()) {
-                if let Err(message) = carry_out(&client, &manifests, &command) {
+                if let Err(message) = carry_out(client, &manifests, &command) {
                     updates.send(Update::PaneFailed(PaneId::Routines, message));
                 }
             }
-            let state = match read(&client) {
+            let state = match read(client) {
                 Ok(routines) => RoutinesState {
                     installed: true,
                     routines,

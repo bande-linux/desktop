@@ -379,7 +379,16 @@ fn hear(connection: &Connection, kept: Arc<Kept>, heard: Current) -> zbus::Resul
         .name("routines-activated".to_owned())
         .spawn(move || {
             for message in told.flatten() {
-                answer(&message, &connection, &kept, &heard);
+                let Some(run) = wants(&message, &heard) else {
+                    continue;
+                };
+                let (connection, kept) = (connection.clone(), kept.clone());
+                let started = std::thread::Builder::new()
+                    .name("routines-key".to_owned())
+                    .spawn(move || answer(&connection, &kept, &run));
+                if let Err(error) = started {
+                    tracing::warn!("cannot run a routine by its key: {error}");
+                }
             }
         });
     started
@@ -402,18 +411,19 @@ fn close(connection: &Connection, session: Option<&OwnedObjectPath>) {
     }
 }
 
-fn answer(message: &Message, connection: &Connection, kept: &Arc<Kept>, heard: &Current) {
-    let Ok((session, id, ..)) =
-        message
-            .body()
-            .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
-    else {
-        return;
-    };
-    if current(heard).as_ref() != Some(&session) {
-        return;
-    }
-    match fire::starts(kept, connection, &id) {
+/// The session and routine id `message` carries, taken only when they are the session the
+/// portal last gave.
+fn wants(message: &Message, heard: &Current) -> Option<(OwnedObjectPath, String)> {
+    let (session, id, ..) = message
+        .body()
+        .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
+        .ok()?;
+    (current(heard).as_ref() == Some(&session)).then_some((session, id))
+}
+
+fn answer(connection: &Connection, kept: &Arc<Kept>, run: &(OwnedObjectPath, String)) {
+    let (_, id) = run;
+    match fire::starts(kept, connection, id) {
         Ok(()) => {}
         Err(refused) => match kept.one(&id) {
             Some(stored) => fire::told(connection, &stored, refused.message),

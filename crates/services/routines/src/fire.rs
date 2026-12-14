@@ -28,39 +28,14 @@ pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<
     if !kept.takes(&stored.token) {
         return Err(Refusal::failed(tr!("It is already running")));
     }
-    let run = (|| {
-        held(
-            &stored,
-            &steps_client(&stored, connection),
-            &Manifests::installed(),
-        )?;
-        run(
-            &stored,
-            &Client::new(connection),
-            &Manifests::installed(),
-            false,
-        )
-    })();
+    let run = run(
+        &stored,
+        &Client::new(connection),
+        &Manifests::installed(),
+        false,
+    );
     kept.ends(&stored.token);
     run
-}
-
-/// Whether every step still holds, under what its maker was allowed to keep.
-fn held(stored: &Stored, client: &Client, manifests: &Manifests) -> Result<(), Refusal> {
-    for (at, step) in stored.steps.iter().enumerate() {
-        let (manifest, definition) = manifests
-            .intent(step)
-            .ok_or_else(|| Refusal::failed(tr!("Nothing can do “{step}”", step = step)))?;
-        let Some(object) = stored.arguments.get(at).and_then(|json| json.as_object()) else {
-            return Err(Refusal::failed(tr!(
-                "“{step}” was not given its values",
-                step = manifest.label(&definition.title)
-            )));
-        };
-        let arguments = definition.arguments_from_json(step, object)?;
-        client.prepare(&manifest.bus, step, &arguments)?;
-    }
-    Ok(())
 }
 
 /// Its time arrived. The timer entry is already taken; the next run is armed before this runs,
@@ -125,7 +100,8 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
     }
 }
 
-/// The steps of `stored`, in order; a fire without the person only runs what the person chose.
+/// The steps of `stored`, in order; a fire without the person only runs what the person chose,
+/// and the steps that wait are named together at the end so the rest still run.
 pub fn run(
     stored: &Stored,
     client: &Client,
@@ -133,15 +109,33 @@ pub fn run(
     unattended: bool,
 ) -> Result<(), Refusal> {
     let chosen = stored.unattended_steps();
+    let mut waiting: Vec<String> = Vec::new();
     for (at, step) in stored.steps.iter().enumerate() {
-        one(stored, client, manifests, at, step, &chosen, unattended)?;
+        one(
+            stored,
+            client,
+            manifests,
+            at,
+            step,
+            &chosen,
+            unattended,
+            &mut waiting,
+        )?;
     }
-    Ok(())
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let together = waiting.join(", ");
+    Err(Refusal::failed(tr!(
+        "{steps} waited for the person to be there",
+        steps = together
+    )))
 }
 
 /// One step of `stored`. Without the person there, what would send, disturb or act
-/// critically never runs on its own; what an agent made cannot send or disturb at all in that
-/// moment, whatever it was allowed to choose, while the person's own runs what they chose.
+/// critically never runs on its own — it is set aside in `waiting` and the ones after it go
+/// on; what an agent made cannot send or disturb at all in that moment, whatever it was
+/// allowed to choose, while the person's own runs what they chose.
 fn one(
     stored: &Stored,
     client: &Client,
@@ -150,6 +144,7 @@ fn one(
     step: &str,
     chosen: &[usize],
     unattended: bool,
+    waiting: &mut Vec<String>,
 ) -> Result<(), Refusal> {
     let (manifest, definition) = manifests
         .intent(step)
@@ -171,10 +166,9 @@ fn one(
                 .any(|effect| matches!(effect, Effect::Send | Effect::Disrupt))
                 && (theirs || !chosen.contains(&(at + 1)));
         if gated {
-            return Err(Refusal::failed(tr!(
-                "“{step}” waits for the person to be there",
-                step = manifest.label(&definition.title)
-            )));
+            let step = manifest.label(&definition.title);
+            waiting.push(format!("“{step}”"));
+            return Ok(());
         }
     }
     client.perform(planned)?;

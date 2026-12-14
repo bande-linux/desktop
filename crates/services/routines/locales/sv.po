@@ -13,20 +13,20 @@ msgstr "Det finns ingen rutin med det namnet"
 msgid "It is already running"
 msgstr "Den håller redan på att köra"
 
-msgid "Nothing can do “{step}”"
-msgstr "Inget kan utföra “{step}”"
-
-msgid "“{step}” was not given its values"
-msgstr "“{step}” fick inte sina värden"
-
 msgid "It did not run: {agent} is stopped."
 msgstr "Den körde inte: {agent} är stoppad."
 
 msgid "It did not run: it is more than ten minutes late."
 msgstr "Den körde inte: den är mer än tio minuter försenad."
 
-msgid "“{step}” waits for the person to be there"
-msgstr "“{step}” väntar på att personen ska vara där"
+msgid "{steps} waited for the person to be there"
+msgstr "{steps} väntade på att personen skulle vara där"
+
+msgid "Nothing can do “{step}”"
+msgstr "Inget kan utföra “{step}”"
+
+msgid "“{step}” was not given its values"
+msgstr "“{step}” fick inte sina värden"
 
 msgid "Routine"
 msgstr "Rutin"

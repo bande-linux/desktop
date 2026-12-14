@@ -22,7 +22,7 @@ use bande_config::{
     Appearance as Style, BUS_NAME as CONFIG_BUS, NightLightValue, OBJECT_PATH as CONFIG_PATH,
 };
 use bande_inbox::{Inbox, Outbox};
-use bande_intents::{Client, Dict, Manifests, Refusal, text};
+use bande_intents::{Client, Dict, Manifests, Reason, Refusal, text};
 use bande_intents_media::mpris::{self, Command, Playback, Player, Players};
 use bande_network::{NetworkManager, wifi_in_kernel};
 use bande_network::{airplane_mode, set_airplane_mode};
@@ -526,61 +526,13 @@ fn run_routine(session: &Connection, token: &str) {
 fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
     let client = Client::new(connection);
     let read = || {
-        let mut references: Vec<String> = Vec::new();
-        let mut cursor = String::new();
-        loop {
-            let found = client.find(
-                "org.bande.Routines",
-                "routines.find",
-                &Dict::new(),
-                &cursor,
-                100,
-            )?;
-            references.extend(found.things.iter().filter_map(|thing| {
-                let reference = text(thing, "reference").to_owned();
-                (!reference.is_empty()).then_some(reference)
-            }));
-            if found.cursor.is_empty() {
-                break;
-            }
-            cursor = found.cursor;
+        let first = tiled(&client);
+        if let Err(refused) = &first
+            && refused.reason == Reason::NotFound
+        {
+            return tiled(&client);
         }
-        if references.is_empty() {
-            return Ok::<Vec<Choice>, Refusal>(Vec::new());
-        }
-        let properties: Vec<String> = ["name", "tile", "enabled"]
-            .iter()
-            .map(|of| (*of).to_owned())
-            .collect();
-        let heard = client.get(
-            "org.bande.Routines",
-            "routines.get",
-            &references,
-            &properties,
-            &Dict::new(),
-        )?;
-        Ok::<Vec<Choice>, Refusal>(
-            references
-                .into_iter()
-                .zip(heard)
-                .filter(|(_, record)| {
-                    matches!(
-                        record.get("tile").map(|value| &**value),
-                        Some(zbus::zvariant::Value::Bool(true))
-                    ) && matches!(
-                        record.get("enabled").map(|value| &**value),
-                        Some(zbus::zvariant::Value::Bool(true))
-                    )
-                })
-                .filter_map(|(reference, record)| {
-                    let title = text(&record, "name");
-                    (!title.is_empty()).then(|| Choice {
-                        key: reference.rsplit(':').next().unwrap_or_default().to_owned(),
-                        title: title.to_owned(),
-                    })
-                })
-                .collect(),
-        )
+        first
     };
     let mut told = false;
     let mut tell = |routines: Result<Vec<Choice>, Refusal>| match routines {
@@ -616,11 +568,14 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
             return;
         }
         while heard.next().is_some() {
-            let outcome = read();
-            let mut missed = outcome.is_err();
-            if !tell(outcome) {
-                return;
-            }
+            let mut missed = {
+                let outcome = read();
+                let missed = outcome.is_err();
+                if !tell(outcome) {
+                    return;
+                }
+                missed
+            };
             while missed {
                 std::thread::sleep(std::time::Duration::from_secs(20));
                 let outcome = read();
@@ -632,6 +587,64 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
         }
         std::thread::sleep(std::time::Duration::from_secs(20));
     }
+}
+
+/// The tiled routines of this moment; a routine that left between the listing and the reading
+/// ends the first ask, so this is asked once again at the caller when it does.
+fn tiled(client: &Client) -> Result<Vec<Choice>, Refusal> {
+    let mut references: Vec<String> = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let found = client.find(
+            "org.bande.Routines",
+            "routines.find",
+            &Dict::new(),
+            &cursor,
+            100,
+        )?;
+        references.extend(found.things.iter().filter_map(|thing| {
+            let reference = text(thing, "reference").to_owned();
+            (!reference.is_empty()).then_some(reference)
+        }));
+        if found.cursor.is_empty() {
+            break;
+        }
+        cursor = found.cursor;
+    }
+    if references.is_empty() {
+        return Ok(Vec::new());
+    }
+    let properties: Vec<String> = ["name", "tile", "enabled"]
+        .iter()
+        .map(|of| (*of).to_owned())
+        .collect();
+    let heard = client.get(
+        "org.bande.Routines",
+        "routines.get",
+        &references,
+        &properties,
+        &Dict::new(),
+    )?;
+    Ok(references
+        .into_iter()
+        .zip(heard)
+        .filter(|(_, record)| {
+            matches!(
+                record.get("tile").map(|value| &**value),
+                Some(zbus::zvariant::Value::Bool(true))
+            ) && matches!(
+                record.get("enabled").map(|value| &**value),
+                Some(zbus::zvariant::Value::Bool(true))
+            )
+        })
+        .filter_map(|(reference, record)| {
+            let title = text(&record, "name");
+            (!title.is_empty()).then(|| Choice {
+                key: reference.rsplit(':').next().unwrap_or_default().to_owned(),
+                title: title.to_owned(),
+            })
+        })
+        .collect())
 }
 
 fn artwork_key(player: &Player) -> String {

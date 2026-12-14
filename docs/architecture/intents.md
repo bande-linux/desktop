@@ -719,7 +719,7 @@ Each intent is reviewed for what it makes possible together with the others.
 starts, so nothing runs twice, and a wake that re-reads the wall clock, so a machine that slept
 performs what the sleep carried past its time the moment it wakes. An owner that holds an entry
 stays running until it arrives — asleep at its bus name, woken exactly then — and there is no
-other waiting process or user timer; when the entry has run the owner ends at its next idle minute.
+other waiting process or user timer; the owner stays at its bus name until the session ends.
 What was allowed is stored as intent, arguments and the digest of what was shown, and prepared
 again then: the same digest is performed, another is not and a notification says so. Stop and
 removing a permission cancel an agent's, and a staged offline update is not prepared again. What is

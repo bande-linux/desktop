@@ -37,8 +37,10 @@ enum Waking {
 }
 
 /// What the next wake is; a thing that cannot happen counts as no change.
+/// What the next wake is; a moment that passes in silence counts as no change, and a thing
+/// that cannot happen counts the same.
 fn woke(waking: &Receiver<Waking>) -> Waking {
-    match waking.recv() {
+    match waking.recv_timeout(AGAIN) {
         Ok(waking) => waking,
         Err(_) => Waking::Changed,
     }
@@ -76,32 +78,13 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             return;
         }
     };
-    let watched = match bande_xdg::global_shortcuts_file() {
-        Some(file) => {
-            let watching = {
-                let watched = file.clone();
-                move |changed: Vec<PathBuf>| {
-                    if changed.contains(&watched) {
-                        let _ = wake.send(Waking::Changed);
-                    }
-                }
-            };
-            match FolderWatch::spawn(Changes::Saved, watching) {
-                Ok(watch) => watch_folder(file, watch),
-                Err(error) => {
-                    tracing::warn!("cannot watch the global shortcuts: {error}");
-                    None
-                }
-            }
-        }
-        None => None,
-    };
     let connection = connection.clone();
     let kept = Arc::clone(kept);
     let started = std::thread::Builder::new()
         .name("routines-chords".to_owned())
         .spawn(move || {
-            let _watch = watched;
+            let mut said = false;
+            let mut watched = watch_shortcuts(&wake, &mut said);
             let heard: Current = Arc::new(Mutex::new(None));
             if let Err(error) = hear(&connection, Arc::clone(&kept), Arc::clone(&heard)) {
                 tracing::warn!("cannot hear the routines’ keys: {error}");
@@ -110,6 +93,9 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             let mut session = None;
             let mut bound: Option<Vec<(String, String)>> = None;
             loop {
+                if watched.is_none() {
+                    watched = watch_shortcuts(&wake, &mut said);
+                }
                 let wanted = chorded(&kept);
                 if wanted.is_empty() {
                     if let Some(old) = session.take() {
@@ -210,7 +196,31 @@ fn portal_rises(connection: &Connection, wake: Sender<Waking>) {
     }
 }
 
-/// Watches the folder of the global shortcuts, so that a chord given in Settings binds at once.
+/// Watches the folder of the global shortcuts, so that a chord given in Settings binds at once;
+/// one that cannot be had yet is said once and had at the next wake.
+fn watch_shortcuts(wake: &Sender<Waking>, said: &mut bool) -> Option<FolderWatch> {
+    let file = bande_xdg::global_shortcuts_file()?;
+    let wake = wake.clone();
+    let watching = {
+        let given = file.clone();
+        move |changed: Vec<PathBuf>| {
+            if changed.contains(&given) {
+                let _ = wake.send(Waking::Changed);
+            }
+        }
+    };
+    match FolderWatch::spawn(Changes::Saved, watching) {
+        Ok(watch) => watch_folder(file, watch),
+        Err(error) => {
+            if !*said {
+                tracing::warn!("cannot watch the global shortcuts: {error}");
+                *said = true;
+            }
+            None
+        }
+    }
+}
+
 fn watch_folder(file: PathBuf, watch: FolderWatch) -> Option<FolderWatch> {
     let Some(folder) = file.parent().map(PathBuf::from) else {
         return Some(watch);

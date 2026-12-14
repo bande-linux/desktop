@@ -1,4 +1,5 @@
 use std::os::fd::BorrowedFd;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use futures_lite::{StreamExt, stream};
@@ -589,6 +590,7 @@ impl Client {
     /// taken for heard events.
     pub fn subscribe(&self, bus: &str, event: &str) -> Result<Subscribed, Refusal> {
         let (telling, hearing) = std::sync::mpsc::channel();
+        let alive = Arc::new(());
         let raised = MatchRule::builder()
             .msg_type(MessageType::Signal)
             .sender(bus)?
@@ -606,8 +608,12 @@ impl Client {
         let hands = MessageIterator::for_match_rule(again, &self.connection, None)?;
         self.owner(bus)?.subscribe(event, &self.limits)?;
         let wanted = event.to_owned();
-        let (telling_events, telling_raised, wanted_again) =
-            (telling.clone(), telling.clone(), wanted.clone());
+        let (telling_events, telling_raised, held_alive, wanted_again) = (
+            telling.clone(),
+            telling.clone(),
+            Arc::downgrade(&alive),
+            wanted.clone(),
+        );
         std::thread::Builder::new()
             .name("events".to_owned())
             .spawn(move || {
@@ -619,6 +625,9 @@ impl Client {
                             continue;
                         }
                     };
+                    if held_alive.upgrade().is_none() {
+                        return;
+                    }
                     let Ok((event, references)) =
                         message.body().deserialize::<(String, Vec<String>)>()
                     else {
@@ -638,11 +647,14 @@ impl Client {
             })
             .map_err(|error| Refusal::failed(error.to_string()))?;
         let (again_owner, bus, wanted) = (self.owner(bus)?, bus.to_owned(), wanted_again);
-        let limits = self.limits.clone();
+        let (limits, gone_alive) = (self.limits.clone(), Arc::downgrade(&alive));
         std::thread::Builder::new()
             .name("owner change".to_owned())
             .spawn(move || {
                 for came in hands {
+                    if gone_alive.upgrade().is_none() {
+                        return;
+                    }
                     let message = match came {
                         Ok(message) => message,
                         Err(error) => {
@@ -678,7 +690,7 @@ impl Client {
                 }
             })
             .map_err(|error| Refusal::failed(error.to_string()))?;
-        Ok(Subscribed { hearing })
+        Ok(Subscribed { hearing, alive })
     }
 }
 
@@ -697,6 +709,9 @@ pub enum Heard {
 /// A subscription held by one client, which hears events until it is dropped.
 pub struct Subscribed {
     hearing: Receiver<Heard>,
+    /// Only held: while it is, the threads listening for this subscription live.
+    #[allow(dead_code)]
+    alive: Arc<()>,
 }
 
 impl Subscribed {

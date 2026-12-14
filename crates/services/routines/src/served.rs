@@ -74,7 +74,7 @@ impl Find<Routines> for crate::intents::Find {
             .map(|text| {
                 text.0
                     .split_whitespace()
-                    .map(|word| word.to_ascii_lowercase())
+                    .map(|word| word.to_lowercase())
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
@@ -86,7 +86,7 @@ impl Find<Routines> for crate::intents::Find {
             .filter(|stored| {
                 wanted
                     .iter()
-                    .all(|word| stored.name.to_ascii_lowercase().contains(word.as_str()))
+                    .all(|word| stored.name.to_lowercase().contains(word.as_str()))
             })
             .filter(|stored| self.enabled.is_none_or(|enabled| stored.enabled == enabled))
             .map(|stored| Ref::new(&stored.token))
@@ -466,7 +466,8 @@ fn numbered(unattended: &List<Text<8>, 10>, count: usize) -> Result<Vec<String>,
 
 /// The first fire and its zone; a rule needs a first fire. A first fire that is set and
 /// already past never comes, so it is refused — unless it repeats, which reaches the times to
-/// come from a past start.
+/// come from a past start — or was only kept: clearing its repeat takes it too, leaving the
+/// routine to run from its key or tile.
 fn at_zone(
     at: Option<i64>,
     zone: Option<String>,
@@ -482,6 +483,7 @@ fn at_zone(
         (Some(at), _) if given && every.is_none() && at < jiff::Timestamp::now().as_second() => {
             Err(Refusal::invalid("at", vec![tr!("a time still to come")]))
         }
+        (Some(at), None) if !given && at < jiff::Timestamp::now().as_second() => Ok((None, None)),
         (Some(at), _) => Ok((Some(at), zone)),
         (None, Some(_)) => Err(Refusal::invalid(
             "at",

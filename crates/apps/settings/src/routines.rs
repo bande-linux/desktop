@@ -306,6 +306,9 @@ fn set_key(
         }
         let given = assign(&mut shortcuts, APP, token, key);
         for (at, chord) in in_trash {
+            if given && chord == key {
+                continue;
+            }
             shortcuts[at].trigger = chord;
         }
         match given {

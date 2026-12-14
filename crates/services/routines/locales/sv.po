@@ -1,0 +1,119 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"Language-Team: Swedish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "There is no routine by that name"
+msgstr "Det finns ingen rutin med det namnet"
+
+msgid "It did not run: it is more than ten minutes late."
+msgstr "Den körde inte: den är mer än tio minuter försenad."
+
+msgid "Nothing can do “{step}”"
+msgstr "Inget kan utföra “{step}”"
+
+msgid "“{step}” was not given its values"
+msgstr "“{step}” fick inte sina värden"
+
+msgid "“{step}” waits for the person to be there"
+msgstr "“{step}” väntar på att personen ska vara där"
+
+msgid "Routine"
+msgstr "Rutin"
+
+msgid "Find Routines"
+msgstr "Hitta rutiner"
+
+msgid "Get Routines"
+msgstr "Hämta rutiner"
+
+msgid "New Routine"
+msgstr "Ny rutin"
+
+msgid "Change Routine"
+msgstr "Ändra rutin"
+
+msgid "Trash Routine"
+msgstr "Kasta rutin"
+
+msgid "Restore Routine"
+msgstr "Återställ rutin"
+
+msgid "Run Routine"
+msgstr "Kör rutin"
+
+msgid "Turn Routine On or Off"
+msgstr "Slå rutinen på eller av"
+
+msgid "Put Routine Back"
+msgstr "Lägg tillbaka rutinen"
+
+msgid "Again, from {at}"
+msgstr "Igen, från {at}"
+
+msgid "The earlier routine cannot be kept"
+msgstr "Den tidigare rutinen kan inte sparas"
+
+msgid "at least one intent"
+msgstr "minst en avsikt"
+
+msgid "one JSON object per step"
+msgstr "ett JSON-objekt per steg"
+
+msgid "Step {number}"
+msgstr "Steg {number}"
+
+msgid "New routine “{name}”"
+msgstr "Ny rutin “{name}”"
+
+msgid "Change routine “{name}”"
+msgstr "Ändra rutin “{name}”"
+
+msgid "one line that is not empty"
+msgstr "en rad som inte är tom"
+
+msgid "the number of a step, from 1"
+msgstr "numret på ett steg, från 1"
+
+msgid "an RFC 5545 rule"
+msgstr "en RFC 5545-regel"
+
+msgid "when it fires the first time"
+msgstr "när den körs första gången"
+
+msgid "The permissions cannot be kept with the routine"
+msgstr "Behörigheterna kan inte sparas med rutinen"
+
+msgid "Turn routine “{name}” on"
+msgstr "Slå på rutinen “{name}”"
+
+msgid "Turn routine “{name}” off"
+msgstr "Stäng av rutinen “{name}”"
+
+msgid "Trash routine “{name}”"
+msgstr "Kasta rutinen “{name}”"
+
+msgid "There is no trashed routine by that name"
+msgstr "Det finns ingen kastad rutin med det namnet"
+
+msgid "Restore routine “{name}”"
+msgstr "Återställ rutinen “{name}”"
+
+msgid "Run routine “{name}”"
+msgstr "Kör rutinen “{name}”"
+
+msgid "This is not the routine it said it was"
+msgstr "Det är inte rutinen den sade att den var"
+
+msgid "Put routine “{name}” back"
+msgstr "Lägg tillbaka rutinen “{name}”"
+
+msgid "The routines’ timers could not be started"
+msgstr "Rutinernas tidtagare kunde inte startas"
+
+msgid "The routines cannot be read: {error}"
+msgstr "Rutinerna kan inte läsas: {error}"

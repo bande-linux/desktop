@@ -359,7 +359,7 @@ impl Perform<Routines> for Update {
             None => before.every.clone(),
         };
         let (at, zone) = at_zone(at, zone, every.as_deref(), given)?;
-        let earlier = earlier(&before)?;
+        let before_kept = earlier(&before)?;
         let stored = Stored {
             name,
             steps,
@@ -374,28 +374,38 @@ impl Perform<Routines> for Update {
             agent: limits.agent().map(str::to_owned).or(before.agent.clone()),
             ..before
         };
+        earlier(&stored)?;
         Ok(Plan {
             effects: effects.clone(),
             summary: tr!("Change routine “{name}”", name = stored.name),
             rows,
             references: vec![stored.reference()],
-            prepared: (stored, earlier, effects),
+            prepared: (stored, before_kept, effects),
         })
     }
 
     fn perform(
-        (stored, earlier, effects): (Stored, Text<65536>, Vec<Effect>),
+        (stored, before_kept, effects): (Stored, Text<65536>, Vec<Effect>),
         owner: &Routines,
         job: &Job,
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
         let undo = Undo::by(PutBack {
             routine: Ref::new(&stored.token),
-            stored: earlier,
+            stored: before_kept,
         })?
         .touching(
             &Ref::<Routine>::new(&stored.token),
-            &["name", "enabled", "missed", "tile", "steps", "unattended"],
+            &[
+                "name",
+                "enabled",
+                "missed",
+                "tile",
+                "steps",
+                "unattended",
+                "at",
+                "every",
+            ],
         );
         job.keep(undo.clone())?;
         owner.kept.keep(stored.clone())?;
@@ -566,7 +576,16 @@ impl Perform<Routines> for SetEnabled {
         })?
         .touching(
             &Ref::<Routine>::new(&before.token),
-            &["name", "enabled", "missed", "tile", "steps", "unattended"],
+            &[
+                "name",
+                "enabled",
+                "missed",
+                "tile",
+                "steps",
+                "unattended",
+                "at",
+                "every",
+            ],
         );
         job.keep(undo.clone())?;
         let stored = Stored { enabled, ..before };

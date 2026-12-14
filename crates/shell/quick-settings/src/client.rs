@@ -947,10 +947,9 @@ impl QuickSettings {
             }
             Change::Routine(token) => {
                 let session = self.session.clone();
-                std::thread::spawn(move || {
-                    if let Some(session) = &session {
-                        run_routine(session, &token);
-                    }
+                std::thread::spawn(move || match session {
+                    Some(session) => run_routine(&session, &token),
+                    None => tracing::warn!("cannot run {token}: there is no session bus"),
                 });
             }
             Change::Player(bus_name) => {

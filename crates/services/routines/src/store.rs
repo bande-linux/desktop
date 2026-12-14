@@ -145,7 +145,14 @@ impl Kept {
         fires: impl Fn(&Arc<Self>, &str, Timestamp) + Send + Sync + 'static,
     ) -> Result<Arc<Self>, Refusal> {
         let path = folder.join("routines.json");
-        let read = read(&path)?;
+        let read = match read(&path) {
+            Ok(read) => read,
+            Err(error) => {
+                tracing::warn!("the kept routines cannot be read: {error}");
+                set_aside(&path);
+                Vec::new()
+            }
+        };
         let kept = Arc::new(Self {
             path,
             all: Mutex::new(read),
@@ -239,11 +246,15 @@ impl Kept {
         self.arm(&stored)
     }
 
-    /// Writes the list and, when the disk will not have it, leaves the list as it was.
+    /// Writes the list and, when the disk will not have it, leaves the list as it was — unless
+    /// another change replaced this one in the meantime, which then stands.
     fn saved(&self, stored: Stored, earlier: Option<Stored>) -> Result<(), Refusal> {
         if let Err(error) = self.save() {
             let mut all = self.locked();
-            if let Some(held) = all.iter_mut().find(|kept| kept.token == stored.token) {
+            if let Some(held) = all
+                .iter_mut()
+                .find(|kept| kept.token == stored.token && **kept == stored)
+            {
                 match earlier {
                     Some(earlier) => *held = earlier,
                     None => {
@@ -345,6 +356,16 @@ fn skipped(rule: &Rule, at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone
     } / i64::from(rule.interval.max(1));
     let past = past.max(0).saturating_sub(2);
     u32::try_from(past).unwrap_or(u32::MAX.saturating_sub(1))
+}
+
+/// Keeps the unreadable routines list under a name that says what it is, so the next save does
+/// not bury what the person may still repair.
+fn set_aside(path: &Path) {
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".unreadable");
+    if let Err(error) = std::fs::rename(path, std::path::Path::new(&aside)) {
+        tracing::warn!("cannot set the unreadable routines aside: {error}");
+    }
 }
 
 fn read(path: &Path) -> Result<Vec<Stored>, Refusal> {

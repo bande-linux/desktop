@@ -470,10 +470,14 @@ fn close(connection: &Connection, session: Option<&OwnedObjectPath>) {
 /// The session and routine id `message` carries, taken only when they are the session the
 /// portal last gave.
 fn wants(message: &Message, heard: &Current) -> Option<(OwnedObjectPath, String)> {
-    let (session, id, ..) = message
-        .body()
-        .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
-        .ok()?;
+    let Ok((session, id, ..)) =
+        message
+            .body()
+            .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
+    else {
+        tracing::warn!("cannot read a pressed key: {message:?}");
+        return None;
+    };
     (current(heard).as_ref() == Some(&session)).then_some((session, id))
 }
 

@@ -7,11 +7,14 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "It is turned off"
-msgstr "Den är avslagen"
-
 msgid "There is no routine by that name"
 msgstr "Det finns ingen rutin med det namnet"
+
+msgid "It is in the trash"
+msgstr "Den ligger i papperskorgen"
+
+msgid "It is turned off"
+msgstr "Den är avslagen"
 
 msgid "It is already running"
 msgstr "Den håller redan på att köra"

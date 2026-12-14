@@ -133,8 +133,9 @@ pub struct Kept {
 
 impl Kept {
     /// Loads what was kept in `folder`, starts the timers that call `fires` when a routine's time
-    /// arrives, and plans every routine whose time is still to come. `telling` hears of every
-    /// change, so that what follows the routines hears of it.
+    /// arrives, and plans every routine whose time is still to come — one kept routine the
+    /// timers cannot arm does not stop the others from running. `telling` hears of every change,
+    /// so that what follows the routines hears of it.
     pub fn open(
         folder: &Path,
         telling: Sender<()>,
@@ -160,7 +161,14 @@ impl Kept {
             .map_err(|_| Refusal::failed(tr!("The routines’ timers could not be started")))?;
         let stored = kept.locked().clone();
         for one in stored {
-            if let Some(when) = one.arrives()?
+            let armed = match one.arrives() {
+                Ok(armed) => armed,
+                Err(error) => {
+                    tracing::warn!("“{}” cannot say when it next runs: {error}", one.name);
+                    continue;
+                }
+            };
+            if let Some(when) = armed
                 && let Err(error) = kept.timers()?.add(when, &one.token)
             {
                 tracing::warn!("cannot arm the next run of “{}”: {error}", one.name);

@@ -1984,11 +1984,11 @@ msgstr "Körs"
 msgid "A time such as 2027-01-01 09:00, with how it repeats; empty keeps it as it is."
 msgstr "En tid som 2027-01-01 09:00, med hur den upprepas; tomt lämnar den som den är."
 
-msgid "The moment it next fires"
-msgstr "Tillfället den körs härnäst"
-
 msgid "Change When"
 msgstr "Ändra tid"
+
+msgid "The moment it next fires"
+msgstr "Tillfället den körs härnäst"
 
 msgid "Run once even when it is late"
 msgstr "Kör en gång även om den är sen"

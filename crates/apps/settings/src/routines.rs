@@ -265,16 +265,17 @@ fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> 
     };
     bande_xdg::change_file(&file, |text| {
         let mut shortcuts = read_global_shortcuts(text);
-        if !shortcuts
-            .iter()
-            .any(|shortcut| shortcut.app_id == APP && shortcut.id == token)
+        match shortcuts
+            .iter_mut()
+            .find(|shortcut| shortcut.app_id == APP && shortcut.id == token)
         {
-            shortcuts.push(GlobalShortcut {
+            Some(shortcut) => shortcut.description = name.to_owned(),
+            None => shortcuts.push(GlobalShortcut {
                 app_id: APP.to_owned(),
                 id: token.to_owned(),
                 description: name.to_owned(),
                 trigger: None,
-            });
+            }),
         }
         match assign(&mut shortcuts, APP, token, key) {
             true => Ok(write_global_shortcuts(&shortcuts)),
@@ -558,7 +559,13 @@ impl SettingsView {
                 routine
                     .at
                     .as_deref()
-                    .and_then(|at| at.parse::<jiff::Timestamp>().ok())
+                    .and_then(|at| {
+                        let parsed = at.parse::<jiff::Timestamp>().ok();
+                        if parsed.is_none() {
+                            tracing::warn!("cannot show when “{name}” fires", name = routine.name);
+                        }
+                        parsed
+                    })
                     .map(|at| formats.date_time(&at.to_zoned(local_zone()), true))
                     .map(|when| match repeat(routine.every.as_deref()) {
                         Some(each) => tr!("{each} from {when}", each = each, when = when),
@@ -575,9 +582,17 @@ impl SettingsView {
     }
 
     pub(crate) fn take_routines(&mut self, state: RoutinesState) {
-        if let Some(wanted) = self.routine_wanted.take()
-            && state.routines.iter().any(|routine| routine.name == wanted)
+        let known = self
+            .routines
+            .as_ref()
+            .map(|known| known.routines.clone())
+            .unwrap_or_default();
+        if let Some(wanted) = self.routine_wanted.clone()
+            && state.routines.iter().any(|fresh| {
+                fresh.name == wanted && !known.iter().any(|kept| kept.token == fresh.token)
+            })
         {
+            self.routine_wanted = None;
             self.new_routine = None;
         }
         if let Some(Detail::Routine(token)) = &self.detail
@@ -955,9 +970,11 @@ impl SettingsView {
         let mut apply = intent(&self.intents, move |(): ()| {
             Intent::Routine(RoutinesCommand::Change(change.clone()))
         });
+        let mut change_when = Button::new(&tr!("Change When"), move || apply(()));
+        change_when.set_enabled(!self.routine_when.trim().is_empty() || every.is_some());
         rows.push(boxed(Row::new(
             Text::new(&tr!("The moment it next fires"), Tone::Muted).caption(),
-            Some(boxed(Button::new(&tr!("Change When"), move || apply(())))),
+            Some(boxed(change_when)),
         )));
         page.push(boxed(Card::new(rows)));
         let mut rows = Vec::new();

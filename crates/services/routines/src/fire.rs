@@ -78,12 +78,14 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         }
         return;
     }
-    let behind = Timestamp::now().as_second() - when.as_second();
-    if behind > MISSED && !stored.missed {
+    if let Some(agent) = &stored.agent
+        && !agent_running(connection, agent)
+    {
+        tracing::info!("“{}” does not run: {agent} is stopped", stored.name);
         told(
             connection,
             &stored,
-            tr!("It did not run: it is more than ten minutes late."),
+            tr!("It did not run: {agent} is stopped.", agent = agent),
         );
         if let Err(error) = kept.armed(token) {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
@@ -91,10 +93,13 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         kept.ends(token);
         return;
     }
-    if let Some(agent) = &stored.agent
-        && !agent_running(connection, agent)
-    {
-        tracing::info!("“{}” does not run: {agent} is stopped", stored.name);
+    let behind = Timestamp::now().as_second() - when.as_second();
+    if behind > MISSED && !stored.missed {
+        told(
+            connection,
+            &stored,
+            tr!("It did not run: it is more than ten minutes late."),
+        );
         if let Err(error) = kept.armed(token) {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }

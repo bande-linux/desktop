@@ -33,8 +33,9 @@ fn current(heard: &Current) -> MutexGuard<'_, Option<OwnedObjectPath>> {
     heard.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Follows the person's chords: binds the keyed routines through the portal, again whenever the
-/// routines or their chords change, and starts the routine an activation names.
+/// Follows the person's chords: binds the keyed routines through the portal whenever they or
+/// their chords change — never for a save that changes nothing — and starts the routine an
+/// activation names.
 pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
     let (wake, waking) = channel::<()>();
     let forwarded = wake.clone();
@@ -89,6 +90,7 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                 return;
             }
             let mut session = None;
+            let mut bound: Option<Vec<(String, String)>> = None;
             loop {
                 if session.is_none() {
                     match make_session(&connection, &portal_answers) {
@@ -106,13 +108,20 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                 let Some(held) = session.as_ref() else {
                     continue;
                 };
-                if let Err(error) = bind(&connection, &portal_answers, held, chorded(&kept)) {
+                let wanted = chorded(&kept);
+                if bound.as_ref().is_some_and(|bound| *bound == wanted) {
+                    let _ = waking.recv();
+                    continue;
+                }
+                if let Err(error) = bind(&connection, &portal_answers, held, wanted.clone()) {
                     tracing::warn!("cannot bind the routines’ keys: {error}");
                     *current(&heard) = None;
+                    bound = None;
                     close(&connection, session.take().as_ref());
                     let _ = waking.recv_timeout(AGAIN);
                     continue;
                 }
+                bound = Some(wanted);
                 let _ = waking.recv();
             }
         });

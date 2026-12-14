@@ -108,8 +108,6 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             let mut session = None;
             let mut bound: Option<Vec<(String, String)>> = None;
             loop {
-                // Nothing keyed asks for no session: what the portal was given is given back,
-                // and the next chord makes a fresh one.
                 let wanted = chorded(&kept);
                 if wanted.is_empty() {
                     if let Some(old) = session.take() {

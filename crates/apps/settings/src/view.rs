@@ -1773,11 +1773,24 @@ impl SettingsView {
                 Intent::Routine(command) => self.routine_command(command),
                 Intent::KeyOfRoutine { token, name, key } => {
                     self.clear_failure();
+                    let trashed = self
+                        .routines
+                        .as_ref()
+                        .map(|state| {
+                            let ours: Vec<String> = state
+                                .routines
+                                .iter()
+                                .map(|routine| routine.token.clone())
+                                .collect();
+                            crate::routines::trashed_chords(&ours)
+                        })
+                        .unwrap_or_default();
                     self.commands
                         .push(Command::Routines(RoutinesCommand::SetKey {
                             token,
                             name,
                             key,
+                            trashed,
                         }));
                 }
                 Intent::RoutineWhen(when) => self.routine_when = when,

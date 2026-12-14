@@ -1,9 +1,10 @@
 //! The Routines pane: the person's intents that run by themselves, at a time or by a key.
 
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
 
 use bande_datetime::{DateFormats, local_zone};
-use bande_intents::{Client, Dict, Effect, Manifests, Refusal, text};
+use bande_intents::{Client, Dict, Effect, Manifests, Reason, Refusal, text};
 use bande_keyboard::{
     GlobalShortcut, Trigger, assign, read_global_shortcuts, write_global_shortcuts,
 };
@@ -24,16 +25,7 @@ use crate::widgets::{Card, HEADER_SYMBOL, Header, Row, Text, Tone};
 
 const BUS: &str = "org.bande.Routines";
 const APP: &str = "org.bande.Routines";
-const PROPERTIES: [&str; 8] = [
-    "name",
-    "enabled",
-    "missed",
-    "tile",
-    "steps",
-    "unattended",
-    "at",
-    "every",
-];
+const PROPERTIES: [&str; 7] = ["name", "enabled", "missed", "tile", "steps", "at", "every"];
 /// What a new routine may repeat by, as the RFC 5545 rules the intent names; the first runs once.
 const REPEATS: [&str; 4] = ["", "FREQ=DAILY", "FREQ=WEEKLY", "FREQ=MONTHLY"];
 const NEW_NAME: &str = "new-routine-name";
@@ -81,6 +73,8 @@ pub struct RoutinesState {
     pub routines: Vec<Routine>,
     /// The intents a new routine may run as its one step.
     pub offered: Vec<Step>,
+    /// What each intent is called, by its id, as its routine's page shows it.
+    pub labels: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +92,8 @@ pub enum RoutinesCommand {
         token: String,
         name: String,
         key: Option<Trigger>,
+        /// What routines are in the trash: their chords are given back while they are there.
+        trashed: Vec<String>,
     },
 }
 
@@ -252,6 +248,16 @@ fn step_values(values: &[String], parameters: &[Asked]) -> String {
     })
 }
 
+/// The chord rows of this app whose routine is not among `ours`: their routines are in the
+/// trash, so nothing of theirs is held.
+pub(crate) fn trashed_chords(ours: &[String]) -> Vec<String> {
+    bound()
+        .into_iter()
+        .filter(|shortcut| shortcut.app_id == APP && !ours.contains(&shortcut.id))
+        .map(|shortcut| shortcut.id)
+        .collect()
+}
+
 fn bound() -> Vec<GlobalShortcut> {
     match bande_xdg::global_shortcuts_file() {
         Some(file) => match std::fs::read_to_string(&file) {
@@ -266,13 +272,26 @@ fn bound() -> Vec<GlobalShortcut> {
     }
 }
 
-/// Writes the chord that runs the routine, in the store the Keyboard pane shows.
-fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> {
+/// Writes the chord that runs the routine, in the store the Keyboard pane shows. The chords of
+/// routines in the trash do not hold anything back — they are only blanked for the asking and
+/// given back whole, so putting a routine back restores its key whole.
+fn set_key(
+    token: &str,
+    name: &str,
+    key: Option<Trigger>,
+    trashed: &[String],
+) -> Result<(), String> {
     let Some(file) = bande_xdg::global_shortcuts_file() else {
         return Err(tr!("The key cannot be kept"));
     };
     bande_xdg::change_file(&file, |text| {
         let mut shortcuts = read_global_shortcuts(text);
+        let mut in_trash: Vec<(usize, Option<Trigger>)> = Vec::new();
+        for (at, shortcut) in shortcuts.iter_mut().enumerate() {
+            if shortcut.app_id == APP && shortcut.id != token && trashed.contains(&shortcut.id) {
+                in_trash.push((at, shortcut.trigger.take()));
+            }
+        }
         match shortcuts
             .iter_mut()
             .find(|shortcut| shortcut.app_id == APP && shortcut.id == token)
@@ -285,7 +304,11 @@ fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> 
                 trigger: None,
             }),
         }
-        match assign(&mut shortcuts, APP, token, key) {
+        let given = assign(&mut shortcuts, APP, token, key);
+        for (at, chord) in in_trash {
+            shortcuts[at].trigger = chord;
+        }
+        match given {
             true => Ok(write_global_shortcuts(&shortcuts)),
             false => Err(std::io::Error::other(tr!(
                 "Another shortcut already holds those keys, or the chord cannot be given"
@@ -365,7 +388,12 @@ fn carry_out(
             "routines.trash",
             &json!({ "routine": reference(token) }),
         ),
-        RoutinesCommand::SetKey { token, name, key } => set_key(token, name, *key),
+        RoutinesCommand::SetKey {
+            token,
+            name,
+            key,
+            trashed,
+        } => set_key(token, name, *key, trashed),
     }
 }
 
@@ -408,7 +436,30 @@ fn flag(record: &Dict, name: &str) -> bool {
     )
 }
 
+/// What every installed intent is called, by its id.
+fn labels(manifests: &Manifests) -> HashMap<String, String> {
+    let mut labels = HashMap::new();
+    for manifest in manifests.iter() {
+        for (id, definition) in &manifest.intents {
+            labels.insert(id.to_owned(), manifest.label(&definition.title));
+        }
+    }
+    labels
+}
+
 fn read(client: &Client) -> Result<Vec<Routine>, Refusal> {
+    let first = found(client);
+    if let Err(refused) = &first
+        && refused.reason == Reason::NotFound
+    {
+        return found(client);
+    }
+    first
+}
+
+/// One read: the most it can race is another program taking a routine away between the lists,
+/// in which case this asks again once at the caller.
+fn found(client: &Client) -> Result<Vec<Routine>, Refusal> {
     let mut references = Vec::new();
     let mut cursor = String::new();
     loop {
@@ -518,6 +569,7 @@ pub fn follow_routines(session: &Connection, updates: Updates) -> Sender<Routine
                     installed: true,
                     routines,
                     offered: offered(&manifests),
+                    labels: labels(&manifests),
                 },
                 Err(error) => {
                     updates.send(Update::PaneFailed(
@@ -957,7 +1009,11 @@ impl SettingsView {
             &detail,
             None,
         )));
-        let manifests = Manifests::installed();
+        let titled = self
+            .routines
+            .as_ref()
+            .map(|state| state.labels.clone())
+            .unwrap_or_default();
         let mut rows = Vec::new();
         let (token2, enabled) = (routine.token.clone(), routine.enabled);
         let set_enabled = intent(&self.intents, move |on: bool| {
@@ -1066,9 +1122,22 @@ impl SettingsView {
         let mut rows = Vec::new();
         let (token2, name) = (routine.token.clone(), routine.name.clone());
         let (routine_token_only, name_for_off) = (routine.token.clone(), routine.name.clone());
+        let ours: Vec<String> = self
+            .routines
+            .as_ref()
+            .map(|state| {
+                state
+                    .routines
+                    .iter()
+                    .map(|routine| routine.token.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let trashed = trashed_chords(&ours);
         let taken: Vec<Trigger> = bound()
             .into_iter()
             .filter(|shortcut| !(shortcut.app_id == APP && shortcut.id == routine.token))
+            .filter(|shortcut| !(shortcut.app_id == APP && trashed.contains(&shortcut.id)))
             .filter_map(|shortcut| shortcut.trigger)
             .collect();
         let keys = routine.key.map(Trigger::keys);
@@ -1150,10 +1219,7 @@ impl SettingsView {
             )));
         }
         for (at, step) in routine.steps.iter().enumerate() {
-            let label = manifests
-                .intent(step)
-                .map(|(manifest, definition)| manifest.label(&definition.title))
-                .unwrap_or_else(|| step.clone());
+            let label = titled.get(step).cloned().unwrap_or_else(|| step.clone());
             rows.push(self.item_row(
                 format!("routine-step-{at}:{}", routine.token),
                 Row::new(

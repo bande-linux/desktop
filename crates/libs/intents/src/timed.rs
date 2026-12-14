@@ -43,38 +43,38 @@ struct Kept {
 struct KeptFile {
     path: PathBuf,
     kept: Vec<Kept>,
+    spoken_failures: u32,
 }
 
 impl KeptFile {
     /// What the kept list says in `path`; a file that is not there yet is one with nothing in it.
     fn read(path: PathBuf) -> Self {
         let text = match std::fs::read_to_string(&path) {
-            Ok(text) if text.trim().is_empty() => {
-                return Self {
-                    path,
-                    kept: Vec::new(),
-                };
-            }
+            Ok(text) if text.trim().is_empty() => return Self::nothing(path),
             Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Self {
-                    path,
-                    kept: Vec::new(),
-                };
-            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Self::nothing(path),
             Err(error) => {
                 tracing::warn!("cannot read {}: {error}", path.display());
-                return Self {
-                    path,
-                    kept: Vec::new(),
-                };
+                return Self::nothing(path);
             }
         };
         let kept = serde_json::from_str(&text).unwrap_or_else(|error| {
             tracing::warn!("cannot read {}: {error}", path.display());
             Vec::new()
         });
-        Self { path, kept }
+        Self {
+            path,
+            kept,
+            spoken_failures: 0,
+        }
+    }
+
+    fn nothing(path: PathBuf) -> Self {
+        Self {
+            path,
+            kept: Vec::new(),
+            spoken_failures: 0,
+        }
     }
 
     fn written(&self) -> Result<(), io::Error> {
@@ -224,8 +224,9 @@ fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, arrive: Arc<dyn Fn(Due) + S
 }
 
 /// Takes what is due at the moment and keeps what is left: taken work leaves the kept list on
-/// disk before it is returned — when the disk will not have it, nothing is taken, the work waits
-/// a second and the alarm tries again — and the alarm is set to the earliest time left.
+/// disk before it is returned — when the disk will not have it, nothing is taken, the failure is
+/// said once, the work waits longer each time and the alarm tries again — and the alarm is set
+/// to the earliest time left.
 fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
     let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Timestamp::now().as_second();
@@ -234,13 +235,19 @@ fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
     kept.kept = later;
     let due = match kept.written() {
         Ok(()) => {
+            kept.spoken_failures = 0;
             armed(alarm, kept.kept.iter().map(|kept| kept.when).min());
             due
         }
         Err(error) => {
-            tracing::error!("cannot take what is due without writing it: {error}");
+            if kept.spoken_failures == 0 {
+                tracing::error!("cannot take what is due without writing it: {error}");
+            }
+            kept.spoken_failures = (kept.spoken_failures + 1).min(7);
+            let waited = u64::from(kept.spoken_failures).saturating_sub(1).min(6);
+            let wait = 1 << waited as u32;
             kept.kept.extend(due);
-            armed(alarm, Some(now + 1));
+            armed(alarm, Some(now + wait as i64));
             return Vec::new();
         }
     };

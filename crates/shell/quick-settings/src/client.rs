@@ -583,9 +583,6 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
     };
     let mut quieted = false;
     loop {
-        if !tell(read()) {
-            return;
-        }
         let heard = match client.subscribe("org.bande.Routines", "routines.changed") {
             Ok(heard) => {
                 quieted = false;
@@ -600,6 +597,9 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
                 continue;
             }
         };
+        if !tell(read()) {
+            return;
+        }
         while heard.next().is_some() && tell(read()) {}
         std::thread::sleep(std::time::Duration::from_secs(20));
     }

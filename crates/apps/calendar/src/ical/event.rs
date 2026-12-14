@@ -263,7 +263,7 @@ impl CalendarObject {
         let is_out = |moment: &Moment| master.exdates.iter().any(|out| out.key() == moment.key());
         let mut first = None;
         match &master.rule {
-            Some(rule) => rule.expand(&master.start, local, DateTime::MAX, |moment| {
+            Some(rule) => rule.expand(&master.start, local, DateTime::MAX, 0, |moment| {
                 let goes_on = is_out(moment);
                 if !goes_on {
                     first = Some(moment.clone());
@@ -367,7 +367,7 @@ impl CalendarObject {
             .to_zoned(&master.start.zone(local))
             .datetime();
         match &master.rule {
-            Some(rule) => rule.expand(&master.start, local, latest, |moment| {
+            Some(rule) => rule.expand(&master.start, local, latest, 0, |moment| {
                 let keep = moment.wall() <= latest;
                 if keep {
                     starts.push(moment.clone());

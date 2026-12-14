@@ -19,22 +19,31 @@ const AGENTS: &str = "org.bande.Agents";
 const AGENTS_PATH: &str = "/org/bande/Agents";
 
 /// A key or a tile started it: the person is there, so its steps run with their allowance.
+/// A key or a tile started it: the person is there, so its steps run with their allowance — one
+/// run at a time.
 pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<(), Refusal> {
     let stored = kept
         .one(token)
         .filter(|stored| !stored.trashed && stored.enabled)
         .ok_or_else(|| Refusal::not_found(tr!("There is no routine by that name")))?;
-    held(
-        &stored,
-        &steps_client(&stored, connection),
-        &Manifests::installed(),
-    )?;
-    run(
-        &stored,
-        &Client::new(connection),
-        &Manifests::installed(),
-        false,
-    )
+    if !kept.takes(&stored.token) {
+        return Err(Refusal::failed(tr!("It is already running")));
+    }
+    let run = (|| {
+        held(
+            &stored,
+            &steps_client(&stored, connection),
+            &Manifests::installed(),
+        )?;
+        run(
+            &stored,
+            &Client::new(connection),
+            &Manifests::installed(),
+            false,
+        )
+    })();
+    kept.ends(&stored.token);
+    run
 }
 
 /// Whether every step still holds, under what its maker was allowed to keep.
@@ -63,6 +72,10 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         Some(stored) if stored.enabled && !stored.trashed => stored,
         _ => return,
     };
+    if !kept.takes(token) {
+        tracing::info!("“{}” runs again while it still runs", stored.name);
+        return;
+    }
     let behind = Timestamp::now().as_second() - when.as_second();
     if behind > MISSED && !stored.missed {
         told(
@@ -73,6 +86,7 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         if let Err(error) = kept.armed(token) {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }
+        kept.ends(token);
         return;
     }
     if let Some(agent) = &stored.agent
@@ -82,10 +96,12 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         if let Err(error) = kept.armed(token) {
             tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
         }
+        kept.ends(token);
         return;
     }
     if let Err(error) = kept.fired(token, Timestamp::now().as_second()) {
         tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
+        kept.ends(token);
         return;
     }
     let run = run(
@@ -94,6 +110,7 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         &Manifests::installed(),
         true,
     );
+    kept.ends(token);
     if let Err(error) = run {
         tracing::warn!("cannot run “{}”: {}", stored.name, error.message);
         told(connection, &stored, error.message);

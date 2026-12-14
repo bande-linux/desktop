@@ -1,6 +1,6 @@
 //! The routines as they are kept: one whole file, and the timers that tell them when to arrive.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use bande_icalendar::{Moment, Rule, Zones};
+use bande_icalendar::{Frequency, MAX_PERIODS, Moment, Rule, Zones};
 use bande_intents::{Refusal, Timers};
 use bande_l10n::tr;
 
@@ -99,6 +99,7 @@ impl Stored {
             &Moment::in_zone(started),
             &zone,
             jiff::civil::DateTime::MAX,
+            skipped(&rule, at, now),
             |moment| {
                 let when = moment.timestamp(&zone);
                 if when > now {
@@ -130,6 +131,7 @@ impl Stored {
 pub struct Kept {
     path: PathBuf,
     all: Mutex<Vec<Stored>>,
+    running: Mutex<HashSet<String>>,
     telling: Sender<()>,
     timers: OnceLock<Timers>,
 }
@@ -148,6 +150,7 @@ impl Kept {
         let kept = Arc::new(Self {
             path,
             all: Mutex::new(read),
+            running: Mutex::new(HashSet::new()),
             telling,
             timers: OnceLock::new(),
         });
@@ -186,6 +189,23 @@ impl Kept {
         let mut all = self.locked().clone();
         all.sort_by_key(|stored| stored.trashed);
         all
+    }
+
+    /// Takes the routine named `token` to run now: false while another run of it goes, so
+    /// nothing of it runs twice together.
+    pub fn takes(self: &Arc<Self>, token: &str) -> bool {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(token.to_owned())
+    }
+
+    /// The routine named `token` runs no more.
+    pub fn ends(&self, token: &str) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(token);
     }
 
     /// The one named `token`, kept or trashed.
@@ -267,6 +287,27 @@ impl Kept {
         let _ = self.telling.send(());
         Ok(())
     }
+}
+
+/// The rule's periods to step over before `now`, from a first fire `at`, so a rule kept from
+/// long back does not walk a moment for each one it shot. Periods are guessed at their
+/// shortest, and stepped two shy, so the first moment to come is never leapt over; a rule
+/// that counts its occurrences counts from its first fire, and walks from there.
+fn skipped(rule: &Rule, at: Timestamp, now: Timestamp) -> u32 {
+    if rule.count.is_some() {
+        return 0;
+    }
+    let each = match rule.frequency {
+        Frequency::Secondly => 1,
+        Frequency::Minutely => 60,
+        Frequency::Hourly => 3600,
+        Frequency::Daily => 86_400,
+        Frequency::Weekly => 7 * 86_400,
+        Frequency::Monthly => 28 * 86_400,
+        Frequency::Yearly => 365 * 86_400,
+    } * i64::from(rule.interval.max(1));
+    let past = (now.as_second() - at.as_second()).max(0) / each.max(1);
+    (past.saturating_sub(2)).min(MAX_PERIODS.saturating_sub(2) as i64) as u32
 }
 
 fn read(path: &Path) -> Result<Vec<Stored>, Refusal> {

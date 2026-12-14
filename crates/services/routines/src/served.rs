@@ -353,12 +353,13 @@ impl Perform<Routines> for Update {
             .as_ref()
             .and_then(|at| at.time_zone().iana_name().map(str::to_owned))
             .or(before.zone.clone());
+        let given = self.at.is_some() || self.every.is_some();
         let every = match self.every {
             Some(every) if every.0.trim().is_empty() => None,
             Some(every) => Some(every.0),
             None => before.every.clone(),
         };
-        let (at, zone) = at_zone(at, zone, every.as_deref(), self.at.is_some())?;
+        let (at, zone) = at_zone(at, zone, every.as_deref(), given)?;
         let earlier = earlier(&before)?;
         let stored = Stored {
             name,
@@ -693,10 +694,15 @@ impl Perform<Routines> for Start {
 
     fn perform(
         (stored, client): (Stored, Client),
-        _owner: &Routines,
+        owner: &Routines,
         _job: &Job,
     ) -> Result<Done<()>, Refusal> {
-        crate::fire::run(&stored, &client, &Manifests::installed(), false)?;
+        if !owner.kept.takes(&stored.token) {
+            return Err(Refusal::failed(tr!("It is already running")));
+        }
+        let run = crate::fire::run(&stored, &client, &Manifests::installed(), false);
+        owner.kept.ends(&stored.token);
+        run?;
         Ok(Done::new(()))
     }
 }

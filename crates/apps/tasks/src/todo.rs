@@ -349,7 +349,7 @@ impl Todo {
         };
         let after = base.timestamp(local);
         let mut next = None;
-        rule.expand(&base, local, DateTime::MAX, |moment| {
+        rule.expand(&base, local, DateTime::MAX, 0, |moment| {
             if moment.timestamp(local) > after {
                 next = Some(moment.clone());
             }

@@ -10,6 +10,9 @@ msgstr ""
 msgid "There is no routine by that name"
 msgstr "Det finns ingen rutin med det namnet"
 
+msgid "It is already running"
+msgstr "Den håller redan på att köra"
+
 msgid "Nothing can do “{step}”"
 msgstr "Inget kan utföra “{step}”"
 

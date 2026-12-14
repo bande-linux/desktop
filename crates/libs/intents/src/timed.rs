@@ -140,15 +140,26 @@ impl Timers {
         changed
     }
 
-    /// Takes work named `key` away.
+    /// Takes work named `key` away — when the disk will not have it gone, it stays kept.
     pub fn forget(&self, key: &str) -> Result<(), io::Error> {
         let changed = {
             let mut kept = self.locked();
-            let before = kept.kept.len();
+            let taken: Vec<Kept> = kept
+                .kept
+                .iter()
+                .filter(|held| held.key == key)
+                .cloned()
+                .collect();
+            if taken.is_empty() {
+                return Ok(());
+            }
             kept.kept.retain(|held| held.key != key);
-            match kept.kept.len() == before {
-                true => return Ok(()),
-                false => kept.written(),
+            match kept.written() {
+                Err(error) => {
+                    kept.kept.extend(taken);
+                    Err(error)
+                }
+                changed => changed,
             }
         };
         if let Err(error) = &changed {

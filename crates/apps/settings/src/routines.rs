@@ -63,11 +63,13 @@ pub struct Step {
     pub parameters: Vec<Asked>,
 }
 
-/// One value a new routine's step takes, said to the person as its definition says.
+/// One value a new routine's step takes: `name` is what its intent calls it, `said` is what
+/// the person sees, `must` says the step cannot go without it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked {
     pub must: bool,
     pub name: String,
+    pub said: String,
     pub kind: bande_intents::Kind,
 }
 
@@ -171,7 +173,8 @@ fn offered(manifests: &Manifests) -> Vec<Step> {
                     .iter()
                     .map(|parameter| Asked {
                         must: parameter.required,
-                        name: match parameter.description.is_empty() {
+                        name: parameter.name.to_owned(),
+                        said: match parameter.description.is_empty() {
                             true => parameter.name.to_owned(),
                             false => parameter.description.to_owned(),
                         },
@@ -830,8 +833,8 @@ impl SettingsView {
                     });
                     let typed = form.values.get(at).cloned().unwrap_or_default();
                     let shown = match asked.must {
-                        true => tr!("{name} (must be given)", name = asked.name),
-                        false => asked.name.clone(),
+                        true => tr!("{name} (must be given)", name = asked.said),
+                        false => asked.said.clone(),
                     };
                     let field = TextField::new(&shown, &typed, move |text| value(text.to_owned()))
                         .without_text_checking();

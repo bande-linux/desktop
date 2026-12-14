@@ -78,7 +78,8 @@ const WEEKDAYS: [(&str, Weekday); 7] = [
     ("SU", Weekday::Sunday),
 ];
 
-const MAX_PERIODS: usize = 50_000;
+/// The periods one expansion walks at most, from wherever it begins.
+pub const MAX_PERIODS: usize = 50_000;
 const MAX_CANDIDATES: usize = 10_000;
 
 pub fn weekday_code(weekday: Weekday) -> &'static str {
@@ -234,20 +235,25 @@ impl Rule {
         parts.join(";")
     }
 
+    /// The occurrences of the rule from `start`, in their order, until `horizon` or until
+    /// `keep_going` says no more are wanted. `from_period` steps over the first periods — use
+    /// it to begin near a time to come, keeping the phase of the start; a rule that counts its
+    /// occurrences still counts from `start`, so it takes no stepping.
     pub fn expand(
         &self,
         start: &Moment,
         local: &TimeZone,
         horizon: DateTime,
+        from_period: u32,
         mut keep_going: impl FnMut(&Moment) -> bool,
     ) {
         let zone = start.zone(local);
         let first = start.wall();
         let mut emitted = 0u32;
-        if !self.emit(start, &zone, &mut emitted, &mut keep_going) {
+        if from_period == 0 && !self.emit(start, &zone, &mut emitted, &mut keep_going) {
             return;
         }
-        for period in 0..MAX_PERIODS {
+        for period in from_period as usize..MAX_PERIODS {
             let Some(anchor) = self
                 .period_anchor(first, period)
                 .filter(|anchor| *anchor <= horizon)

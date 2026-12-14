@@ -593,7 +593,7 @@ pub fn split(
     let mut before = 0;
     if let Some(rule) = &master.rule {
         let latest = at.to_zoned(&master.start.zone(local)).datetime();
-        rule.expand(&master.start, local, latest, |moment| {
+        rule.expand(&master.start, local, latest, 0, |moment| {
             let counts = is_before(moment);
             before += u32::from(counts);
             counts

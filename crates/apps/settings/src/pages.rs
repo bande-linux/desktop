@@ -1005,6 +1005,7 @@ impl SettingsView {
             List::Passwords => self.saved_password_rows(),
             List::Activity => self.activity_rows(),
             List::Agents => self.agent_rows(),
+            List::Routines => self.routine_rows(),
         }
     }
 
@@ -1630,6 +1631,11 @@ impl SettingsView {
             && let Some(agent) = self.agent_page()
         {
             return self.page(agent);
+        }
+        if pane.id == PaneId::Routines
+            && let Some(routine) = self.routine_page()
+        {
+            return self.page(routine);
         }
         page.push(self.header(&pane));
         if pane.id == PaneId::Bluetooth

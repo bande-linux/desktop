@@ -21,7 +21,7 @@ use bande_toolkit::{
     Spacing, TextAlign, TextRole, TextStyle, TextSystem,
 };
 
-use modules::{Caption, Module, Tile, TileSpec};
+use modules::{Caption, Module, Pressing, Tile, TileSpec};
 
 use bande_intents_media::mpris::{Command, Player};
 pub use client::{QuickSettings, role};
@@ -101,6 +101,7 @@ pub struct Status {
     pub players: Vec<Choice>,
     pub person: Option<String>,
     pub settings: bool,
+    pub routines: Vec<Choice>,
     pub icon_dirs: Vec<PathBuf>,
 }
 
@@ -141,6 +142,7 @@ pub enum Change {
     Lock,
     Power,
     Settings,
+    Routine(String),
 }
 
 pub type Changes = Rc<RefCell<Vec<Change>>>;
@@ -206,7 +208,7 @@ fn unavailable_tile(title: String, symbol: &'static str, toggle: fn(bool) -> Cha
         detail: tr!("Unavailable"),
         symbol,
         on: false,
-        toggle,
+        pressing: Pressing::Toggle(toggle),
         details: None,
     }
 }
@@ -231,7 +233,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
                 .unwrap_or_else(|| tr!("Set up by the system")),
             symbol: "network-wireless-signal-excellent-symbolic",
             on,
-            toggle: |_| Change::ChooseNetwork,
+            pressing: Pressing::Once(Change::ChooseNetwork),
             details: Some(Change::ChooseNetwork),
         });
     } else if let Reading::Present(on) = status.wifi {
@@ -249,7 +251,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
                 "network-wireless-disabled-symbolic"
             },
             on,
-            toggle: Change::Wifi,
+            pressing: Pressing::Toggle(Change::Wifi),
             details: Some(Change::ChooseNetwork),
         });
     }
@@ -270,7 +272,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
                 "bluetooth-disabled-symbolic"
             },
             on,
-            toggle: Change::Bluetooth,
+            pressing: Pressing::Toggle(Change::Bluetooth),
             details: Some(Change::ChooseBluetoothDevice),
         });
     }
@@ -280,7 +282,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
             detail: on_off(on),
             symbol: "airplane-mode-symbolic",
             on,
-            toggle: Change::AirplaneMode,
+            pressing: Pressing::Toggle(Change::AirplaneMode),
             details: None,
         });
     }
@@ -293,7 +295,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
             "notifications-symbolic"
         },
         on: status.do_not_disturb,
-        toggle: Change::DoNotDisturb,
+        pressing: Pressing::Toggle(Change::DoNotDisturb),
         details: None,
     });
     if let Some(on) = status.night_light {
@@ -302,7 +304,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
             detail: on_off(on),
             symbol: "night-light-symbolic",
             on,
-            toggle: Change::NightLight,
+            pressing: Pressing::Toggle(Change::NightLight),
             details: None,
         });
     }
@@ -315,7 +317,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
             },
             symbol: "weather-clear-night-symbolic",
             on,
-            toggle: Change::DarkStyle,
+            pressing: Pressing::Toggle(Change::DarkStyle),
             details: None,
         });
     }
@@ -334,7 +336,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
                 "battery-level-100-symbolic"
             },
             on: saving,
-            toggle: Change::PowerSaver,
+            pressing: Pressing::Toggle(Change::PowerSaver),
             details: None,
         });
     }
@@ -344,7 +346,7 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
             detail: if on { tr!("Recording") } else { on_off(false) },
             symbol: "media-record-symbolic",
             on,
-            toggle: |_| Change::ScreenRecording,
+            pressing: Pressing::Once(Change::ScreenRecording),
             details: None,
         });
     }
@@ -358,7 +360,17 @@ fn tiles(status: &Status, changes: &Changes) -> Vec<Box<dyn Widget>> {
                 "audio-input-microphone-symbolic"
             },
             on: !muted,
-            toggle: |on| Change::InputMuted(!on),
+            pressing: Pressing::Toggle(|on| Change::InputMuted(!on)),
+            details: None,
+        });
+    }
+    for routine in &status.routines {
+        specs.push(TileSpec {
+            title: routine.title.clone(),
+            detail: tr!("Runs it now"),
+            symbol: "alarm-symbolic",
+            on: false,
+            pressing: Pressing::Once(Change::Routine(routine.key.clone())),
             details: None,
         });
     }

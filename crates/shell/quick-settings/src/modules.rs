@@ -168,8 +168,15 @@ pub struct TileSpec {
     pub detail: String,
     pub symbol: &'static str,
     pub on: bool,
-    pub toggle: fn(bool) -> Change,
+    pub pressing: Pressing,
     pub details: Option<Change>,
+}
+
+/// What pressing the tile does: switches something on or off, or runs one thing once.
+#[derive(Debug, Clone)]
+pub enum Pressing {
+    Toggle(fn(bool) -> Change),
+    Once(Change),
 }
 
 pub struct Tile {
@@ -213,10 +220,13 @@ impl Tile {
     }
 
     fn toggle(&mut self) {
-        self.spec.on = !self.spec.on;
-        self.changes
-            .borrow_mut()
-            .push((self.spec.toggle)(self.spec.on));
+        match self.spec.pressing.clone() {
+            Pressing::Once(change) => self.changes.borrow_mut().push(change),
+            Pressing::Toggle(toggle) => {
+                self.spec.on = !self.spec.on;
+                self.changes.borrow_mut().push(toggle(self.spec.on));
+            }
+        }
     }
 
     fn show_details(&self) -> bool {
@@ -322,14 +332,19 @@ impl Widget for Tile {
     }
 
     fn access(&self, _cx: &Context) -> Node {
-        let mut node = Node::new(Role::Switch);
+        let mut node = match self.spec.pressing {
+            Pressing::Toggle(_) => Node::new(Role::Switch),
+            Pressing::Once(_) => Node::new(Role::Button),
+        };
         node.set_label(self.spec.title.clone());
         node.set_description(self.spec.detail.clone());
-        node.set_toggled(if self.spec.on {
-            Toggled::True
-        } else {
-            Toggled::False
-        });
+        if matches!(self.spec.pressing, Pressing::Toggle(_)) {
+            node.set_toggled(if self.spec.on {
+                Toggled::True
+            } else {
+                Toggled::False
+            });
+        }
         node.add_action(Action::Click);
         if self.spec.details.is_some() {
             node.add_action(Action::Expand);

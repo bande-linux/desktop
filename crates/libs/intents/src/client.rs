@@ -1,8 +1,12 @@
 use std::os::fd::BorrowedFd;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 use futures_lite::{StreamExt, stream};
 use serde_json::Value as Json;
-use zbus::blocking::Connection;
+use zbus::MatchRule;
+use zbus::blocking::{Connection, MessageIterator};
+use zbus::message::Type as MessageType;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{Fd, OwnedFd, OwnedObjectPath};
 
@@ -11,6 +15,12 @@ use crate::job::{CANCELLED, DONE, FAILED};
 use crate::{
     Access, Dict, Effect, Limits, Manifests, Opened, PATH, Reason, Refusal, Written, dict_to_json,
 };
+
+const AGAIN: u64 = 20;
+
+const INTERFACE: &str = "org.bande.Intents";
+const BUS: &str = "org.freedesktop.DBus";
+const OWNER_CHANGED: &str = "NameOwnerChanged";
 
 #[zbus::proxy(interface = "org.bande.Intents", default_path = "/org/bande/Intents")]
 trait Intents {
@@ -43,6 +53,8 @@ trait Intents {
     fn receipts(&self, limits: &Dict, count: u32) -> zbus::Result<Vec<Dict>>;
 
     fn prepare_undo(&self, receipt: &str, limits: &Dict) -> zbus::Result<(String, Dict)>;
+
+    fn subscribe(&self, event: &str, limits: &Dict) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -371,6 +383,37 @@ impl Client {
         Ok(Self::prepared(bus, plan, description))
     }
 
+    /// Performs `id` from its owner, with the values in `json`, typed by its definition, the
+    /// same way the owner decodes them.
+    pub fn perform_json(
+        &self,
+        manifests: &Manifests,
+        id: &str,
+        json: &Json,
+    ) -> Result<Performed, Refusal> {
+        let Some((manifest, definition)) = manifests.intent(id) else {
+            return Err(Refusal::unavailable(bande_l10n::tr!(
+                "Nothing can do “{id}”",
+                id = id.to_owned()
+            )));
+        };
+        let Some(wanted) = json.as_object() else {
+            return Err(Refusal::invalid("arguments", Vec::new()));
+        };
+        let mut arguments = Dict::new();
+        for (name, value) in wanted {
+            let Some(parameter) = definition.parameter(name) else {
+                return Err(crate::definition::unknown(id, name, definition.names()));
+            };
+            let Some(given) = parameter.kind.from_json(value) else {
+                return Err(Refusal::invalid(name, parameter.kind.accepts()));
+            };
+            arguments.insert(name.to_owned(), given);
+        }
+        let planned = self.prepare(&manifest.bus, id, &arguments)?;
+        self.perform(planned)
+    }
+
     /// Prepares what takes back the change of `receipt`.
     pub fn prepare_undo(&self, bus: &str, receipt: &str) -> Result<Prepared, Refusal> {
         let (plan, description) = self.owner(bus)?.prepare_undo(receipt, &self.limits)?;
@@ -539,5 +582,141 @@ impl Client {
             .collect();
         all.sort_by_key(|receipt| std::cmp::Reverse(receipt.made));
         all
+    }
+
+    /// Subscribes to `event` on the owner at `bus`, within the limits of every call of this
+    /// client; the owner is told again whenever it changes hands and until it takes the
+    /// telling, heard as [`Heard::MaybeMissed`] each time, so no gap in between is ever
+    /// taken for heard events.
+    pub fn subscribe(&self, bus: &str, event: &str) -> Result<Subscribed, Refusal> {
+        let (telling, hearing) = std::sync::mpsc::channel();
+        let alive = Arc::new(());
+        let raised = MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .sender(bus)?
+            .interface(INTERFACE)?
+            .member("Event")?
+            .path(PATH)?
+            .build();
+        let again = MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .interface(BUS)?
+            .member(OWNER_CHANGED)?
+            .add_arg(bus)?
+            .build();
+        let heard = MessageIterator::for_match_rule(raised, &self.connection, None)?;
+        let hands = MessageIterator::for_match_rule(again, &self.connection, None)?;
+        self.owner(bus)?.subscribe(event, &self.limits)?;
+        let wanted = event.to_owned();
+        let (telling_events, telling_raised, held_alive, wanted_again) = (
+            telling.clone(),
+            telling.clone(),
+            Arc::downgrade(&alive),
+            wanted.clone(),
+        );
+        std::thread::Builder::new()
+            .name("events".to_owned())
+            .spawn(move || {
+                for came in heard {
+                    let message = match came {
+                        Ok(message) => message,
+                        Err(error) => {
+                            tracing::warn!("cannot hear a raised event: {error}");
+                            continue;
+                        }
+                    };
+                    if held_alive.upgrade().is_none() {
+                        return;
+                    }
+                    let Ok((event, references)) =
+                        message.body().deserialize::<(String, Vec<String>)>()
+                    else {
+                        tracing::warn!("cannot read a raised event: {message:?}");
+                        continue;
+                    };
+                    if event != wanted {
+                        continue;
+                    }
+                    if telling_events
+                        .send(Heard::Happened { event, references })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| Refusal::failed(error.to_string()))?;
+        let (again_owner, bus, wanted) = (self.owner(bus)?, bus.to_owned(), wanted_again);
+        let (limits, gone_alive) = (self.limits.clone(), Arc::downgrade(&alive));
+        std::thread::Builder::new()
+            .name("owner change".to_owned())
+            .spawn(move || {
+                for came in hands {
+                    if gone_alive.upgrade().is_none() {
+                        return;
+                    }
+                    let message = match came {
+                        Ok(message) => message,
+                        Err(error) => {
+                            tracing::warn!("cannot hear an owner change: {error}");
+                            continue;
+                        }
+                    };
+                    let Ok((_, before, after)) =
+                        message.body().deserialize::<(String, String, String)>()
+                    else {
+                        continue;
+                    };
+                    if after == before {
+                        continue;
+                    };
+                    if telling_raised.send(Heard::MaybeMissed).is_err() {
+                        break;
+                    }
+                    let mut again = 1;
+                    loop {
+                        match again_owner.subscribe(&wanted, &limits) {
+                            Ok(()) => break,
+                            Err(error) => {
+                                tracing::warn!("{bus} does not hear {wanted} again: {error}");
+                                if telling_raised.send(Heard::MaybeMissed).is_err() {
+                                    return;
+                                }
+                                std::thread::sleep(std::time::Duration::from_secs(again));
+                                again = (again * 2).min(AGAIN);
+                            }
+                        }
+                    }
+                }
+            })
+            .map_err(|error| Refusal::failed(error.to_string()))?;
+        Ok(Subscribed { hearing, alive })
+    }
+}
+
+/// What a subscriber hears.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// An event that happened, naming the things it did.
+    Happened {
+        event: String,
+        references: Vec<String>,
+    },
+    /// The owner changed hands; what happened in between may not have been heard.
+    MaybeMissed,
+}
+
+/// A subscription held by one client, which hears events until it is dropped.
+pub struct Subscribed {
+    hearing: Receiver<Heard>,
+    /// Only held: while it is, the threads listening for this subscription live.
+    #[allow(dead_code)]
+    alive: Arc<()>,
+}
+
+impl Subscribed {
+    /// The next thing heard; `None` when the connection is gone.
+    pub fn next(&self) -> Option<Heard> {
+        self.hearing.recv().ok()
     }
 }

@@ -2035,6 +2035,7 @@ dependencies = [
  "bande-bus",
  "bande-config",
  "bande-inbox",
+ "bande-intents",
  "bande-intents-media",
  "bande-l10n",
  "bande-network",
@@ -2043,6 +2044,7 @@ dependencies = [
  "bande-status",
  "bande-toolkit",
  "bande-xdg",
+ "serde_json",
  "tracing",
  "zbus",
 ]
@@ -2137,6 +2139,30 @@ version = "0.2.0"
 dependencies = [
  "bande-design",
  "html5ever",
+]
+
+[[package]]
+name = "bande-routines"
+version = "0.2.0"
+dependencies = [
+ "bande-bus",
+ "bande-datetime",
+ "bande-icalendar",
+ "bande-intents",
+ "bande-keyboard",
+ "bande-l10n",
+ "bande-log",
+ "bande-notes",
+ "bande-notify",
+ "bande-test-bus",
+ "bande-watch",
+ "bande-xdg",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]

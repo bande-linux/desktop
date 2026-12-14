@@ -7,6 +7,9 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "The routine did not run"
+msgstr "Rutinen kördes inte"
+
 msgid "Sleep"
 msgstr "Vila"
 
@@ -78,6 +81,9 @@ msgstr "Mikrofon"
 
 msgid "Muted"
 msgstr "Ljud av"
+
+msgid "Runs it now"
+msgstr "Kör den nu"
 
 msgid "Keyboard Brightness"
 msgstr "Tangentbordsljusstyrka"

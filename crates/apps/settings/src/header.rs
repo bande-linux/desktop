@@ -268,6 +268,7 @@ impl SettingsView {
             | PaneId::Backup
             | PaneId::Activity
             | PaneId::Agents
+            | PaneId::Routines
             | PaneId::Sharing
             | PaneId::Location => None,
         };

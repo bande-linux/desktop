@@ -8,8 +8,9 @@ This page is the specification. [Agents and the MCP server](intents/agents.md), 
 an application](intents/providers.md) and one page for each [domain](intents/domains/) belong to it,
 and [the plan](../plans/intents.md) says what is built and in which order. Built are the core
 (`bande-intents`, owners, manifests, the command line, rows in Search, Settings ▸ Activity), the
-approval prompt, the broker with Settings ▸ Agents, the agents' sandbox, and what the domains' pages
-mark `done`; providers, the MCP server, events, times and routines are not.
+approval prompt, the broker with Settings ▸ Agents, the agents' sandbox, events and the timed
+`Timers`, routines with their keys and tiles, and what the domains' pages mark `done`; providers
+and the MCP server are not, and no intent names a later time yet.
 
 "Intent" here never means an [XDG application
 intent](https://specifications.freedesktop.org/intent-apps/latest/), which is a role an app can fill
@@ -450,6 +451,8 @@ interface org.bande.Intents
   Perform  (s plan)                                  -> (o job, s state, a{sv} result)
   Receipts (a{sv} limits, u count)                   -> (aa{sv} receipts)
   PrepareUndo (s receipt, a{sv} limits)              -> (s plan, a{sv} description)
+  Subscribe (s event, a{sv} limits) -> ()
+  signal Event (s event, as references)
 
 interface org.bande.Intents.Job
   State s   running | waiting | done | failed | cancelled
@@ -470,8 +473,8 @@ Each file opened is its descriptor, its reference, and `name`, `media_type` and 
 allow the effects of opening it; each registered is its temporary name, its wanted name, and the reference
 it replaces, or nothing. With one file whose temporary name is empty, `folder` is the new content
 instead, and it takes the place of the file it replaces, which is all that is reached. Mail serves
-`Open` for its attachments. `Subscribe` and `Event` come with
-routines.
+`Open` for its attachments. `Subscribe` and `Event` serve [events](#later-and-by-itself), which a
+performing plan raises.
 
 - **Find** and **Get** serve the rows with those verbs whose effects are only `read` and
   `read_foreign`; arguments that cause another effect go through Prepare. `count` is at most 100,
@@ -711,34 +714,51 @@ Each intent is reviewed for what it makes possible together with the others.
 
 ## Later and by itself
 
-**At a time.** `settings.set` (`until`), `session.stop`, `backups.start`
-and `mail.send` take a time, and `software.install_update` will once these shared timed plans exist.
-What was allowed is stored as intent, arguments and the digest of what
-was shown, and prepared again then: the same digest is performed, another is not and a notification
-says so. It waits with its owner, which a systemd user timer starts; Stop and removing a permission
-cancel an agent's, and a staged offline update is not prepared again. It is marked as taken before
-it is performed, so it never runs twice. What is more than ten minutes late is not performed and a
-notification says so, except an `until`, which is put back as soon as possible, and a mail, which
-waits for the person. Times with a zone are instants; a critical plan takes a time only as an
-offline update whose question is asked at Allow.
+**At a time.** What runs later waits with its owner, through the shared `Timers` of
+`bande-intents`: a stored list of what is due and when, one entry marked taken before its work
+starts, so nothing runs twice, and a wake that re-reads the wall clock, so a machine that slept
+performs what the sleep carried past its time the moment it wakes. An owner that holds an entry
+stays running until it arrives — asleep at its bus name, woken exactly then — and there is no
+other waiting process or user timer; the owner stays at its bus name until the session ends.
+What was allowed is stored as intent, arguments and the digest of what was shown, and prepared
+again then: the same digest is performed, another is not and a notification says so. Stop and
+removing a permission cancel an agent's, and a staged offline update is not prepared again. What is
+more than ten minutes late is not performed and a notification says so, except an `until`, which is
+put back as soon as possible, and a mail, which waits for the person. Times with a zone are
+instants; a critical plan takes a time only as an offline update whose question is asked at Allow.
+No intent names a later time yet (`settings.set` with `until`, `session.stop`, `backups.start` and
+`mail.send` answer `Unavailable` until their owners adopt the runner); routines run their steps
+through the same `Timers`.
 
 **Events** name things and carry no content: `mail.received`, `calendar.starting`, `calendar.ended`,
 `tasks.due`, `clock.timer_done`, `settings.changed`, `files.changed` (in a folder), `jobs.done`,
 `network.changed`, `power.changed`, `disks.added`, `devices.connected`, `session.unlocked`,
-`print.done`. An event is declared in its owner's manifest and narrowed by the fields of `find` on
-its type. Delivery is at most once: a subscriber subscribes again when the owner changes hands and
-treats the gap as possibly missed.
+`print.done`. An event is declared in its owner's manifest, naming the type of thing and the effects
+of hearing it, and raised by the plan that performs the change, which names the things it happened
+to. A caller subscribes with `Subscribe`, its limits read at that moment; delivery is at most once:
+a subscriber subscribes again when the owner changes hands and treats the gap as possibly missed.
+A subscription hears every event of its id; the narrowing by the fields of `find` on its type is
+added with the first owner that declares an event whose things span more than one container.
+`bande-routines` declares `routines.changed` over `routines.routine`; no owner declares an event
+a routine can wait for yet, and each adds its own as its domain's work package does it.
 
 **Routines** (`bande-routines`) are the person's own, and need no agent: a trigger (a time, a key
-through the GlobalShortcuts portal, a tile, an event) and a list of intents. An argument is a fixed
-value, a stored search run at the start (with dates counted from then, such as `-P30D`) and a limit
-on how many things, or the event's things. Making or changing one is approved by the strongest
-effect in it. `critical` never runs unattended; `send` and `disrupt` only if the person chose so for
-that step, and not on what an agent made or changed since, nor from an event an agent caused: then
-it waits for the person. A routine an agent made or changed keeps that agent's name and permissions,
-is off when the agent is stopped, and for an agent making, changing, trashing, turning off or
-starting a routine is `disrupt`, and one it starts runs with its limits. Local times follow the
-zone; a missed run runs once or not, as the person chose.
+through the GlobalShortcuts portal, a Quick Settings tile) and a list of intents. A step is an
+intent and fixed values for its arguments, checked when the routine is made and prepared again at
+every fire; of an argument that takes many things, one may be a stored search's set, which the
+fire spends, and the event's things will come with the first routine triggered by one. Making or
+changing one is approved by the strongest effect in it. `critical` never runs unattended; `send`
+and `disrupt` only if the person chose so for that step, and not on what an agent made or changed
+since, nor from an event an agent caused: a fire goes on past such steps, the waiting ones named
+together in one notification, and the person starts it by hand, when it is asked as any other plan
+is. A routine an
+agent made or changed keeps that agent's name and permissions, is off when the agent is stopped, and
+for an agent making, changing, trashing, turning off or starting a routine is `disrupt`, and one it
+starts runs with its limits. Local times follow the zone; a fire more than ten minutes late is one
+missed run, which runs once or not, as the person chose. A routine's key chord is given in
+Settings ▸ Routines, written to the same store the Keyboard pane shows, named by the routine's
+token under `org.bande.Routines`; the service binds a GlobalShortcuts portal session for its keyed
+routines and starts the routine whose id an `Activated` names.
 
 **Mandates** let a sandboxed agent act while the person is away: made in Settings ▸ Agents and
 allowed once, with the intents, the things, the events, the end and the most it may do; never

@@ -1879,6 +1879,135 @@ msgstr "Skilj namnen som ska nås direkt åt med kommatecken, till exempel local
 msgid "This account has no configuration folder."
 msgstr "Kontot har ingen konfigurationsmapp."
 
+msgid "Enter it as 2027-01-01 09:00"
+msgstr "Skriv den som 2027-01-01 09:00"
+
+msgid "The key cannot be kept"
+msgstr "Nyckeln kan inte sparas"
+
+msgid "Another shortcut already holds those keys, or the chord cannot be given"
+msgstr "En annan genväg har redan de tangenterna, eller så kan ackordet inte ges"
+
+msgid "Routines"
+msgstr "Rutiner"
+
+msgid "every day"
+msgstr "varje dag"
+
+msgid "every week"
+msgstr "varje vecka"
+
+msgid "every month"
+msgstr "varje månad"
+
+msgid "One time"
+msgstr "En gång"
+
+msgid "Every day"
+msgstr "Varje dag"
+
+msgid "Every week"
+msgstr "Varje vecka"
+
+msgid "Every month"
+msgstr "Varje månad"
+
+msgid "As it already does"
+msgstr "Som den redan gör"
+
+msgid "{each} from {when}"
+msgstr "{each} från {when}"
+
+msgid "at {when}"
+msgstr "kl. {when}"
+
+msgid "key {keys}"
+msgstr "tangent {keys}"
+
+msgid "tile"
+msgstr "bricka"
+
+msgid "Runs from its page"
+msgstr "Körs från sin sida"
+
+msgid "Looking for your routines…"
+msgstr "Letar efter dina rutiner…"
+
+msgid "Routines need the bande-routines package"
+msgstr "Rutiner kräver paketet bande-routines"
+
+msgid "Add Routine…"
+msgstr "Lägg till rutin…"
+
+msgid "A routine runs an intent by itself: at a time, by a key, or from its tile."
+msgstr "En rutin kör en avsikt på egen hand: vid en tid, genom en tangent eller från sin bricka."
+
+msgid "Another intent that runs by itself"
+msgstr "En till avsikt som körs på egen hand"
+
+msgid "First fires"
+msgstr "Körs första gången"
+
+msgid "Such as 2027-01-01 09:00. Without a time it runs only by its key or tile."
+msgstr "Till exempel 2027-01-01 09:00. Utan en tid körs den bara genom sin tangent eller bricka."
+
+msgid "Repeats"
+msgstr "Upprepas"
+
+msgid "Nothing installed can run by itself in a routine yet"
+msgstr "Inget installerat kan köra på egen hand i en rutin än"
+
+msgid "{label} ({id})"
+msgstr "{label} ({id})"
+
+msgid "What it does"
+msgstr "Vad den gör"
+
+msgid "{name} (must be given)"
+msgstr "{name} (måste anges)"
+
+msgid "Show a tile in Quick Settings"
+msgstr "Visa en bricka i snabbinställningarna"
+
+msgid "This step never runs while no one is there"
+msgstr "Det här steget körs aldrig medan ingen är där"
+
+msgid "Run the step while no one is there"
+msgstr "Kör steget utan att någon är där"
+
+msgid "The values are checked when the routine is added."
+msgstr "Värdena kontrolleras när rutinen läggs till."
+
+msgid "Fires"
+msgstr "Körs"
+
+msgid "A time such as 2027-01-01 09:00, with how it repeats; empty keeps it as it is."
+msgstr "En tid som 2027-01-01 09:00, med hur den upprepas; tomt lämnar den som den är."
+
+msgid "Change When"
+msgstr "Ändra tid"
+
+msgid "The moment it next fires"
+msgstr "Tillfället den körs härnäst"
+
+msgid "Run once even when it is late"
+msgstr "Kör en gång även om den är sen"
+
+msgid "Key"
+msgstr "Tangent"
+
+msgid "Run Now"
+msgstr "Kör nu"
+
+msgid "It is kept for a while in Activity, where you can bring it back."
+msgstr "Den sparas en stund i Aktivitet, där du kan hämta tillbaka den."
+
+msgid "The steps it runs, in order"
+msgstr "Stegen den kör, i ordning"
+
+msgid "Step {number}: {label}"
+msgstr "Steg {number}: {label}"
+
 msgid "PNG picture"
 msgstr "PNG-bild"
 

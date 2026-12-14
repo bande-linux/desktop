@@ -563,6 +563,7 @@ pub struct Job {
     effects: Vec<Effect>,
     keep: Box<Keep>,
     steps: Mutex<Vec<Undo>>,
+    raised: Mutex<Vec<(String, Vec<String>)>>,
     changed: Box<dyn Fn() + Send + Sync>,
     pub(crate) progress: Progress,
 }
@@ -593,6 +594,7 @@ impl Job {
             effects,
             keep: Box::new(keep),
             steps: Mutex::default(),
+            raised: Mutex::default(),
             changed: Box::new(changed),
             progress: Progress::default(),
         })
@@ -601,6 +603,16 @@ impl Job {
     /// The agent it is done for.
     pub fn agent(&self) -> Option<&str> {
         self.agent.as_deref()
+    }
+
+    /// Raises `event`, naming the things it happened to; each caller that asked to hear it is
+    /// told, at most once, when this plan has ended.
+    pub fn raise(&self, event: &str, references: Vec<String>) {
+        locked(&self.raised).push((event.to_owned(), references));
+    }
+
+    pub(crate) fn raised(&self) -> Vec<(String, Vec<String>)> {
+        std::mem::take(&mut *locked(&self.raised))
     }
 
     /// Stores what takes back the step about to start, so that a crash from here on leaves something

@@ -19,6 +19,9 @@ msgstr "Filer kan inte öppnas just nu"
 msgid "The file was not replaced"
 msgstr "Filen ersattes inte"
 
+msgid "Nothing can do “{id}”"
+msgstr "Inget kan utföra “{id}”"
+
 msgid "There is nothing to undo"
 msgstr "Det finns inget att ångra"
 
@@ -57,6 +60,9 @@ msgstr "{domain} är inte tillåtet"
 
 msgid "Nothing can do “{intent}”"
 msgstr "Inget kan göra ”{intent}”"
+
+msgid "Nothing raises “{event}”"
+msgstr "Inget utlöser ”{event}”"
 
 msgid "This is too old or already done"
 msgstr "Det här är för gammalt eller redan gjort"
@@ -126,3 +132,6 @@ msgstr "”{parameter}” tar: {accepts}"
 
 msgid "The program ended while it worked. The change may be there in part or whole."
 msgstr "Programmet avslutades medan det arbetade. Ändringen kan vara gjord helt eller delvis."
+
+msgid "The name of what is to arrive is not one the timers can keep"
+msgstr "Namnet på det som ska komma är inte ett tidsurarna kan hålla reda på"

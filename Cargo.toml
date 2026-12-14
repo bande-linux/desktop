@@ -197,6 +197,7 @@ bande-protocols = { path = "crates/platform/protocols" }
 bande-quick-settings = { path = "crates/shell/quick-settings" }
 bande-render = { path = "crates/platform/render" }
 bande-reporter = { path = "crates/services/reporter" }
+bande-routines = { path = "crates/services/routines" }
 bande-review = { path = "crates/testing/review" }
 bande-rich-text = { path = "crates/libs/rich-text" }
 bande-sample = { path = "crates/testing/sample" }

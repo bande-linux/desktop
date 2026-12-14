@@ -15,7 +15,7 @@ use crate::domain::{Connect, Entry, FilesOpener, Finds, Gets, Matches, Ready, Th
 use crate::files::MOST_OPENED;
 use crate::guard::{self, Question, Requesters};
 use crate::job::{JobObject, Outcome, Running};
-use crate::manifest::{Manifest, Manifests};
+use crate::manifest::{EventDefinition, Manifest, Manifests};
 use crate::plan::{Step, locked, put};
 use crate::receipts::{self, KeptUndo, Receipt, Receipts, State, digest, now, unstored};
 use crate::value::SET_PREFIX;
@@ -50,6 +50,7 @@ pub struct Owner {
     program: PathBuf,
     entries: BTreeMap<String, Entry>,
     things: BTreeMap<String, ThingEntry>,
+    events: BTreeMap<String, EventDefinition>,
     files: Option<Arc<FilesOpener>>,
     connect: Vec<Box<Connect>>,
     current: Current,
@@ -63,6 +64,7 @@ impl Owner {
             program: program.into(),
             entries: BTreeMap::new(),
             things: BTreeMap::new(),
+            events: BTreeMap::new(),
             files: None,
             connect: Vec::new(),
             current: Arc::new(|_| Vec::new()),
@@ -80,6 +82,15 @@ impl Owner {
     /// Answers `current` in every `find`.
     pub fn current(mut self, current: Current) -> Self {
         self.current = current;
+        self
+    }
+
+    /// Declares an event named `id` that a performing plan raises, naming things of the type
+    /// `thing`; `effects` is what hearing one does, shown in the manifest. A subscriber is
+    /// checked for `read` of the things it names.
+    pub fn event(mut self, id: &'static str, thing: &'static str, effects: &[Effect]) -> Self {
+        self.events
+            .insert(id.to_owned(), EventDefinition::new(thing, effects));
         self
     }
 
@@ -104,6 +115,7 @@ impl Owner {
                 .filter(|(_, entry)| entry.public)
                 .map(|(id, entry)| (id.clone(), entry.definition.clone()))
                 .collect(),
+            events: self.events.clone(),
         }
         .write(folder)
     }
@@ -121,6 +133,7 @@ impl Owner {
         let shared = Arc::new(Shared {
             entries: self.entries,
             things: self.things,
+            events: self.events,
             files: self.files,
             current: self.current,
             folder,
@@ -290,6 +303,7 @@ struct Waiting {
     plans: HashMap<String, Held>,
     sets: HashMap<String, Set>,
     jobs: HashMap<String, Arc<Running>>,
+    subscribers: HashMap<String, HashSet<String>>,
     watched: HashSet<String>,
     undoing: HashSet<String>,
     calls: usize,
@@ -331,6 +345,10 @@ impl Waiting {
     fn forget_caller(&mut self, sender: &str) {
         self.plans.retain(|_, plan| plan.sender != sender);
         self.sets.retain(|_, set| set.sender != sender);
+        self.subscribers.retain(|_, held| {
+            held.remove(sender);
+            !held.is_empty()
+        });
         self.watched.remove(sender);
     }
 }
@@ -338,6 +356,7 @@ impl Waiting {
 struct Shared {
     entries: BTreeMap<String, Entry>,
     things: BTreeMap<String, ThingEntry>,
+    events: BTreeMap<String, EventDefinition>,
     files: Option<Arc<FilesOpener>>,
     current: Current,
     folder: PathBuf,
@@ -349,7 +368,8 @@ struct Shared {
     changed: Condvar,
 }
 
-fn token() -> Result<String, Refusal> {
+/// One name that names nothing else: 16 random bytes, as 32 letters.
+pub fn token() -> Result<String, Refusal> {
     let mut bytes = [0u8; 16];
     let mut filled = 0;
     while filled < bytes.len() {
@@ -364,6 +384,13 @@ fn unknown_intent(id: &str) -> Refusal {
     Refusal::new(
         Reason::UnknownIntent,
         tr!("Nothing can do “{intent}”", intent = id),
+    )
+}
+
+fn unknown_event(id: &str) -> Refusal {
+    Refusal::new(
+        Reason::UnknownIntent,
+        tr!("Nothing raises “{event}”", event = id),
     )
 }
 
@@ -447,6 +474,46 @@ impl Shared {
             .find(|(id, _)| domain(id) == of)
             .ok_or_else(|| unknown_intent(of))?;
         (entry.store)()
+    }
+
+    /// Hears every event `event` the owner raises, checked against what the caller may read.
+    fn subscribe(&self, caller: &Caller, event: &str, limits: &Limits) -> Result<(), Refusal> {
+        let definition = self.events.get(event).ok_or_else(|| unknown_event(event))?;
+        limits.check(domain(&definition.thing), &[Effect::Read])?;
+        self.state()
+            .subscribers
+            .entry(event.to_owned())
+            .or_default()
+            .insert(caller.sender.clone());
+        Ok(())
+    }
+
+    /// Tells every caller that asked to hear `event` what a performing plan raised, each at most
+    /// once.
+    fn raise(&self, event: &str, references: &[String]) {
+        if !self.events.contains_key(event) {
+            tracing::warn!("“{event}” was raised without being declared");
+            return;
+        }
+        let hearing = match self.state().subscribers.get(event) {
+            Some(hearing) => hearing.clone(),
+            None => return,
+        };
+        for listener in hearing {
+            let Ok(listener) = zbus::names::BusName::try_from(listener) else {
+                continue;
+            };
+            bande_bus::warn_unsent(
+                "Event",
+                self.connection.emit_signal(
+                    Some(&listener),
+                    PATH,
+                    "org.bande.Intents",
+                    "Event",
+                    &(event.to_owned(), references.to_vec()),
+                ),
+            );
+        }
     }
 
     fn recover(&self, of: &str, receipts: &mut Receipts) -> Result<(), Refusal> {
@@ -1380,6 +1447,9 @@ impl Shared {
             .name("intent".to_owned())
             .spawn(move || {
                 let outcome = shared.run(&plan, held, &job, &record, &worker);
+                for (event, references) in job.raised() {
+                    shared.raise(&event, &references);
+                }
                 worker.end(outcome, job.was_stopped());
                 let abandoned = !shared.state().watched.contains(worker.sender());
                 if abandoned {
@@ -1773,6 +1843,25 @@ impl Intents {
         })
         .await
     }
+
+    async fn subscribe(
+        &self,
+        event: String,
+        limits: Dict,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), Refusal> {
+        self.answer(&header, limits, move |shared, caller, limits| {
+            shared.subscribe(caller, &event, limits)
+        })
+        .await
+    }
+
+    #[zbus(signal)]
+    async fn event(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        event: &str,
+        references: &[String],
+    ) -> zbus::Result<()>;
 }
 
 struct FilesObject(Intents);

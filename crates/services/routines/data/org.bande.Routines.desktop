@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Routines
+Name[sv]=Rutiner
+Comment=Runs the routines the person made, at their times, by their keys and from tiles
+Comment[sv]=Kör de rutiner personen gjort, vid deras tider, med deras tangenter och från rutor
+Icon=org.bande.Routines
+Exec=bande-routines
+NoDisplay=true

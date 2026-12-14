@@ -22,10 +22,12 @@ use bande_config::{
     Appearance as Style, BUS_NAME as CONFIG_BUS, NightLightValue, OBJECT_PATH as CONFIG_PATH,
 };
 use bande_inbox::{Inbox, Outbox};
+use bande_intents::{Client, Dict, Manifests, Reason, Refusal, text};
 use bande_intents_media::mpris::{self, Command, Playback, Player, Players};
 use bande_network::{NetworkManager, wifi_in_kernel};
 use bande_network::{airplane_mode, set_airplane_mode};
 use bande_notify::client::NotificationsProxy;
+use bande_notify::client::{Request, notify};
 use bande_status::Command as StatusCommand;
 use bande_status::backlight::{KeyboardLight, SYSFS_LEDS};
 use bande_status::brightness::{DisplayLevel, LevelRequest, follow_levels, level_requests};
@@ -84,6 +86,8 @@ pub struct QuickSettings {
     artwork: Option<(String, Option<Image>)>,
     artwork_requests: Option<Sender<(String, Player)>>,
     artworks: Inbox<(String, Option<Image>)>,
+    routine_updates: Inbox<Vec<Choice>>,
+    routines: Vec<Choice>,
     meter: Option<Meter>,
     input_level: Rc<Cell<f32>>,
     connected: Connected,
@@ -484,6 +488,165 @@ fn load_artworks(outbox: Outbox<(String, Option<Image>)>) -> Option<Sender<(Stri
     }
 }
 
+/// Runs the routine a tile names, off the input thread, and says so when it refuses.
+fn run_routine(session: &Connection, token: &str) {
+    let refused = Client::new(session)
+        .perform_json(
+            &Manifests::installed(),
+            "routines.start",
+            &serde_json::json!({
+                "routine": format!("routines.routine:{token}")
+            }),
+        )
+        .map(drop)
+        .map_err(|refused| refused.message);
+    if let Err(what) = refused
+        && let Err(error) = notify(
+            session,
+            &Request {
+                app_name: "",
+                replaces_id: 0,
+                app_icon: "",
+                summary: &tr!("The routine did not run"),
+                body: &what,
+                actions: &[],
+                urgency: bande_notify::Urgency::Normal,
+                sound: None,
+                desktop_entry: Some("org.bande.Routines"),
+            },
+        )
+    {
+        tracing::warn!("cannot tell that a routine did not run: {error}");
+    }
+}
+
+/// Follows the routines that ask for a tile, so Quick Settings runs them from one; when the
+/// routines are not up yet, or go away and come back, this tries again quietly after the first
+/// telling until the pane is gone.
+fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
+    let client = Client::new(connection);
+    let read = || {
+        let first = tiled(&client);
+        if let Err(refused) = &first
+            && refused.reason == Reason::NotFound
+        {
+            return tiled(&client);
+        }
+        first
+    };
+    let mut told = false;
+    let mut tell = |routines: Result<Vec<Choice>, Refusal>| match routines {
+        Ok(routines) => {
+            told = false;
+            outbox.send(routines)
+        }
+        Err(refused) => {
+            if !told {
+                tracing::warn!("Quick Settings cannot read the tiled routines: {refused}");
+                told = true;
+            }
+            true
+        }
+    };
+    let mut quieted = false;
+    loop {
+        let heard = match client.subscribe("org.bande.Routines", "routines.changed") {
+            Ok(heard) => {
+                quieted = false;
+                heard
+            }
+            Err(refused) => {
+                if !quieted {
+                    tracing::warn!("Quick Settings cannot hear the routines: {refused}");
+                    quieted = true;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                continue;
+            }
+        };
+        if !tell(read()) {
+            return;
+        }
+        while heard.next().is_some() {
+            let mut missed = {
+                let outcome = read();
+                let missed = outcome.is_err();
+                if !tell(outcome) {
+                    return;
+                }
+                missed
+            };
+            while missed {
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                let outcome = read();
+                missed = outcome.is_err();
+                if !tell(outcome) {
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(20));
+    }
+}
+
+/// The tiled routines of this moment; a routine that left between the listing and the reading
+/// ends the first ask, so this is asked once again at the caller when it does.
+fn tiled(client: &Client) -> Result<Vec<Choice>, Refusal> {
+    let mut references: Vec<String> = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let found = client.find(
+            "org.bande.Routines",
+            "routines.find",
+            &Dict::new(),
+            &cursor,
+            100,
+        )?;
+        references.extend(found.things.iter().filter_map(|thing| {
+            let reference = text(thing, "reference").to_owned();
+            (!reference.is_empty()).then_some(reference)
+        }));
+        if found.cursor.is_empty() {
+            break;
+        }
+        cursor = found.cursor;
+    }
+    if references.is_empty() {
+        return Ok(Vec::new());
+    }
+    let properties: Vec<String> = ["name", "tile", "enabled"]
+        .iter()
+        .map(|of| (*of).to_owned())
+        .collect();
+    let heard = client.get(
+        "org.bande.Routines",
+        "routines.get",
+        &references,
+        &properties,
+        &Dict::new(),
+    )?;
+    Ok(references
+        .into_iter()
+        .zip(heard)
+        .filter(|(_, record)| {
+            matches!(
+                record.get("tile").map(|value| &**value),
+                Some(zbus::zvariant::Value::Bool(true))
+            ) && matches!(
+                record.get("enabled").map(|value| &**value),
+                Some(zbus::zvariant::Value::Bool(true))
+            )
+        })
+        .filter_map(|(reference, record)| {
+            let title = text(&record, "name");
+            (!title.is_empty()).then(|| Choice {
+                key: reference.rsplit(':').next().unwrap_or_default().to_owned(),
+                title: title.to_owned(),
+            })
+        })
+        .collect())
+}
+
 fn artwork_key(player: &Player) -> String {
     format!(
         "{}\n{}",
@@ -626,6 +789,7 @@ impl QuickSettings {
                 .collect(),
             player,
             person: Some(full_name()),
+            routines: self.routines.clone(),
             icon_dirs: data_dirs(),
         }
     }
@@ -793,6 +957,13 @@ impl QuickSettings {
             Change::Settings => {
                 self.launch(window, SETTINGS_APP, &["bande-settings"]);
                 self.dismiss(window);
+            }
+            Change::Routine(token) => {
+                let session = self.session.clone();
+                std::thread::spawn(move || match session {
+                    Some(session) => run_routine(&session, &token),
+                    None => tracing::warn!("cannot run {token}: there is no session bus"),
+                });
             }
             Change::Player(bus_name) => {
                 self.players.promote(&bus_name);
@@ -1299,6 +1470,7 @@ impl App for QuickSettings {
             self.artworks.fd(),
             self.light_updates.fd(),
             self.cannot_sleep.fd(),
+            self.routine_updates.fd(),
         ]
     }
 
@@ -1307,7 +1479,9 @@ impl App for QuickSettings {
             self.can_sleep &= self.cannot_sleep.drain().is_empty();
             return;
         }
-        if index == 3 {
+        if index == 5 {
+            self.routines = self.routine_updates.drain().pop().unwrap_or_default();
+        } else if index == 3 {
             let Some(lights) = self.light_updates.drain().pop() else {
                 return;
             };
@@ -1400,6 +1574,11 @@ impl QuickSettings {
         });
         let artworks = Inbox::new()?;
         let artwork_requests = load_artworks(artworks.outbox());
+        let routine_updates = Inbox::new()?;
+        if let Some(connection) = session {
+            let (watching, outbox) = (connection.clone(), routine_updates.outbox());
+            std::thread::spawn(move || watch_routines(&watching, &outbox));
+        }
         let work = follow_connected(session, system, answers.outbox());
         let player_commands = session.map(|connection| {
             let (commands, received) = mpsc::channel();
@@ -1441,6 +1620,8 @@ impl QuickSettings {
             artwork: None,
             artwork_requests,
             artworks,
+            routine_updates,
+            routines: Vec::new(),
             meter: None,
             input_level: Rc::default(),
             connected: Connected::default(),

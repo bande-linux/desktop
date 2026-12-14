@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.bande.Routines
+Exec=/usr/bin/bande-routines
+SystemdService=bande-routines.service

@@ -1,0 +1,2 @@
+# The version carries the git date, count and short hash, so these file names cannot shrink further.
+package-has-long-file-name

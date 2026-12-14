@@ -212,7 +212,10 @@ fn fires(formats: &DateFormats, given: &str) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let refused = || tr!("Enter it as 2027-01-01 09:00");
-    let (date_text, time_text) = text.split_once(' ').ok_or_else(refused)?;
+    let mut halves = text.split_whitespace();
+    let (Some(date_text), Some(time_text)) = (halves.next(), halves.next()) else {
+        return Err(refused());
+    };
     let time = formats.parse_time(time_text).ok_or_else(refused)?;
     let date = formats
         .parse_date(date_text)
@@ -915,7 +918,11 @@ impl SettingsView {
             0.0,
             vec![
                 boxed(Button::new(&tr!("Cancel"), move || cancel(())).cancel()),
-                boxed(Button::new(&tr!("Add"), move || add(())).primary()),
+                {
+                    let mut make = Button::new(&tr!("Add"), move || add(())).primary();
+                    make.set_enabled(!offered.is_empty());
+                    boxed(make)
+                },
             ],
         );
         rows.push(boxed(Row::new(

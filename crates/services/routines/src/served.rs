@@ -348,11 +348,10 @@ impl Perform<Routines> for Update {
             .as_ref()
             .map(|at| at.timestamp().as_second())
             .or(before.at);
-        let zone = self
-            .at
-            .as_ref()
-            .and_then(|at| at.time_zone().iana_name().map(str::to_owned))
-            .or(before.zone.clone());
+        let zone = match self.at.as_ref() {
+            Some(at) => at.time_zone().iana_name().map(str::to_owned),
+            None => before.zone.clone(),
+        };
         let given = self.at.is_some() || self.every.is_some();
         let every = match self.every {
             Some(every) if every.0.trim().is_empty() => None,

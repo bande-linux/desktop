@@ -622,6 +622,7 @@ impl Client {
                     let Ok((event, references)) =
                         message.body().deserialize::<(String, Vec<String>)>()
                     else {
+                        tracing::warn!("cannot read a raised event: {message:?}");
                         continue;
                     };
                     if event != wanted {

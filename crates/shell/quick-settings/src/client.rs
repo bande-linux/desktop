@@ -615,7 +615,21 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
         if !tell(read()) {
             return;
         }
-        while heard.next().is_some() && tell(read()) {}
+        while heard.next().is_some() {
+            let outcome = read();
+            let mut missed = outcome.is_err();
+            if !tell(outcome) {
+                return;
+            }
+            while missed {
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                let outcome = read();
+                missed = outcome.is_err();
+                if !tell(outcome) {
+                    return;
+                }
+            }
+        }
         std::thread::sleep(std::time::Duration::from_secs(20));
     }
 }

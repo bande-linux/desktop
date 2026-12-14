@@ -24,7 +24,10 @@ pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<
     let stored = kept
         .one(token)
         .filter(|stored| !stored.trashed && stored.enabled)
-        .ok_or_else(|| Refusal::not_found(tr!("There is no routine by that name")))?;
+        .ok_or_else(|| match kept.one(token) {
+            Some(_) => Refusal::failed(tr!("It is turned off")),
+            None => Refusal::not_found(tr!("There is no routine by that name")),
+        })?;
     if !kept.takes(&stored.token) {
         return Err(Refusal::failed(tr!("It is already running")));
     }

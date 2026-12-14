@@ -108,6 +108,18 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
             let mut session = None;
             let mut bound: Option<Vec<(String, String)>> = None;
             loop {
+                // Nothing keyed asks for no session: what the portal was given is given back,
+                // and the next chord makes a fresh one.
+                let wanted = chorded(&kept);
+                if wanted.is_empty() {
+                    if let Some(old) = session.take() {
+                        *current(&heard) = None;
+                        bound = None;
+                        close(&connection, Some(&old));
+                    }
+                    woke(&waking);
+                    continue;
+                }
                 if session.is_none() {
                     match make_session(&connection, &portal_answers) {
                         Ok(made) => {
@@ -124,7 +136,6 @@ pub fn follow(connection: &Connection, kept: &Arc<Kept>, told: Receiver<()>) {
                 let Some(held) = session.as_ref() else {
                     continue;
                 };
-                let wanted = chorded(&kept);
                 if bound.as_ref().is_some_and(|bound| *bound == wanted) {
                     if let Waking::Portal = woke(&waking) {
                         *current(&heard) = None;
@@ -470,7 +481,7 @@ fn answer(connection: &Connection, kept: &Arc<Kept>, run: &(OwnedObjectPath, Str
     let (_, id) = run;
     match fire::starts(kept, connection, id) {
         Ok(()) => {}
-        Err(refused) => match kept.one(&id) {
+        Err(refused) => match kept.one(id) {
             Some(stored) => fire::told(connection, &stored, refused.message),
             None => tracing::warn!("cannot run {id} by its key: {refused}"),
         },

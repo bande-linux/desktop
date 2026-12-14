@@ -7,6 +7,6 @@ mod tz;
 mod value;
 
 pub use alarm::{Alarm, Trigger};
-pub use rule::{DaySpec, Frequency, MAX_PERIODS, Rule};
+pub use rule::{DaySpec, Frequency, Rule};
 pub use tz::{Zones, vtimezone};
 pub use value::{Duration, InstanceKey, Moment, moments};

@@ -83,10 +83,10 @@ pub struct RoutinesState {
     pub offered: Vec<Step>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RoutinesCommand {
     Refresh,
-    Create(NewRoutine),
+    Create(NewRoutine, Step),
     SetEnabled {
         token: String,
         enabled: bool,
@@ -285,7 +285,7 @@ fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> 
         match assign(&mut shortcuts, APP, token, key) {
             true => Ok(write_global_shortcuts(&shortcuts)),
             false => Err(std::io::Error::other(tr!(
-                "Another shortcut already holds those keys"
+                "Another shortcut already holds those keys, or the chord cannot be given"
             ))),
         }
     })
@@ -299,10 +299,7 @@ fn carry_out(
 ) -> Result<(), String> {
     match command {
         RoutinesCommand::Refresh => Ok(()),
-        RoutinesCommand::Create(form) => {
-            let Some(step) = form.step(&offered(manifests)) else {
-                return Err(tr!("Nothing can do that yet"));
-            };
+        RoutinesCommand::Create(form, step) => {
             let mut values = json!({
                 "name": form.name.trim(),
                 "missed": false,
@@ -369,14 +366,19 @@ fn carry_out(
     }
 }
 
-/// The moment `name` of `record`, given as seconds since the epoch, as the stamp the pane parses.
+/// The moment `name` of `record`, as the property carries it — a time in its zone — as the
+/// stamp the pane parses.
 fn moment(record: &Dict, name: &str) -> Option<String> {
-    let Value::I64(seconds) = record.get(name).map(|value| &**value)? else {
+    let text = text(record, name);
+    if text.is_empty() {
         return None;
-    };
-    jiff::Timestamp::from_second(*seconds)
-        .ok()
-        .map(|at| at.to_string())
+    }
+    let parsed = text
+        .parse::<jiff::Zoned>()
+        .map(|at| at.timestamp())
+        .or_else(|_| text.parse::<jiff::Timestamp>())
+        .ok()?;
+    Some(parsed.to_string())
 }
 
 /// The text `name` of `record`, taken only when it is there and not empty.
@@ -684,11 +686,19 @@ impl SettingsView {
         let Some(form) = self.new_routine.clone() else {
             return;
         };
+        let Some(step) = self
+            .routines
+            .as_ref()
+            .and_then(|state| form.step(&state.offered))
+        else {
+            tracing::warn!("the step the form offered went away");
+            return;
+        };
         self.clear_failure();
         self.routine_wanted = Some(form.name.trim().to_owned());
         self.commands
             .push(crate::follow::Command::Routines(RoutinesCommand::Create(
-                form,
+                form, step,
             )));
     }
 
@@ -1049,13 +1059,10 @@ impl SettingsView {
         let mut rows = Vec::new();
         let (token2, name) = (routine.token.clone(), routine.name.clone());
         let (routine_token_only, name_for_off) = (routine.token.clone(), routine.name.clone());
-        let taken: Vec<Trigger> = self
-            .routines
-            .as_ref()?
-            .routines
-            .iter()
-            .filter(|other| other.key.is_some() && other.token != routine.token)
-            .filter_map(|other| other.key)
+        let taken: Vec<Trigger> = bound()
+            .into_iter()
+            .filter(|shortcut| !(shortcut.app_id == APP && shortcut.id == routine.token))
+            .filter_map(|shortcut| shortcut.trigger)
             .collect();
         let keys = routine.key.map(Trigger::keys);
         let mut keyed = intent(&self.intents, move |key: Trigger| Intent::KeyOfRoutine {
@@ -1067,7 +1074,8 @@ impl SettingsView {
             ShortcutField::new(
                 &tr!("Key"),
                 keys.as_deref(),
-                move |chord| match Trigger::parse(chord).filter(|trigger| !taken.contains(trigger))
+                move |chord| match Trigger::parse(chord)
+                    .filter(|trigger| trigger.assignable() && !taken.contains(trigger))
                 {
                     Some(trigger) => {
                         keyed(trigger);

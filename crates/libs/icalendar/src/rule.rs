@@ -79,7 +79,7 @@ const WEEKDAYS: [(&str, Weekday); 7] = [
 ];
 
 /// The periods one expansion walks at most, from wherever it begins.
-pub const MAX_PERIODS: usize = 50_000;
+const MAX_PERIODS: usize = 50_000;
 const MAX_CANDIDATES: usize = 10_000;
 
 pub fn weekday_code(weekday: Weekday) -> &'static str {

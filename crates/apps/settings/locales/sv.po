@@ -1885,11 +1885,8 @@ msgstr "Skriv den som 2027-01-01 09:00"
 msgid "The key cannot be kept"
 msgstr "Nyckeln kan inte sparas"
 
-msgid "Another shortcut already holds those keys"
-msgstr "En annan genväg har redan de här tangenterna"
-
-msgid "Nothing can do that yet"
-msgstr "Inget kan göra det än"
+msgid "Another shortcut already holds those keys, or the chord cannot be given"
+msgstr "En annan genväg har redan de tangenterna, eller så kan ackordet inte ges"
 
 msgid "Routines"
 msgstr "Rutiner"

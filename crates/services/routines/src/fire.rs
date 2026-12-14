@@ -100,6 +100,14 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
     }
 }
 
+/// What a fire passes its steps: whether the person is there, what they chose to run without
+/// them, and where the waiting steps are set aside.
+struct Fire<'a> {
+    unattended: bool,
+    chosen: &'a [usize],
+    waiting: Vec<String>,
+}
+
 /// The steps of `stored`, in order; a fire without the person only runs what the person chose,
 /// and the steps that wait are named together at the end so the rest still run.
 pub fn run(
@@ -108,20 +116,15 @@ pub fn run(
     manifests: &Manifests,
     unattended: bool,
 ) -> Result<(), Refusal> {
-    let chosen = stored.unattended_steps();
-    let mut waiting: Vec<String> = Vec::new();
+    let mut fire = Fire {
+        unattended,
+        chosen: &stored.unattended_steps(),
+        waiting: Vec::new(),
+    };
     for (at, step) in stored.steps.iter().enumerate() {
-        one(
-            stored,
-            client,
-            manifests,
-            at,
-            step,
-            &chosen,
-            unattended,
-            &mut waiting,
-        )?;
+        one(stored, client, manifests, at, step, &mut fire)?;
     }
+    let waiting = fire.waiting;
     if waiting.is_empty() {
         return Ok(());
     }
@@ -133,18 +136,16 @@ pub fn run(
 }
 
 /// One step of `stored`. Without the person there, what would send, disturb or act
-/// critically never runs on its own — it is set aside in `waiting` and the ones after it go
-/// on; what an agent made cannot send or disturb at all in that moment, whatever it was
-/// allowed to choose, while the person's own runs what they chose.
+/// critically never runs on its own — it is set aside in `fire` and the ones after it go on;
+/// what an agent made cannot send or disturb at all in that moment, whatever it was allowed
+/// to choose, while the person's own runs what they chose.
 fn one(
     stored: &Stored,
     client: &Client,
     manifests: &Manifests,
     at: usize,
     step: &str,
-    chosen: &[usize],
-    unattended: bool,
-    waiting: &mut Vec<String>,
+    fire: &mut Fire<'_>,
 ) -> Result<(), Refusal> {
     let (manifest, definition) = manifests
         .intent(step)
@@ -157,17 +158,17 @@ fn one(
     };
     let arguments = definition.arguments_from_json(step, object)?;
     let planned = client.prepare(&manifest.bus, step, &arguments)?;
-    if unattended {
+    if fire.unattended {
         let theirs = stored.agent.is_some();
         let gated = planned.effects.contains(&Effect::Critical)
             || planned
                 .effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Send | Effect::Disrupt))
-                && (theirs || !chosen.contains(&(at + 1)));
+                && (theirs || !fire.chosen.contains(&(at + 1)));
         if gated {
             let step = manifest.label(&definition.title);
-            waiting.push(format!("“{step}”"));
+            fire.waiting.push(format!("“{step}”"));
             return Ok(());
         }
     }

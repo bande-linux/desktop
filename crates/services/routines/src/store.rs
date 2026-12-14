@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use bande_icalendar::{Frequency, MAX_PERIODS, Moment, Rule, Zones};
-use bande_intents::{Refusal, Timers};
+use bande_intents::{Due, Refusal, Timers};
 use bande_l10n::tr;
 
 /// What a caller was allowed, kept with a routine an agent made; a person's own routine has none.
@@ -99,7 +99,7 @@ impl Stored {
             &Moment::in_zone(started),
             &zone,
             jiff::civil::DateTime::MAX,
-            skipped(&rule, at, now),
+            skipped(&rule, at, now, &zone),
             |moment| {
                 let when = moment.timestamp(&zone);
                 if when > now {
@@ -156,7 +156,8 @@ impl Kept {
         });
         let timers = Timers::open(folder, {
             let kept = Arc::clone(&kept);
-            move |due| fires(&kept, &due.key, due.when)
+            let fires = fires;
+            Arc::new(move |due: Due| fires(&kept, &due.key, due.when))
         })
         .map_err(|error| Refusal::failed(error.to_string()))?;
         kept.timers
@@ -184,10 +185,13 @@ impl Kept {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A copy of every routine, the trashed ones last.
+    /// A copy of every routine, the trashed ones last, each under its name, so their order holds
+    /// however often they change.
     pub fn all(&self) -> Vec<Stored> {
         let mut all = self.locked().clone();
-        all.sort_by_key(|stored| stored.trashed);
+        all.sort_by(|before, after| {
+            (before.trashed, before.name.as_str()).cmp(&(after.trashed, after.name.as_str()))
+        });
         all
     }
 
@@ -279,7 +283,9 @@ impl Kept {
     /// Writes the whole list and tells the change.
     fn save(&self) -> Result<(), Refusal> {
         let mut all = self.locked().clone();
-        all.sort_by_key(|stored| (stored.trashed, stored.token.clone()));
+        all.sort_by(|before, after| {
+            (before.trashed, before.name.as_str()).cmp(&(after.trashed, after.name.as_str()))
+        });
         let text = serde_json::to_string_pretty(&all)
             .map_err(|error| Refusal::failed(error.to_string()))?;
         bande_xdg::replace_private_file(&self.path, text)
@@ -290,24 +296,28 @@ impl Kept {
 }
 
 /// The rule's periods to step over before `now`, from a first fire `at`, so a rule kept from
-/// long back does not walk a moment for each one it shot. Periods are guessed at their
-/// shortest, and stepped two shy, so the first moment to come is never leapt over; a rule
-/// that counts its occurrences counts from its first fire, and walks from there.
-fn skipped(rule: &Rule, at: Timestamp, now: Timestamp) -> u32 {
+/// long back does not walk a moment for each one it passed. Months and years are counted on the
+/// calendar, the shorter ones on their fixed lengths; the walk still begins two periods shy,
+/// so no clock change leaps over the time to come. A rule that counts its occurrences counts
+/// from its first fire, and walks from there.
+fn skipped(rule: &Rule, at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone) -> u32 {
     if rule.count.is_some() {
         return 0;
     }
-    let each = match rule.frequency {
-        Frequency::Secondly => 1,
-        Frequency::Minutely => 60,
-        Frequency::Hourly => 3600,
-        Frequency::Daily => 86_400,
-        Frequency::Weekly => 7 * 86_400,
-        Frequency::Monthly => 28 * 86_400,
-        Frequency::Yearly => 365 * 86_400,
-    } * i64::from(rule.interval.max(1));
-    let past = (now.as_second() - at.as_second()).max(0) / each.max(1);
-    (past.saturating_sub(2)).min(MAX_PERIODS.saturating_sub(2) as i64) as u32
+    let started = at.to_zoned(zone.clone());
+    let ended = now.to_zoned(zone.clone());
+    let month = (i64::from(ended.year() - started.year()) * 12) + i64::from(ended.month())
+        - i64::from(started.month());
+    let past = match rule.frequency {
+        Frequency::Secondly => now.as_second() - at.as_second(),
+        Frequency::Minutely => (now.as_second() - at.as_second()) / 60,
+        Frequency::Hourly => (now.as_second() - at.as_second()) / 3600,
+        Frequency::Daily => (now.as_second() - at.as_second()) / 86_400,
+        Frequency::Weekly => (now.as_second() - at.as_second()) / (7 * 86_400),
+        Frequency::Monthly => month,
+        Frequency::Yearly => i64::from(ended.year() - started.year()),
+    } / i64::from(rule.interval.max(1));
+    (past.max(0).saturating_sub(2).min((MAX_PERIODS - 2) as i64)) as u32
 }
 
 fn read(path: &Path) -> Result<Vec<Stored>, Refusal> {

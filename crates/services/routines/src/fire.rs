@@ -18,7 +18,6 @@ const MISSED: i64 = 600;
 const AGENTS: &str = "org.bande.Agents";
 const AGENTS_PATH: &str = "/org/bande/Agents";
 
-/// A key or a tile started it: the person is there, so its steps run with their allowance.
 /// A key or a tile started it: the person is there, so its steps run with their allowance — one
 /// run at a time.
 pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<(), Refusal> {
@@ -100,9 +99,10 @@ pub fn arrives(kept: &Arc<Kept>, connection: &Connection, token: &str, when: Tim
         return;
     }
     if let Err(error) = kept.fired(token, Timestamp::now().as_second()) {
-        tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
-        kept.ends(token);
-        return;
+        tracing::warn!("cannot say this run happened: {error}");
+        if let Err(error) = kept.armed(token) {
+            tracing::warn!("cannot arm the next run of “{}”: {error}", stored.name);
+        }
     }
     let run = run(
         &stored,

@@ -28,9 +28,12 @@ struct Kept {
 fn work_arrives_at_its_time_and_is_kept_when_the_program_ends() {
     let folder = tempfile::tempdir().unwrap();
     let (telling, hearing) = std::sync::mpsc::channel();
-    let timers = Timers::open(folder.path(), move |due| {
-        telling.send(due).expect("the test is listening");
-    })
+    let timers = Timers::open(
+        folder.path(),
+        std::sync::Arc::new(move |due| {
+            telling.send(due).expect("the test is listening");
+        }),
+    )
     .unwrap();
     let now = Timestamp::now().as_second();
     timers

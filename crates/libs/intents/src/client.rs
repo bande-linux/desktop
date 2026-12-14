@@ -382,7 +382,6 @@ impl Client {
         Ok(Self::prepared(bus, plan, description))
     }
 
-    /// Prepares what takes back the change of `receipt`.
     /// Performs `id` from its owner, with the values in `json`, typed by its definition, the
     /// same way the owner decodes them.
     pub fn perform_json(

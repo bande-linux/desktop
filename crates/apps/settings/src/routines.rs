@@ -258,23 +258,6 @@ fn bound() -> Vec<GlobalShortcut> {
     }
 }
 
-/// Takes the routine's chord out of the store the Keyboard pane shows, for one that is gone.
-fn forget_key(token: &str) -> Result<(), String> {
-    let Some(file) = bande_xdg::global_shortcuts_file() else {
-        return Ok(());
-    };
-    bande_xdg::change_file(&file, |text| {
-        let mut shortcuts = read_global_shortcuts(text);
-        let before = shortcuts.len();
-        shortcuts.retain(|shortcut| !(shortcut.app_id == APP && shortcut.id == token));
-        match shortcuts.len() == before {
-            true => Ok(String::new()),
-            false => Ok(write_global_shortcuts(&shortcuts)),
-        }
-    })
-    .map_err(|error| format!("{}: {error}", tr!("The key cannot be kept")))
-}
-
 /// Writes the chord that runs the routine, in the store the Keyboard pane shows.
 fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> {
     let Some(file) = bande_xdg::global_shortcuts_file() else {
@@ -370,15 +353,12 @@ fn carry_out(
             "routines.start",
             &json!({ "routine": reference(token) }),
         ),
-        RoutinesCommand::Trash(token) => {
-            perform(
-                client,
-                manifests,
-                "routines.trash",
-                &json!({ "routine": reference(token) }),
-            )?;
-            forget_key(token)
-        }
+        RoutinesCommand::Trash(token) => perform(
+            client,
+            manifests,
+            "routines.trash",
+            &json!({ "routine": reference(token) }),
+        ),
         RoutinesCommand::SetKey { token, name, key } => set_key(token, name, *key),
     }
 }
@@ -457,9 +437,8 @@ fn installed(connection: &Connection) -> bool {
         .is_ok_and(|names| names.iter().any(|name| name.as_str() == BUS))
 }
 
-/// Hears the routines the service says changed, so the pane reads them again.
-/// Whether the changes are being followed: when the routines service is not up yet, `Refresh`
-/// comes again in a moment until it is.
+/// Follows the routines the service says changed, so the pane reads them again; whether this
+/// holds says the service was not up yet, in which case `Refresh` comes again in a moment.
 fn follow_changes(client: &Client, refresh: Sender<RoutinesCommand>) -> bool {
     match client.subscribe(BUS, "routines.changed") {
         Ok(heard) => {

@@ -98,10 +98,10 @@ impl Timers {
     }
 
     /// Keeps what is due in `folder`, reading what an earlier run kept, and calls `arrive` for
-    /// each entry at its time, one after another; `arrive` may add work again.
+    /// each entry in its own thread at its time; `arrive` may add work again.
     pub fn open(
         folder: impl Into<PathBuf>,
-        arrive: impl FnMut(Due) + Send + 'static,
+        arrive: Arc<dyn Fn(Due) + Send + Sync>,
     ) -> Result<Self, io::Error> {
         let kept = Arc::new(Mutex::new(KeptFile::read(folder.into().join(FILE))));
         let (read, kick) = pipe()?;
@@ -110,7 +110,7 @@ impl Timers {
         let waiting = Arc::clone(&kept);
         thread::Builder::new()
             .name("timers".to_owned())
-            .spawn(move || wait(waiting, read.into(), arrive))?;
+            .spawn(move || wait(waiting, read.into(), Arc::clone(&arrive)))?;
         Ok(Self {
             kept,
             kick: Mutex::new(kick),
@@ -181,9 +181,10 @@ impl Timers {
     }
 }
 
-/// The waiting thread: takes what is due, wakes `arrive` for each of it, and sleeps until the next
-/// time or a change, however long the machine slept in between.
-fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, mut arrive: impl FnMut(Due)) {
+/// The waiting thread: takes what is due, wakes `arrive` for each of it in its own thread — so
+/// one long run does not hold back the others behind it — and sleeps until the next time or a
+/// change, however long the machine slept in between.
+fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, arrive: Arc<dyn Fn(Due) + Send + Sync>) {
     let alarm = match timerfd_create(
         TimerfdClockId::Realtime,
         TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
@@ -193,7 +194,10 @@ fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, mut arrive: impl FnMut(Due)
     };
     loop {
         for due in take_due(&kept, &alarm) {
-            arrive(due);
+            let arrive = Arc::clone(&arrive);
+            if let Err(error) = thread::Builder::new().spawn(move || arrive(due)) {
+                tracing::error!("cannot arrive what is due: {error}");
+            }
         }
         let mut watched = [
             PollFd::new(&alarm, PollFlags::IN),

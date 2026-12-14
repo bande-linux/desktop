@@ -409,6 +409,7 @@ impl Perform<Routines> for Update {
         );
         job.keep(undo.clone())?;
         owner.kept.keep(stored.clone())?;
+        crate::keys::describe_shortcut(&stored.token, &stored.name);
         job.raise("routines.changed", vec![stored.reference()]);
         Ok(Done::undone_by(formed(&stored), undo))
     }
@@ -508,6 +509,7 @@ fn kept_limits(limits: &Limits) -> Result<Option<KeptLimits>, Refusal> {
         let domains = HashMap::<String, Dict>::try_from(domains)
             .map_err(|_| Refusal::failed(tr!("The permissions cannot be kept with the routine")))?;
         for (domain, grant) in domains {
+            let kept_domain = domain.clone();
             let entry = kept
                 .domains
                 .get_or_insert_with(Default::default)
@@ -515,10 +517,16 @@ fn kept_limits(limits: &Limits) -> Result<Option<KeptLimits>, Refusal> {
                 .or_default();
             let mut grant = grant;
             if let Some(effects) = grant.remove("effects") {
-                entry.effects = Vec::<String>::try_from(effects).unwrap_or_default();
+                entry.effects = Vec::<String>::try_from(effects).unwrap_or_else(|error| {
+                    tracing::warn!("{kept_domain} keeps no effects: {error}");
+                    Vec::new()
+                });
             }
             if let Some(within) = grant.remove("within") {
-                entry.within = Some(Vec::<String>::try_from(within).unwrap_or_default());
+                entry.within = Some(Vec::<String>::try_from(within).unwrap_or_else(|error| {
+                    tracing::warn!("{kept_domain} keeps no within: {error}");
+                    Vec::new()
+                }));
             }
         }
     }

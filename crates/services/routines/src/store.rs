@@ -248,15 +248,20 @@ impl Kept {
 
     /// Adds or moves the routine `stored` names: saved whole, with the fire of what it is now.
     pub fn keep(self: &Arc<Self>, stored: Stored) -> Result<(), Refusal> {
-        let earlier = {
+        let token = stored.token.clone();
+        let (earlier, kept) = {
             let mut all = self.locked();
             let held = all.iter().find(|kept| kept.token == stored.token).cloned();
+            let mut stored = stored.clone();
+            if let Some(held) = &held {
+                stored.last = held.last;
+            }
             all.retain(|kept| kept.token != stored.token);
             all.push(stored.clone());
-            held
+            (held, stored.clone())
         };
-        self.saved(stored.clone(), earlier)?;
-        self.arm(&stored)
+        self.saved(kept, earlier)?;
+        self.arm(&token)
     }
 
     /// Writes the list and, when the disk will not have it, leaves the list as it was — unless
@@ -282,8 +287,16 @@ impl Kept {
 
     /// Arms the routine's next run: what was changed stays changed even when the timers cannot
     /// take it, and it fires when the timers can again.
-    fn arm(&self, stored: &Stored) -> Result<(), Refusal> {
+    /// Arms the run the list now holds for `token`, read again for this, so a change that landed
+    /// while an older one armed from its own snapshot is never unwritten by it.
+    fn arm(&self, token: &str) -> Result<(), Refusal> {
         let timers = self.timers()?;
+        let stored = self
+            .locked()
+            .iter()
+            .find(|kept| kept.token == token)
+            .cloned()
+            .ok_or_else(|| Refusal::not_found(tr!("There is no routine by that name")))?;
         let arm = match stored.arrives()? {
             Some(when) => timers.add(when, &stored.token),
             None => timers.forget(&stored.token),
@@ -326,8 +339,8 @@ impl Kept {
             *stored = change(stored);
             (earlier, stored.clone())
         };
-        self.saved(touched.clone(), Some(earlier))?;
-        self.arm(&touched)
+        self.saved(touched, Some(earlier))?;
+        self.arm(token)
     }
 
     /// Writes the whole list and tells the change.

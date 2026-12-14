@@ -1447,10 +1447,8 @@ impl Shared {
             .name("intent".to_owned())
             .spawn(move || {
                 let outcome = shared.run(&plan, held, &job, &record, &worker);
-                if !job.was_stopped() {
-                    for (event, references) in job.raised() {
-                        shared.raise(&event, &references);
-                    }
+                for (event, references) in job.raised() {
+                    shared.raise(&event, &references);
                 }
                 worker.end(outcome, job.was_stopped());
                 let abandoned = !shared.state().watched.contains(worker.sender());

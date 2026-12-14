@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use std::time::Instant;
 
-use bande_keyboard::read_global_shortcuts;
+use bande_keyboard::{read_global_shortcuts, write_global_shortcuts};
 use bande_watch::{Changes, FolderWatch};
 use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator};
@@ -359,6 +359,33 @@ fn make_session(
 }
 
 /// The keyed routines: those that hold a chord, with their names.
+/// Says the routine's current name in the shared chord store, so the Keyboard pane shows it
+/// under the name it goes by; a name that lands without a chord row, or one the disk will not
+/// have, is only said.
+pub(crate) fn describe_shortcut(token: &str, name: &str) {
+    let Some(file) = bande_xdg::global_shortcuts_file() else {
+        tracing::warn!("cannot say “{name}” as the name of its chord: there is no store");
+        return;
+    };
+    let said = bande_xdg::change_file(&file, |text| {
+        let mut shortcuts = read_global_shortcuts(text);
+        let Some(shortcut) = shortcuts
+            .iter_mut()
+            .find(|shortcut| shortcut.app_id == APP && shortcut.id == token)
+        else {
+            return Ok(text.to_owned());
+        };
+        if shortcut.description == name {
+            return Ok(text.to_owned());
+        }
+        shortcut.description = name.to_owned();
+        Ok(write_global_shortcuts(&shortcuts))
+    });
+    if let Err(error) = said {
+        tracing::warn!("cannot say the chord’s new name: {error}");
+    }
+}
+
 fn chorded(kept: &Arc<Kept>) -> Vec<(String, String)> {
     let Some(text) = (match bande_xdg::global_shortcuts_file() {
         Some(file) => match std::fs::read_to_string(&file) {

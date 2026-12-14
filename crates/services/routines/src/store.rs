@@ -1,0 +1,241 @@
+//! The routines as they are kept: one whole file, and the timers that tell them when to arrive.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use bande_icalendar::{Moment, Rule, Zones};
+use bande_intents::{Refusal, Timers};
+use bande_l10n::tr;
+
+/// What a caller was allowed, kept with a routine an agent made; a person's own routine has none.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct KeptLimits {
+    pub agent: Option<String>,
+    pub domains: Option<BTreeMap<String, KeptGrant>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct KeptGrant {
+    pub effects: Vec<String>,
+    pub within: Option<Vec<String>>,
+}
+
+/// One routine as it is kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stored {
+    /// The token its reference names it by.
+    pub token: String,
+    pub name: String,
+    pub enabled: bool,
+    pub trashed: bool,
+    /// Seconds since 1970 of its first fire, in the zone `zone`.
+    pub at: Option<i64>,
+    /// Where `at` is, such as "Europe/Stockholm".
+    pub zone: Option<String>,
+    /// An RFC 5545 rule for how it repeats after its first fire.
+    pub every: Option<String>,
+    /// Whether one missed run runs once, or is not run at all.
+    pub missed: bool,
+    pub tile: bool,
+    /// The intents it runs, in order.
+    pub steps: Vec<String>,
+    /// One JSON object per step, holding its arguments.
+    pub arguments: Vec<serde_json::Value>,
+    /// Numbers, spelled "1", "2"…, of the steps that may run without the person there.
+    pub unattended: Vec<String>,
+    /// Seconds since 1970 of its last fire.
+    pub last: Option<i64>,
+    /// What an agent's routine keeps of what that agent was allowed.
+    pub limits: Option<KeptLimits>,
+    /// The agent that made it, so it stays off while that agent is stopped.
+    pub agent: Option<String>,
+}
+
+impl Stored {
+    /// Its reference.
+    pub fn reference(&self) -> String {
+        format!("routines.routine:{}", self.token)
+    }
+
+    /// The steps that may run without the person there, by number from one.
+    pub fn unattended_steps(&self) -> Vec<usize> {
+        self.unattended
+            .iter()
+            .filter_map(|number| number.parse::<usize>().ok())
+            .filter(|at| *at >= 1 && *at <= self.steps.len())
+            .collect()
+    }
+
+    /// When it next arrives while it is on: the first fire still to come, or the next of its rule.
+    pub fn arrives(&self) -> Result<Option<Timestamp>, Refusal> {
+        if !self.enabled || self.trashed {
+            return Ok(None);
+        }
+        let Some(at) = self.at else {
+            return Ok(None);
+        };
+        let at = Timestamp::from_second(at).map_err(|error| Refusal::failed(error.to_string()))?;
+        let now = Timestamp::now();
+        Ok(match &self.every {
+            Some(every) if at <= now => self.repeat(at, every),
+            Some(_) => Some(at),
+            None => (at > now).then_some(at),
+        })
+    }
+
+    /// The next time of `every` after now, counting from its first fire `at`.
+    fn repeat(&self, at: Timestamp, every: &str) -> Option<Timestamp> {
+        let zone = self.zone();
+        let started = at.to_zoned(zone.clone());
+        let rule = Rule::parse(every, &Zones::default())?;
+        let mut next = None;
+        let now = Timestamp::now();
+        rule.expand(
+            &Moment::in_zone(started),
+            &zone,
+            jiff::civil::DateTime::MAX,
+            |moment| {
+                let when = moment.timestamp(&zone);
+                if when > now {
+                    next = Some(when);
+                    return false;
+                }
+                true
+            },
+        );
+        next
+    }
+
+    /// The zone its first fire is in, or this computer's.
+    pub fn zone(&self) -> jiff::tz::TimeZone {
+        self.zone
+            .as_deref()
+            .and_then(|zone| jiff::tz::TimeZone::get(zone).ok())
+            .unwrap_or_else(bande_datetime::local_zone)
+    }
+
+    /// Seconds since 1970 of its last run, for telling what changed since it was last seen.
+    pub fn made(&self) -> i64 {
+        self.last.or(self.at).unwrap_or_default()
+    }
+}
+
+/// Where the routines stand: one file of all of them, changed by writing it whole.
+#[derive(Debug)]
+pub struct Kept {
+    path: PathBuf,
+    all: Mutex<Vec<Stored>>,
+    telling: Sender<()>,
+    timers: OnceLock<Timers>,
+}
+
+impl Kept {
+    /// Loads what was kept in `folder`, starts the timers that call `fires` when a routine's time
+    /// arrives, and plans every routine whose time is still to come. `telling` hears of every
+    /// change, so that what follows the routines hears of it.
+    pub fn open(
+        folder: &Path,
+        telling: Sender<()>,
+        fires: impl Fn(&Arc<Self>, &str, Timestamp) + Send + Sync + 'static,
+    ) -> Result<Arc<Self>, Refusal> {
+        let path = folder.join("routines.json");
+        let read = read(&path)?;
+        let kept = Arc::new(Self {
+            path,
+            all: Mutex::new(read),
+            telling,
+            timers: OnceLock::new(),
+        });
+        let timers = Timers::open(folder, {
+            let kept = Arc::clone(&kept);
+            move |due| fires(&kept, &due.key, due.when)
+        })
+        .map_err(|error| Refusal::failed(error.to_string()))?;
+        kept.timers
+            .set(timers)
+            .map_err(|_| Refusal::failed(tr!("The routines’ timers could not be started")))?;
+        let stored = kept.locked().clone();
+        for one in stored {
+            if let Some(when) = one.arrives()? {
+                kept.timers()
+                    .add(when, &one.token)
+                    .map_err(|error| Refusal::failed(error.to_string()))?;
+            }
+        }
+        Ok(kept)
+    }
+
+    /// The timers that tell the routines when to arrive.
+    pub fn timers(&self) -> &Timers {
+        match self.timers.get() {
+            Some(timers) => timers,
+            None => unreachable!("the timers are set before anything can change"),
+        }
+    }
+
+    fn locked(&self) -> MutexGuard<'_, Vec<Stored>> {
+        self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A copy of every routine, the trashed ones last.
+    pub fn all(&self) -> Vec<Stored> {
+        let mut all = self.locked().clone();
+        all.sort_by_key(|stored| stored.trashed);
+        all
+    }
+
+    /// The one named `token`, kept or trashed.
+    pub fn one(&self, token: &str) -> Option<Stored> {
+        self.locked()
+            .iter()
+            .find(|stored| stored.token == token)
+            .cloned()
+    }
+
+    /// Adds or moves the routine `stored` names: saved whole, with the fire of what it is now.
+    pub fn keep(self: &Arc<Self>, stored: Stored) -> Result<(), Refusal> {
+        {
+            let mut all = self.locked();
+            all.retain(|kept| kept.token != stored.token);
+            all.push(stored.clone());
+        }
+        self.save()?;
+        let told = |error: std::io::Error| Refusal::failed(error.to_string());
+        match stored.arrives()? {
+            Some(when) => self.timers().add(when, &stored.token).map_err(told)?,
+            None => self.timers().forget(&stored.token).map_err(told)?,
+        }
+        Ok(())
+    }
+
+    /// Writes the whole list and tells the change.
+    fn save(&self) -> Result<(), Refusal> {
+        let mut all = self.locked().clone();
+        all.sort_by_key(|stored| (stored.trashed, stored.token.clone()));
+        let text = serde_json::to_string_pretty(&all)
+            .map_err(|error| Refusal::failed(error.to_string()))?;
+        bande_xdg::replace_private_file(&self.path, text)
+            .map_err(|error| Refusal::failed(error.to_string()))?;
+        let _ = self.telling.send(());
+        Ok(())
+    }
+}
+
+fn read(path: &Path) -> Result<Vec<Stored>, Refusal> {
+    let unreadable = |error: std::io::Error| {
+        Refusal::failed(tr!("The routines cannot be read: {error}", error = error))
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(Vec::new()),
+        Ok(text) => serde_json::from_str(&text).map_err(|error| {
+            Refusal::failed(tr!("The routines cannot be read: {error}", error = error))
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(unreadable(error)),
+    }
+}

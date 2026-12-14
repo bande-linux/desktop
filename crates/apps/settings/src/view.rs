@@ -9,7 +9,7 @@ use accesskit::{Action, ActionData, ActionRequest, TreeId, TreeUpdate};
 use bande_audio::{Direction, Snapshot, meter_level};
 use bande_bus::Reading;
 use bande_config::{DisplaySettings, MAX_INPUT_SOURCES, Placement, Rotation};
-use bande_keyboard::Layouts;
+use bande_keyboard::{Layouts, Trigger};
 use bande_l10n::tr;
 use bande_settings_panes::{
     AUTOMATIC, Kind, Pane, PaneId, Permission, Setting, SettingId, Value, panes,
@@ -49,6 +49,7 @@ use crate::printers::{PrinterCommand, PrintersState, Support};
 use crate::privacy::focus_after_asking;
 use crate::privilege::Privilege;
 use crate::proxies::ProxySettings;
+use crate::routines::{NewRoutine, RoutinesCommand, RoutinesState};
 use crate::scan::{Leaving, ScanIntent, ScanState};
 use crate::services::{AudioCommand, BluetoothCommand, NetworkCommand};
 use crate::sharing::{SharingCommand, SharingState};
@@ -181,6 +182,27 @@ pub(crate) enum Intent {
     KeyboardAccess(String, bool),
     UndoActivity(String),
     OpenAgent(String),
+    OpenRoutine(String),
+    AskNewRoutine(bool),
+    AddRoutine,
+    KeyOfRoutine {
+        token: String,
+        name: String,
+        key: Option<Trigger>,
+    },
+    Routine(RoutinesCommand),
+    RoutineWhen(String),
+    RoutineRepeat(usize),
+    NewRoutineName(String),
+    NewRoutineAt(String),
+    NewRoutineEvery(usize),
+    NewRoutineStep(usize),
+    NewRoutineValue {
+        at: usize,
+        text: String,
+    },
+    NewRoutineTile(bool),
+    NewRoutineUnattended(bool),
     AskNewAgent(bool),
     NewAgentName(String),
     NewAgentCommand(String),
@@ -281,6 +303,7 @@ pub(crate) enum Detail {
     Account(String),
     Report(String),
     Agent(String),
+    Routine(String),
 }
 
 pub(crate) struct Trial {
@@ -382,6 +405,11 @@ pub struct SettingsView {
     pub(crate) permissions: Grants,
     pub(crate) activity: Option<Vec<bande_intents::Receipt>>,
     pub(crate) agents: AgentsState,
+    pub(crate) routines: Option<RoutinesState>,
+    pub(crate) new_routine: Option<NewRoutine>,
+    pub(crate) routine_wanted: Option<String>,
+    pub(crate) routine_when: String,
+    pub(crate) routine_repeat: usize,
     pub(crate) new_agent: Option<NewAgent>,
     pub(crate) agent_wanted: Option<String>,
     pub(crate) keyboard_access: Vec<crate::consent::KeyboardAccess>,
@@ -511,6 +539,11 @@ impl SettingsView {
             permissions: Vec::new(),
             activity: None,
             agents: AgentsState::default(),
+            routines: None,
+            new_routine: None,
+            routine_wanted: None,
+            routine_when: String::new(),
+            routine_repeat: 0,
             new_agent: None,
             agent_wanted: None,
             keyboard_access: Vec::new(),
@@ -768,6 +801,7 @@ impl SettingsView {
             Update::Backup(_) => (Some(PaneId::Backup), &[SettingId::BackupStatus]),
             Update::Activity(_) => (Some(PaneId::Activity), &[SettingId::Activity]),
             Update::Agents(_) => (Some(PaneId::Agents), &[SettingId::Agents]),
+            Update::Routines(_) => (Some(PaneId::Routines), &[SettingId::Routines]),
             Update::Software(_)
             | Update::SoftwareChecked(_)
             | Update::SoftwareHint(_)
@@ -1032,6 +1066,13 @@ impl SettingsView {
             }
             Update::KeyboardAccess(access) => self.keyboard_access = access,
             Update::Activity(receipts) => self.activity = Some(receipts),
+            Update::Routines(state) => {
+                let installed = self.routines.as_ref().is_some_and(|state| state.installed);
+                self.take_routines(state);
+                if installed != self.routines.as_ref().is_some_and(|state| state.installed) {
+                    self.availability_changed();
+                }
+            }
             Update::Agents(state) => {
                 let installed = self.agents.installed;
                 self.take_agents(state);
@@ -1164,6 +1205,10 @@ impl SettingsView {
             PaneId::Displays => !self.displays.is_empty(),
             PaneId::About => self.about.is_some(),
             PaneId::Agents => self.agents.installed,
+            PaneId::Routines => self
+                .routines
+                .as_ref()
+                .is_some_and(|routines| routines.installed),
             PaneId::Appearance
             | PaneId::Accessibility
             | PaneId::Bar
@@ -1612,6 +1657,17 @@ impl SettingsView {
                 self.new_agent_field(intent);
                 continue;
             }
+            if let Intent::NewRoutineName(_)
+            | Intent::NewRoutineAt(_)
+            | Intent::NewRoutineEvery(_)
+            | Intent::NewRoutineStep(_)
+            | Intent::NewRoutineValue { .. }
+            | Intent::NewRoutineTile(_)
+            | Intent::NewRoutineUnattended(_) = intent
+            {
+                self.new_routine_field(intent);
+                continue;
+            }
             if let Intent::OtherName(name) = intent {
                 if let Some(other) = &mut self.other {
                     other.name = name;
@@ -1657,6 +1713,7 @@ impl SettingsView {
                             Detail::Account(login) => format!("account:{login}"),
                             Detail::Report(id) => format!("report:{id}"),
                             Detail::Agent(name) => format!("agent:{name}"),
+                            Detail::Routine(token) => format!("routine:{token}"),
                         }));
                         self.picture_edit = None;
                         self.deleting_account = false;
@@ -1708,6 +1765,28 @@ impl SettingsView {
                 Intent::AskNewAgent(asking) => self.ask_new_agent(asking),
                 Intent::AddAgent => self.add_agent(),
                 Intent::Agent(command) => self.agent_command(command),
+                Intent::OpenRoutine(token) => self.open_routine(token),
+                Intent::AskNewRoutine(asking) => self.ask_new_routine(asking),
+                Intent::AddRoutine => self.add_routine(),
+                Intent::Routine(command) => self.routine_command(command),
+                Intent::KeyOfRoutine { token, name, key } => {
+                    self.clear_failure();
+                    self.commands
+                        .push(Command::Routines(RoutinesCommand::SetKey {
+                            token,
+                            name,
+                            key,
+                        }));
+                }
+                Intent::RoutineWhen(when) => self.routine_when = when,
+                Intent::RoutineRepeat(every) => self.routine_repeat = every,
+                Intent::NewRoutineName(_)
+                | Intent::NewRoutineAt(_)
+                | Intent::NewRoutineEvery(_)
+                | Intent::NewRoutineStep(_)
+                | Intent::NewRoutineValue { .. }
+                | Intent::NewRoutineTile(_)
+                | Intent::NewRoutineUnattended(_) => {}
                 Intent::NewAgentName(_) | Intent::NewAgentCommand(_) | Intent::NewAgentHost(_) => {}
                 Intent::NewAgentSandboxed(on) => {
                     self.new_agent_field(Intent::NewAgentSandboxed(on));
@@ -2243,6 +2322,10 @@ impl SettingsView {
                 if self.agents.installed {
                     self.commands.push(Command::Agents(AgentsCommand::Refresh));
                 }
+            }
+            PaneId::Routines => {
+                self.commands
+                    .push(Command::Routines(RoutinesCommand::Refresh));
             }
             PaneId::Agents => {
                 self.commands.push(Command::Agents(AgentsCommand::Refresh));

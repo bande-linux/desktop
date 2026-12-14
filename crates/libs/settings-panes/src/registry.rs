@@ -55,10 +55,11 @@ pub enum PaneId {
     Backup,
     Activity,
     Agents,
+    Routines,
 }
 
 impl PaneId {
-    const KEYWORDS: [(Self, &'static str); 34] = [
+    const KEYWORDS: [(Self, &'static str); 35] = [
         (Self::Wifi, "wifi"),
         (Self::Bluetooth, "bluetooth"),
         (Self::Network, "network"),
@@ -93,6 +94,7 @@ impl PaneId {
         (Self::Backup, "backup"),
         (Self::Activity, "activity"),
         (Self::Agents, "agents"),
+        (Self::Routines, "routines"),
     ];
 
     pub fn group(self) -> Option<Group> {
@@ -117,6 +119,7 @@ impl PaneId {
             | Self::PrivacySecurity
             | Self::Activity
             | Self::Agents
+            | Self::Routines
             | Self::Apps
             | Self::LanguageTime
             | Self::SoftwareUpdate
@@ -168,6 +171,7 @@ impl PaneId {
             Self::Diagnostics => "dialog-warning-symbolic",
             Self::Activity => "edit-undo-symbolic",
             Self::Agents => "system-run-symbolic",
+            Self::Routines => "alarm-symbolic",
         }
     }
 
@@ -207,6 +211,7 @@ impl PaneId {
             Self::Backup => tr!("Backup"),
             Self::Activity => tr!("Activity"),
             Self::Agents => tr!("Agents"),
+            Self::Routines => tr!("Routines"),
         }
     }
 
@@ -254,6 +259,7 @@ impl PaneId {
             Self::Backup => tr!("Hourly encrypted versions on an external disk"),
             Self::Activity => tr!("What was changed for you, and undoing it"),
             Self::Agents => tr!("Programs you let use your apps, and what each may do"),
+            Self::Routines => tr!("Your intents that run by themselves, at a time or by a key"),
         }
     }
 
@@ -331,6 +337,9 @@ impl PaneId {
             }
             Self::Activity => tr!("undo, history, changes, receipts, what happened, log"),
             Self::Agents => tr!("agent, assistant, permissions, stop"),
+            Self::Routines => tr!(
+                "automation, automatic, schedule, timer, at a time, key, shortcut, tile, run by itself"
+            ),
         }
     }
 
@@ -543,6 +552,7 @@ pub enum SettingId {
     SavedPasswords,
     Activity,
     Agents,
+    Routines,
 }
 
 impl SettingId {
@@ -727,6 +737,7 @@ impl SettingId {
             Self::SavedPasswords => "saved-passwords",
             Self::Activity => "activity",
             Self::Agents => "agents",
+            Self::Routines => "routines",
         }
     }
 
@@ -914,7 +925,8 @@ impl SettingId {
             | Self::ShowPreviews
             | Self::SavedPasswords
             | Self::Activity
-            | Self::Agents => Mark::Hidden,
+            | Self::Agents
+            | Self::Routines => Mark::Hidden,
         }
     }
 }
@@ -997,6 +1009,7 @@ pub enum List {
     Passwords,
     Activity,
     Agents,
+    Routines,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2358,6 +2371,7 @@ fn system_panes() -> Vec<Pane> {
         privacy_pane(),
         activity_pane(),
         agents_pane(),
+        routines_pane(),
         pane(
             PaneId::Apps,
             vec![
@@ -2561,6 +2575,21 @@ fn activity_pane() -> Pane {
                 tr!("Activity"),
                 tr!("undo, undo changes, history, take back"),
                 List::Activity,
+            )],
+        )],
+    )
+}
+
+fn routines_pane() -> Pane {
+    pane(
+        PaneId::Routines,
+        vec![section(
+            None,
+            vec![list(
+                SettingId::Routines,
+                tr!("Routines"),
+                tr!("routine, add routine, run a routine, key for a routine"),
+                List::Routines,
             )],
         )],
     )

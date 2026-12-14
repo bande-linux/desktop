@@ -18,6 +18,10 @@ pub struct Routine {
     pub steps: Option<List<Text<64>, 10>>,
     /// The numbers of the steps that may run without the person there.
     pub unattended: Option<List<Text<8>, 10>>,
+    /// When it first fires, in its zone.
+    pub at: Option<Zoned>,
+    /// How it repeats after the first fire, as an RFC 5545 rule.
+    pub every: Option<Text<255>>,
     /// Whether one missed run runs once, or is not run at all.
     pub missed: Option<bool>,
     /// Whether it is asked for as a Quick Settings tile.

@@ -33,6 +33,7 @@ mod printers;
 mod privacy;
 mod privilege;
 mod proxies;
+pub mod routines;
 mod scan;
 mod security_status;
 mod services;
@@ -69,6 +70,7 @@ pub use permissions::{Grant, Grants, PermissionCommand, follow_permissions};
 pub use pictures::{Pair, PictureCommand, bundled_pairs, thumbnail};
 pub use power::charge_text;
 pub use privilege::{Privilege, refused};
+pub use routines::{RoutinesCommand, RoutinesState, follow_routines};
 pub use scan::Leaving;
 pub use services::{
     AudioCommand, BluetoothCommand, NetworkCommand, follow_bluetooth, follow_network,

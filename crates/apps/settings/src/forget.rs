@@ -7,6 +7,7 @@ use crate::pages::boxed;
 use crate::passwords::PasswordCommand;
 use crate::permissions::PermissionCommand;
 use crate::printers::PrinterCommand;
+use crate::routines::RoutinesCommand;
 use crate::services::{BluetoothCommand, NetworkCommand};
 use crate::view::{Anchor, Detail, Intent, SettingsView, intent};
 use crate::widgets::{Row, Text, Tone};
@@ -26,6 +27,7 @@ pub(crate) enum Forget {
     Password(String),
     SentReports,
     Agent(String),
+    Routine(String),
     Strangers(String, String),
 }
 
@@ -83,6 +85,7 @@ impl SettingsView {
             Some(Forget::SentReports) => crate::diagnostics::SENT_REPORTS.to_owned(),
             Some(Forget::Agent(_)) => "agent-connect".to_owned(),
             Some(Forget::Strangers(_, set)) => format!("permission:{set}"),
+            Some(Forget::Routine(token)) => format!("routine:{token}"),
             None => return,
         };
         self.focus_next = Some(Anchor::Item(if target.is_some() {
@@ -147,6 +150,11 @@ impl SettingsView {
                 self.detail = None;
                 self.focus_next = Some(Anchor::Setting(SettingId::Agents, None));
                 Some(Command::Agents(AgentsCommand::Remove(name)))
+            }
+            Some(Forget::Routine(token)) => {
+                self.detail = None;
+                self.focus_next = Some(Anchor::Setting(SettingId::Routines, None));
+                Some(Command::Routines(RoutinesCommand::Trash(token)))
             }
             Some(Forget::Strangers(agent, set)) => self
                 .agents

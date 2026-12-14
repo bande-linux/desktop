@@ -149,6 +149,14 @@ fn formed(stored: &Stored) -> Routine {
                 .map(|number| Text::from(number.as_str()))
                 .collect(),
         )),
+        at: stored
+            .at
+            .and_then(|at| jiff::Timestamp::from_second(at).ok())
+            .map(|at| at.to_zoned(stored.zone())),
+        every: stored
+            .every
+            .as_ref()
+            .map(|every| Text::clipped(every.as_str())),
         missed: Some(stored.missed),
         tile: Some(stored.tile),
         enabled: Some(stored.enabled),

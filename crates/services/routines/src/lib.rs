@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 
 use zbus::blocking::Connection;
 
-use bande_intents::Owner;
+use bande_intents::{Effect, Owner};
 
 pub const BUS: &str = "org.bande.Routines";
 const PROGRAM: &str = "/usr/bin/bande-routines";
@@ -21,7 +21,9 @@ static OPENED: OnceLock<Arc<store::Kept>> = OnceLock::new();
 
 /// The routines as the catalogue lists them.
 pub fn owner() -> Owner {
-    Owner::new(BUS, PROGRAM).with(served::Routines::domain())
+    Owner::new(BUS, PROGRAM)
+        .with(served::Routines::domain())
+        .event("routines.changed", "routines.routine", &[Effect::Read])
 }
 
 /// The kept routines, opened once by the service; the domain reads what is kept.

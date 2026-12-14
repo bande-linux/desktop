@@ -293,6 +293,7 @@ impl Perform<Routines> for Create {
         job: &Job,
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
+        job.raise("routines.changed", vec![stored.reference()]);
         let undo = Undo::by(Trash {
             routine: Ref::new(&stored.token),
         })?
@@ -378,6 +379,7 @@ impl Perform<Routines> for Update {
         job: &Job,
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
+        job.raise("routines.changed", vec![stored.reference()]);
         let undo = Undo::by(PutBack {
             routine: Ref::new(&stored.token),
             stored: earlier,
@@ -523,6 +525,7 @@ impl Perform<Routines> for SetEnabled {
         job: &Job,
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
+        job.raise("routines.changed", vec![before.reference()]);
         let undo = Undo::by(PutBack {
             routine: Ref::new(&before.token),
             stored: earlier,
@@ -563,6 +566,7 @@ impl Perform<Routines> for Trash {
         job: &Job,
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
+        job.raise("routines.changed", vec![before.reference()]);
         let undo = Undo::by(Restore {
             routine: Ref::new(&before.token),
         })?
@@ -609,6 +613,7 @@ impl Perform<Routines> for Restore {
         job: &Job,
     ) -> Result<Done<Routine>, Refusal> {
         job.still(&effects)?;
+        job.raise("routines.changed", vec![before.reference()]);
         let undo = Undo::by(Trash {
             routine: Ref::new(&before.token),
         })?
@@ -686,8 +691,9 @@ impl Perform<Routines> for PutBack {
         })
     }
 
-    fn perform(stored: Stored, owner: &Routines, _job: &Job) -> Result<Done<Routine>, Refusal> {
+    fn perform(stored: Stored, owner: &Routines, job: &Job) -> Result<Done<Routine>, Refusal> {
         owner.kept.keep(stored.clone())?;
+        job.raise("routines.changed", vec![stored.reference()]);
         Ok(Done::new(formed(&stored)))
     }
 }

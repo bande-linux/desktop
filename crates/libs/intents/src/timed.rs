@@ -46,9 +46,9 @@ struct KeptFile {
 }
 
 impl KeptFile {
+    /// What the kept list says in `path`; a file that is not there yet is one with nothing in it.
     fn read(path: PathBuf) -> Self {
         let text = match std::fs::read_to_string(&path) {
-            // A file that is not there yet is a list with nothing in it.
             Ok(text) if text.trim().is_empty() => {
                 return Self {
                     path,

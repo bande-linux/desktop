@@ -521,7 +521,8 @@ fn run_routine(session: &Connection, token: &str) {
 }
 
 /// Follows the routines that ask for a tile, so Quick Settings runs them from one; when the
-/// routines are not up yet, or go away and come back, this tries again until the pane is gone.
+/// routines are not up yet, or go away and come back, this tries again quietly after the first
+/// telling until the pane is gone.
 fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
     let client = Client::new(connection);
     let read = || {
@@ -566,7 +567,6 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
                 .collect(),
         )
     };
-    // A routines service that is not there yet is waited for quietly after the first telling.
     let mut told = false;
     let mut tell = |routines: Result<Vec<Choice>, Refusal>| match routines {
         Ok(routines) => {
@@ -581,14 +581,26 @@ fn watch_routines(connection: &Connection, outbox: &Outbox<Vec<Choice>>) {
             true
         }
     };
+    let mut quieted = false;
     loop {
         if !tell(read()) {
             return;
         }
-        match client.subscribe("org.bande.Routines", "routines.changed") {
-            Ok(heard) => while heard.next().is_some() && tell(read()) {},
-            Err(refused) => tracing::warn!("Quick Settings cannot hear the routines: {refused}"),
-        }
+        let heard = match client.subscribe("org.bande.Routines", "routines.changed") {
+            Ok(heard) => {
+                quieted = false;
+                heard
+            }
+            Err(refused) => {
+                if !quieted {
+                    tracing::warn!("Quick Settings cannot hear the routines: {refused}");
+                    quieted = true;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                continue;
+            }
+        };
+        while heard.next().is_some() && tell(read()) {}
         std::thread::sleep(std::time::Duration::from_secs(20));
     }
 }

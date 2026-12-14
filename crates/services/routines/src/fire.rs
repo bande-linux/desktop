@@ -24,12 +24,35 @@ pub fn starts(kept: &Arc<Kept>, connection: &Connection, token: &str) -> Result<
         .one(token)
         .filter(|stored| !stored.trashed && stored.enabled)
         .ok_or_else(|| Refusal::not_found(tr!("There is no routine by that name")))?;
+    held(
+        &stored,
+        &steps_client(&stored, connection),
+        &Manifests::installed(),
+    )?;
     run(
         &stored,
         &Client::new(connection),
         &Manifests::installed(),
         false,
     )
+}
+
+/// Whether every step still holds, under what its maker was allowed to keep.
+fn held(stored: &Stored, client: &Client, manifests: &Manifests) -> Result<(), Refusal> {
+    for (at, step) in stored.steps.iter().enumerate() {
+        let (manifest, definition) = manifests
+            .intent(step)
+            .ok_or_else(|| Refusal::failed(tr!("Nothing can do “{step}”", step = step)))?;
+        let Some(object) = stored.arguments.get(at).and_then(|json| json.as_object()) else {
+            return Err(Refusal::failed(tr!(
+                "“{step}” was not given its values",
+                step = manifest.label(&definition.title)
+            )));
+        };
+        let arguments = definition.arguments_from_json(step, object)?;
+        client.prepare(&manifest.bus, step, &arguments)?;
+    }
+    Ok(())
 }
 
 /// Its time arrived. The timer entry is already taken; the next run is armed before this runs,
@@ -91,6 +114,9 @@ pub fn run(
     Ok(())
 }
 
+/// One step of `stored`. Without the person there, what would send, disturb or act
+/// critically never runs on its own; what an agent made cannot send or disturb at all in that
+/// moment, whatever it was allowed to choose, while the person's own runs what they chose.
 fn one(
     stored: &Stored,
     client: &Client,
@@ -112,12 +138,13 @@ fn one(
     let arguments = definition.arguments_from_json(step, object)?;
     let planned = client.prepare(&manifest.bus, step, &arguments)?;
     if unattended {
+        let theirs = stored.agent.is_some();
         let gated = planned.effects.contains(&Effect::Critical)
             || planned
                 .effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Send | Effect::Disrupt))
-                && !chosen.contains(&(at + 1));
+                && (theirs || !chosen.contains(&(at + 1)));
         if gated {
             return Err(Refusal::failed(tr!(
                 "“{step}” waits for the person to be there",

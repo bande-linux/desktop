@@ -10,14 +10,14 @@ msgstr ""
 msgid "There is no routine by that name"
 msgstr "Det finns ingen rutin med det namnet"
 
-msgid "It did not run: it is more than ten minutes late."
-msgstr "Den körde inte: den är mer än tio minuter försenad."
-
 msgid "Nothing can do “{step}”"
 msgstr "Inget kan utföra “{step}”"
 
 msgid "“{step}” was not given its values"
 msgstr "“{step}” fick inte sina värden"
+
+msgid "It did not run: it is more than ten minutes late."
+msgstr "Den körde inte: den är mer än tio minuter försenad."
 
 msgid "“{step}” waits for the person to be there"
 msgstr "“{step}” väntar på att personen ska vara där"

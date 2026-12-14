@@ -257,7 +257,12 @@ impl Perform<Routines> for Create {
             .at
             .as_ref()
             .and_then(|at| at.time_zone().iana_name().map(str::to_owned));
-        let (at, zone) = at_zone(at, zone, self.every.as_ref().map(|every| every.0.as_str()))?;
+        let (at, zone) = at_zone(
+            at,
+            zone,
+            self.every.as_ref().map(|every| every.0.as_str()),
+            self.at.is_some(),
+        )?;
         Ok(Plan {
             effects: effects.clone(),
             summary: tr!("New routine “{name}”", name = name),
@@ -353,7 +358,7 @@ impl Perform<Routines> for Update {
             Some(every) => Some(every.0),
             None => before.every.clone(),
         };
-        let (at, zone) = at_zone(at, zone, every.as_deref())?;
+        let (at, zone) = at_zone(at, zone, every.as_deref(), self.at.is_some())?;
         let earlier = earlier(&before)?;
         let stored = Stored {
             name,
@@ -449,11 +454,14 @@ fn numbered(unattended: &List<Text<8>, 10>, count: usize) -> Result<Vec<String>,
     Ok(numbers)
 }
 
-/// The first fire and its zone; a rule needs a first fire.
+/// The first fire and its zone; a rule needs a first fire. A first fire that is set and
+/// already past never comes, so it is refused — unless it repeats, which reaches the times to
+/// come from a past start.
 fn at_zone(
     at: Option<i64>,
     zone: Option<String>,
     every: Option<&str>,
+    given: bool,
 ) -> Result<(Option<i64>, Option<String>), Refusal> {
     if let Some(every) = every
         && bande_icalendar::Rule::parse(every, &bande_icalendar::Zones::default()).is_none()
@@ -461,7 +469,7 @@ fn at_zone(
         return Err(Refusal::invalid("every", vec![tr!("an RFC 5545 rule")]));
     }
     match (at, every) {
-        (Some(at), _) if every.is_none() && at < jiff::Timestamp::now().as_second() => {
+        (Some(at), _) if given && every.is_none() && at < jiff::Timestamp::now().as_second() => {
             Err(Refusal::invalid("at", vec![tr!("a time still to come")]))
         }
         (Some(at), _) => Ok((Some(at), zone)),

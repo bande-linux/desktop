@@ -238,6 +238,23 @@ fn bound() -> Vec<GlobalShortcut> {
     }
 }
 
+/// Takes the routine's chord out of the store the Keyboard pane shows, for one that is gone.
+fn forget_key(token: &str) -> Result<(), String> {
+    let Some(file) = bande_xdg::global_shortcuts_file() else {
+        return Ok(());
+    };
+    bande_xdg::change_file(&file, |text| {
+        let mut shortcuts = read_global_shortcuts(text);
+        let before = shortcuts.len();
+        shortcuts.retain(|shortcut| !(shortcut.app_id == APP && shortcut.id == token));
+        match shortcuts.len() == before {
+            true => Ok(String::new()),
+            false => Ok(write_global_shortcuts(&shortcuts)),
+        }
+    })
+    .map_err(|error| format!("{}: {error}", tr!("The key cannot be kept")))
+}
+
 /// Writes the chord that runs the routine, in the store the Keyboard pane shows.
 fn set_key(token: &str, name: &str, key: Option<Trigger>) -> Result<(), String> {
     let Some(file) = bande_xdg::global_shortcuts_file() else {
@@ -333,12 +350,15 @@ fn carry_out(
             "routines.start",
             &json!({ "routine": reference(token) }),
         ),
-        RoutinesCommand::Trash(token) => perform(
-            client,
-            manifests,
-            "routines.trash",
-            &json!({ "routine": reference(token) }),
-        ),
+        RoutinesCommand::Trash(token) => {
+            perform(
+                client,
+                manifests,
+                "routines.trash",
+                &json!({ "routine": reference(token) }),
+            )?;
+            forget_key(token)
+        }
         RoutinesCommand::SetKey { token, name, key } => set_key(token, name, *key),
     }
 }
@@ -368,13 +388,19 @@ fn flag(record: &Dict, name: &str) -> bool {
 }
 
 fn read(client: &Client) -> Result<Vec<Routine>, Refusal> {
-    let found = client.find(BUS, "routines.find", &Dict::new(), "", MOST)?;
-    let references: Vec<String> = found
-        .things
-        .iter()
-        .map(|thing| text(thing, "reference").to_owned())
-        .filter(|reference| !reference.is_empty())
-        .collect();
+    let mut references = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let found = client.find(BUS, "routines.find", &Dict::new(), &cursor, MOST)?;
+        references.extend(found.things.iter().filter_map(|thing| {
+            let reference = text(thing, "reference").to_owned();
+            (!reference.is_empty()).then_some(reference)
+        }));
+        if found.cursor.is_empty() {
+            break;
+        }
+        cursor = found.cursor;
+    }
     let properties: Vec<String> = PROPERTIES.iter().map(|of| of.to_string()).collect();
     let records = client.get(BUS, "routines.get", &references, &properties, &Dict::new())?;
     let keyed = bound()

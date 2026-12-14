@@ -22,10 +22,13 @@ mod plan;
 mod program;
 mod receipts;
 mod refusal;
+pub mod timed;
 mod value;
 
 pub use bande_intents_macros::{Intent, Record, Thing, Words};
-pub use client::{Client, Follow, JobHandle, Page, Performed, Prepared, Receipt};
+pub use client::{
+    Client, Follow, Heard, JobHandle, Page, Performed, Prepared, Receipt, Subscribed,
+};
 pub use definition::{
     Definition, Effect, Intent, Label, Parameter, Phrase, Property, Returns, Thing,
     ThingDefinition, domain, reject_unknown,
@@ -33,7 +36,7 @@ pub use definition::{
 pub use domain::{Domain, Things};
 pub use files::{Access, Files, Opened, Written};
 pub use limits::Limits;
-pub use manifest::{MANIFESTS, Manifest, Manifests};
+pub use manifest::{EventDefinition, MANIFESTS, Manifest, Manifests};
 pub use owner::{Current, Owner, PATH, Serving};
 pub use plan::{
     Computed, ComputedList, Describe, Done, Find, Found, Job, Output, Perform, Plan, Record, Row,
@@ -41,6 +44,7 @@ pub use plan::{
 };
 pub use program::{WRITE_INTENTS, run};
 pub use refusal::{Reason, Refusal};
+pub use timed::{Due, Timers};
 pub use value::{
     Address, Between, DateOrDateTime, Dict, IN_SET, Kind, LISTED, Level, List, Location, Name,
     Picture, RICH_TEXT, Ref, Referent, Refs, RichText, Rows, SHOWN_TEXT, Text, Uri, Url, Value,

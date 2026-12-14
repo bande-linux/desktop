@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Definition, Label, ThingDefinition, domain};
+use crate::{Definition, Effect, Label, ThingDefinition, domain};
 
 /// Where packages install manifests.
 pub const MANIFESTS: &str = "/usr/share/bande/intents";
@@ -20,6 +20,28 @@ pub struct Manifest {
     pub things: BTreeMap<String, ThingDefinition>,
     #[serde(default)]
     pub intents: BTreeMap<String, Definition>,
+    #[serde(default)]
+    pub events: BTreeMap<String, EventDefinition>,
+}
+
+/// An event the program raises: the type of thing it names, and the effects of hearing it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventDefinition {
+    pub thing: String,
+    #[serde(default)]
+    pub effects: Vec<String>,
+}
+
+impl EventDefinition {
+    pub fn new(thing: &str, effects: &[Effect]) -> Self {
+        Self {
+            thing: thing.to_owned(),
+            effects: effects
+                .iter()
+                .map(|effect| effect.word().to_owned())
+                .collect(),
+        }
+    }
 }
 
 impl Manifest {

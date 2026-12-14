@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use bande_intents::client::text;
 use bande_intents::{
-    Access, Client, Describe, Dict, Domain, Done, Effect, Files, Find, Found, Intent, Job, Limits,
-    List, Manifests, Name, Opened, Owner, Perform, Plan, Reason, Ref, Refs, Refusal, RichText,
-    Store, Text, Thing, Undo, Unit, Wanted, Words,
+    Access, Client, Describe, Dict, Domain, Done, Effect, Files, Find, Found, Heard, Intent, Job,
+    Limits, List, Manifests, Name, Opened, Owner, Perform, Plan, Reason, Ref, Refs, Refusal,
+    RichText, Store, Text, Thing, Undo, Unit, Wanted, Words,
 };
 use bande_l10n::text;
 use zbus::blocking::Connection;
@@ -229,7 +229,10 @@ impl Perform<Shelf> for TrashBooks {
             };
             job.keep(Undo::by(restore)?.touching(&book, &["trashed"]))?;
             match shelf.set(&book, true) {
-                Ok(()) => done.push(book),
+                Ok(()) => {
+                    job.raise("books.changed", vec![book.to_string()]);
+                    done.push(book);
+                }
                 Err(refusal) => {
                     job.not_done()?;
                     job.failed(book.as_str(), refusal);
@@ -574,4 +577,56 @@ fn many_things_are_found_in_pages_changed_as_a_set_stopped_and_undone() {
     ));
     served.finish();
     lent.finish();
+}
+
+#[test]
+fn a_plan_raises_what_it_did_and_each_hearer_hears_it_once() {
+    let bus = "org.bande.Test.Hearings";
+    let owner = Owner::new(bus, "/usr/bin/bande-hearings")
+        .with(
+            Domain::new(|_| Ok(Shelf::open()))
+                .find::<FindBooks>()
+                .perform::<TrashBooks>(),
+        )
+        .event("books.changed", "books.book", &[Effect::Read]);
+    let connection = Connection::session().unwrap();
+    let served = owner.serve(&connection).unwrap();
+    connection.request_name(bus).unwrap();
+
+    let listener = Client::new(&Connection::session().unwrap());
+    let heard = listener.subscribe(bus, "books.changed").unwrap();
+    let missing = listener.subscribe(bus, "books.missing");
+    let missing = match missing {
+        Ok(_) => panic!("an event nothing raises is refused"),
+        Err(refused) => refused.reason,
+    };
+    assert_eq!(missing, Reason::UnknownIntent);
+    let done = |which: &[&str]| {
+        let client = Client::new(&Connection::session().unwrap());
+        let prepared = client.prepare(bus, "books.trash", &books(which)).unwrap();
+        client.perform(prepared).unwrap();
+    };
+    done(&["books.book:1"]);
+    match heard.next() {
+        Some(Heard::Happened { event, references }) => {
+            assert_eq!(event, "books.changed");
+            assert_eq!(references, ["books.book:1".to_owned()]);
+        }
+        heard => panic!("the change is heard: {heard:?}"),
+    }
+    done(&["books.book:2"]);
+    done(&["books.book:3"]);
+    let mut heard_two = Vec::new();
+    while let Some(Heard::Happened { references, .. }) = heard.next() {
+        heard_two.extend(references);
+        if heard_two.len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(
+        heard_two,
+        ["books.book:2".to_owned(), "books.book:3".to_owned()]
+    );
+    drop(heard);
+    served.finish();
 }

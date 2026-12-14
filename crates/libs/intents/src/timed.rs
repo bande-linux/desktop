@@ -1,0 +1,226 @@
+//! What is due and when, kept through restarts and sleeps: a program adds work named by a key
+//! that arrives at a wall-clock time, and [`Timers`] calls what it was given when the earliest is
+//! due, re-reading the clock when the machine wakes. An entry is taken before its work runs — it
+//! leaves the kept list on disk at that moment — so nothing runs twice, whatever ends the program
+//! in between. The folder holds one `timers.json` for the program that owns it.
+
+use std::io::{self, Write, pipe};
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+use jiff::Timestamp;
+use rustix::event::{PollFd, PollFlags};
+use rustix::io::{Errno, read};
+use rustix::time::{
+    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+    timerfd_settime,
+};
+
+const DISARMED: Timespec = Timespec {
+    tv_sec: 0,
+    tv_nsec: 0,
+};
+const FILE: &str = "timers.json";
+
+/// Work that arrived: the key it was added under, and when it was due.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Due {
+    pub key: String,
+    pub when: Timestamp,
+}
+
+/// What is kept: one key and the time it arrives, as seconds since 1970.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Kept {
+    key: String,
+    when: i64,
+}
+
+/// The kept list, as it is on disk.
+#[derive(Debug)]
+struct KeptFile {
+    path: PathBuf,
+    kept: Vec<Kept>,
+}
+
+impl KeptFile {
+    fn read(path: PathBuf) -> Self {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => {
+                tracing::warn!("cannot read {}: {error}", path.display());
+                String::new()
+            }
+        };
+        let kept = serde_json::from_str(&text).unwrap_or_else(|error| {
+            tracing::warn!("cannot read {}: {error}", path.display());
+            Vec::new()
+        });
+        Self { path, kept }
+    }
+
+    fn written(&self) -> Result<(), io::Error> {
+        let mut listed = self.kept.clone();
+        listed.sort_by_key(|kept| kept.when);
+        bande_xdg::replace_private_file(&self.path, serde_json::to_string(&listed)?)?;
+        Ok(())
+    }
+}
+
+/// What is due and when, for one owner of a folder. What is added is kept when the program ends.
+#[derive(Debug)]
+pub struct Timers {
+    kept: Arc<Mutex<KeptFile>>,
+    kick: Mutex<io::PipeWriter>,
+}
+
+impl Timers {
+    fn locked(&self) -> MutexGuard<'_, KeptFile> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps what is due in `folder`, reading what an earlier run kept, and calls `arrive` for
+    /// each entry at its time, one after another; `arrive` may add work again.
+    pub fn open(
+        folder: impl Into<PathBuf>,
+        arrive: impl FnMut(Due) + Send + 'static,
+    ) -> Result<Self, io::Error> {
+        let kept = Arc::new(Mutex::new(KeptFile::read(folder.into().join(FILE))));
+        let (read, kick) = pipe()?;
+        rustix::fs::fcntl_setfl(&read, rustix::fs::OFlags::NONBLOCK)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let waiting = Arc::clone(&kept);
+        thread::Builder::new()
+            .name("timers".to_owned())
+            .spawn(move || wait(waiting, read.into(), arrive))?;
+        Ok(Self {
+            kept,
+            kick: Mutex::new(kick),
+        })
+    }
+
+    /// Adds or moves work named `key`, arriving at `when`.
+    pub fn add(&self, when: Timestamp, key: &str) -> Result<(), io::Error> {
+        if key.is_empty() || key.len() > 128 {
+            return Err(io::Error::other(bande_l10n::tr!(
+                "The name of what is to arrive is not one the timers can keep"
+            )));
+        }
+        let changed = {
+            let mut kept = self.locked();
+            kept.kept.retain(|held| held.key != key);
+            kept.kept.push(Kept {
+                key: key.to_owned(),
+                when: when.as_second(),
+            });
+            kept.written()
+        };
+        changed.inspect(|_| self.roused())
+    }
+
+    /// Takes work named `key` away.
+    pub fn forget(&self, key: &str) -> Result<(), io::Error> {
+        let changed = {
+            let mut kept = self.locked();
+            let before = kept.kept.len();
+            kept.kept.retain(|held| held.key != key);
+            match kept.kept.len() == before {
+                true => return Ok(()),
+                false => kept.written(),
+            }
+        };
+        changed.inspect(|_| self.roused())
+    }
+
+    fn roused(&self) {
+        let woken = self
+            .kick
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .write(&[1]);
+        if let Err(error) = woken {
+            tracing::warn!("cannot wake the timers: {error}");
+        }
+    }
+}
+
+/// The waiting thread: takes what is due, wakes `arrive` for each of it, and sleeps until the next
+/// time or a change, however long the machine slept in between.
+fn wait(kept: Arc<Mutex<KeptFile>>, kicked: OwnedFd, mut arrive: impl FnMut(Due)) {
+    let alarm = match timerfd_create(
+        TimerfdClockId::Realtime,
+        TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+    ) {
+        Ok(alarm) => alarm,
+        Err(error) => return tracing::error!("cannot make the timers’ alarm: {error}"),
+    };
+    loop {
+        for due in take_due(&kept, &alarm) {
+            arrive(due);
+        }
+        let mut watched = [
+            PollFd::new(&alarm, PollFlags::IN),
+            PollFd::new(&kicked, PollFlags::IN),
+        ];
+        match rustix::event::poll(&mut watched, None) {
+            Ok(_) => {}
+            Err(Errno::INTR) => continue,
+            Err(error) => return tracing::error!("the timers cannot wait: {error}"),
+        }
+        drain(&alarm);
+        drain(&kicked);
+    }
+}
+
+/// Takes what is due at the moment and keeps what is left: taken work leaves the kept list on
+/// disk before it is returned, and the alarm is set to the earliest time left.
+fn take_due(kept: &Arc<Mutex<KeptFile>>, alarm: &OwnedFd) -> Vec<Due> {
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Timestamp::now().as_second();
+    let (due, later): (Vec<Kept>, Vec<Kept>) =
+        kept.kept.iter().cloned().partition(|kept| kept.when <= now);
+    kept.kept = later;
+    if let Err(error) = kept.written() {
+        tracing::error!("{error}");
+    }
+    let next = kept.kept.iter().map(|kept| kept.when).min();
+    if let Err(error) = timerfd_settime(
+        alarm,
+        TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET,
+        &Itimerspec {
+            it_interval: DISARMED,
+            it_value: match next {
+                Some(next) => Timespec {
+                    tv_sec: next.max(1),
+                    tv_nsec: 0,
+                },
+                None => DISARMED,
+            },
+        },
+    ) {
+        tracing::warn!("cannot set the timers’ alarm: {error}");
+    }
+    due.into_iter()
+        .filter_map(|kept| {
+            Timestamp::from_second(kept.when).ok().map(|when| Due {
+                key: kept.key,
+                when,
+            })
+        })
+        .collect()
+}
+
+fn drain(readable: &OwnedFd) {
+    let mut read_into = [0; 8];
+    loop {
+        match read(readable, &mut read_into) {
+            Ok(_) => continue,
+            Err(Errno::AGAIN) | Err(Errno::CANCELED) => break,
+            Err(Errno::INTR) => continue,
+            Err(error) => return tracing::warn!("cannot read the timers’ wake: {error}"),
+        }
+    }
+}
